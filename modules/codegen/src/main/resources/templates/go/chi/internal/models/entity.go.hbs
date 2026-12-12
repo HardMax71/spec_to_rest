@@ -4,15 +4,18 @@ package models
 
 type {{entity.entity.modelClassName}} struct {
 {{#each entity.modelStructLines}}	{{{this}}}
-{{/each}}{{! }}}
+{{/each}}
+}
 
 type {{entity.entity.createSchemaName}} struct {
 {{#each entity.createStructLines}}	{{{this}}}
-{{/each}}{{! }}}
+{{/each}}
+}
 {{#each entity.customSchemas}}
 type {{this.name}} struct {
 {{#each this.structLines}}	{{{this}}}
-{{/each}}{{! }}}
+{{/each}}
+}
 {{/each}}{{#if entity.validationBlock}}
 {{{entity.validationBlock}}}
 {{/if}}

@@ -80,6 +80,7 @@ val snakeYamlVersion        = "2.7"
 val catsEffectVersion       = "3.7.1"
 val jacksonVersion          = "2.18.12"
 val jlineVersion            = "3.30.17"
+val slf4jVersion            = "2.0.20"
 val anthropicJavaVersion    = "2.30.0"
 val openaiJavaVersion       = "4.35.0"
 
@@ -98,11 +99,20 @@ lazy val commonMainDeps = Seq(
   "org.typelevel" %% "cats-effect" % catsEffectVersion
 )
 
+// Alloy core bundles SLF4J 1.7 classes. Put the API used by Handlebars first.
+val slf4jApi = "org.slf4j" % "slf4j-api" % slf4jVersion
+lazy val alloyDeps = Seq(
+  slf4jApi,
+  "org.alloytools" % "org.alloytools.alloy.application" % alloyVersion,
+  "org.alloytools" % "org.alloytools.alloy.core"        % alloyVersion,
+  "org.alloytools" % "org.alloytools.pardinus.core"     % alloyVersion,
+  "org.alloytools" % "org.alloytools.pardinus.native"   % alloyVersion
+)
+
 lazy val commonTestDeps = Seq(
   "org.scalameta" %% "munit"             % munitVersion   % Test,
   "org.typelevel" %% "munit-cats-effect" % munitCEVersion % Test,
-  // Keep the test binding aligned with the SLF4J API pulled in by Handlebars.
-  "org.slf4j" % "slf4j-nop" % "2.0.20" % Test
+  "org.slf4j"      % "slf4j-nop"         % slf4jVersion   % Test
 )
 
 // The `dependsOn` graph below is the module architecture; it is asserted explicitly by
@@ -180,14 +190,10 @@ lazy val verify = (project in file("modules/verify"))
   .settings(
     name := "spec-verify",
     libraryDependencies ++= Seq(
-      "tools.aqua"     % "z3-turnkey"                       % z3TurnkeyVersion,
-      "io.circe"      %% "circe-core"                       % circeVersion,
-      "org.alloytools" % "org.alloytools.alloy.application" % alloyVersion,
-      "org.alloytools" % "org.alloytools.alloy.core"        % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.core"     % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.native"   % alloyVersion,
-      "org.typelevel" %% "scalacheck-effect-munit"          % scalacheckEffectVersion % Test
-    ) ++ commonMainDeps ++ commonTestDeps
+      "tools.aqua"     % "z3-turnkey"              % z3TurnkeyVersion,
+      "io.circe"      %% "circe-core"              % circeVersion,
+      "org.typelevel" %% "scalacheck-effect-munit" % scalacheckEffectVersion % Test
+    ) ++ alloyDeps ++ commonMainDeps ++ commonTestDeps
   )
 
 lazy val codegen = (project in file("modules/codegen"))
@@ -250,13 +256,9 @@ lazy val cli = (project in file("modules/cli"))
     name                := "spec-to-rest",
     Compile / mainClass := Some("specrest.cli.Main"),
     libraryDependencies ++= Seq(
-      "com.monovore"  %% "decline"                          % declineVersion,
-      "com.monovore"  %% "decline-effect"                   % declineVersion,
-      "org.alloytools" % "org.alloytools.alloy.application" % alloyVersion,
-      "org.alloytools" % "org.alloytools.alloy.core"        % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.core"     % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.native"   % alloyVersion
-    ) ++ commonMainDeps ++ commonTestDeps,
+      "com.monovore" %% "decline"        % declineVersion,
+      "com.monovore" %% "decline-effect" % declineVersion
+    ) ++ alloyDeps ++ commonMainDeps ++ commonTestDeps,
     nativeImageInstalled := true,
     nativeImageOptions ++= Seq(
       "--no-fallback",
@@ -323,6 +325,7 @@ lazy val arch = (project in file("modules/arch"))
     publish / skip  := true,
     coverageEnabled := false,
     libraryDependencies ++= Seq(
+      slf4jApi               % Test,
       "com.tngtech.archunit" % "archunit" % "1.3.0" % Test
     ) ++ commonMainDeps ++ commonTestDeps
   )

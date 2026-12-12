@@ -122,8 +122,7 @@ class {{entity.entityName}}Service:
         await self._session.commit()
 {{/if}}
         return {{this.kernelResultExpr}}
-{{else if (eq this.routeKind "create")}}
-    async def {{this.handlerName}}(self, body: {{../entity.createSchemaName}}) -> {{../entity.readSchemaName}}:
+{{else if (eq this.routeKind "create")}}    async def {{this.handlerName}}(self, body: {{../entity.createSchemaName}}) -> {{../entity.readSchemaName}}:
         row = {{../entity.modelClassName}}(
 {{#each this.initFields}}
             {{this.columnName}}={{this.bodyAccessor}},
@@ -135,34 +134,29 @@ class {{entity.entityName}}Service:
         await self._session.commit()
         await self._session.refresh(row)
         return {{../entity.readSchemaName}}.model_validate(row)
-{{else if (eq this.routeKind "read")}}
-    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> {{../entity.readSchemaName}} | None:
+{{else if (eq this.routeKind "read")}}    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> {{../entity.readSchemaName}} | None:
         result = await self._session.execute(
             select({{../entity.modelClassName}}).where({{../entity.modelClassName}}.{{this.modelLookupColumn}} == {{this.pathParamName}})
         )
         row = result.scalar_one_or_none()
         return {{../entity.readSchemaName}}.model_validate(row) if row is not None else None
-{{else if (eq this.routeKind "list")}}
-    async def {{this.handlerName}}(self, limit: int, offset: int) -> list[{{../entity.readSchemaName}}]:
+{{else if (eq this.routeKind "list")}}    async def {{this.handlerName}}(self, limit: int, offset: int) -> list[{{../entity.readSchemaName}}]:
         result = await self._session.execute(
             select({{../entity.modelClassName}}).order_by({{../entity.modelClassName}}.id).limit(limit).offset(offset)
         )
         rows = result.scalars().all()
         return [{{../entity.readSchemaName}}.model_validate(row) for row in rows]
-{{else if (eq this.routeKind "delete")}}
-    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> bool:
+{{else if (eq this.routeKind "delete")}}    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> bool:
         result = await self._session.execute(
             sa_delete({{../entity.modelClassName}}).where({{../entity.modelClassName}}.{{this.modelLookupColumn}} == {{this.pathParamName}})
         )
         await self._session.commit()
         return cast("CursorResult[Any]", result).rowcount > 0
-{{else if (eq this.routeKind "redirect")}}
-    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> str:
+{{else if (eq this.routeKind "redirect")}}    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> str:
         raise NotImplementedError(
             "{{this.kind}} operation '{{this.operationName}}' — implement in M4+"
         )
-{{else}}
-    async def {{this.handlerName}}(self{{#if this.serviceSignatureExtraArgs}}, {{this.serviceSignatureExtraArgs}}{{/if}}) -> {{this.serviceReturnAnnotation}}:
+{{else}}    async def {{this.handlerName}}(self{{#if this.serviceSignatureExtraArgs}}, {{this.serviceSignatureExtraArgs}}{{/if}}) -> {{this.serviceReturnAnnotation}}:
         raise NotImplementedError(
             "{{this.kind}} operation '{{this.operationName}}' — implement in M4+"
         )
