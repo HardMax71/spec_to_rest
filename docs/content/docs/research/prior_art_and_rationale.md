@@ -1,6 +1,6 @@
 ---
 title: "Prior art and design rationale"
-description: "Synthesis across 7 research domains for the spec-to-REST compiler"
+description: "Synthesis across 7 research domains for the Vowfox compiler"
 ---
 
 > A compiler that turns a formal behavioral specification into a running, verified REST service. This

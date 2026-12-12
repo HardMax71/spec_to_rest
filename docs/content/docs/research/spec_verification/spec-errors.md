@@ -7,7 +7,7 @@ A spec can typecheck cleanly and still describe something impossible, contradict
 that gap, the one between a well-formed spec and a satisfiable one, is what the verification engine is
 for. It checks that the invariants can hold at all and that every operation preserves them, and when
 something is off it reports one of four design-error categories defined in
-[`modules/verify`](https://github.com/HardMax71/spec_to_rest/tree/main/modules/verify). How it proves
+[`modules/verify`](https://github.com/HardMax71/vowfox/tree/main/modules/verify). How it proves
 these is the [techniques](/research/spec_verification/techniques) page; the exact diagnostics and the
 CLI are the live [verification pipeline](/pipelines/verification).
 

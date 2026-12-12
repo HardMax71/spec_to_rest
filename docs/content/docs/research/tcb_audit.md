@@ -3,11 +3,11 @@ title: TCB audit
 description: What is verified, what is trusted, and the boundary between them on the verify path.
 ---
 
-This page enumerates the trusted computing base (TCB) for `spec-to-rest verify`, the set of
+This page enumerates the trusted computing base (TCB) for `vowfox verify`, the set of
 components whose correctness must be assumed for the verifier's verdicts to mean what they claim.
 Anything in the TCB is not something the soundness theorem proves; the rest of the system is either
 machine-verified or out of the soundness scope. It exists because issue
-[#192](https://github.com/HardMax71/spec_to_rest/issues/192) asked for the TCB to be documented and
+[#192](https://github.com/HardMax71/vowfox/issues/192) asked for the TCB to be documented and
 audited in one place rather than scattered across research notes.
 
 ## Verdict semantics

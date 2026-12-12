@@ -36,7 +36,7 @@ export default defineConfig({
       [
         remarkGithub,
         {
-          repository: "HardMax71/spec_to_rest",
+          repository: "HardMax71/vowfox",
           mentionStrong: false,
         },
       ],

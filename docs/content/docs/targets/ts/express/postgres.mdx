@@ -164,7 +164,7 @@ export function registerExtensions(app: Express): void {
 }
 ```
 
-`spec-to-rest compile --dry-run` reports this file as `preserve` on every run after the
+`vowfox compile --dry-run` reports this file as `preserve` on every run after the
 first. Any other manual edit under `src/`, `prisma/`, or the infrastructure files is
 overwritten on the next compile. In-file protected-region markers are intentionally not
 provided; the sidecar module is the supported mechanism.
@@ -213,9 +213,9 @@ in the target's own language: [Vitest](https://vitest.dev) +
 TypeScript renderers into the shared `Backend.scala` seam (`ExprBackend` /
 `StrategyBackend` / `HarnessTemplates`); the same spec-derived derivation engine feeds
 the Python (fastapi) path, which stays the byte-identical differential oracle
-([#278](https://github.com/HardMax71/spec_to_rest/issues/278),
-[#280](https://github.com/HardMax71/spec_to_rest/issues/280); closes
-[#265](https://github.com/HardMax71/spec_to_rest/issues/265)).
+([#278](https://github.com/HardMax71/vowfox/issues/278),
+[#280](https://github.com/HardMax71/vowfox/issues/280); closes
+[#265](https://github.com/HardMax71/vowfox/issues/265)).
 
 The emitted suite lives under `tests/`: behavioral (`<svc>.behavioral.test.ts`,
 positive-ensures via `fc.asyncProperty`), stateful (`<svc>.stateful.test.ts`, random
@@ -240,5 +240,5 @@ node tests/run_conformance.mjs smoke     # or: npm test
 
 `ts-express -> conformance suite` runs this in CI (`ts-build.yml`) across all four
 fixtures × postgres/sqlite, mirroring the `python-build.yml` pattern. (The
-`spec-to-rest test` CLI wrapper still drives only the Python runner; see
+`vowfox test` CLI wrapper still drives only the Python runner; see
 [CLI Reference](/cli).)

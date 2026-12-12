@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       cli_version:
-        description: "spec-to-rest release tag to bake into the image (default: latest)"
+        description: "Vowfox release tag to bake into the image (default: latest)"
         required: false
         default: "latest"
 

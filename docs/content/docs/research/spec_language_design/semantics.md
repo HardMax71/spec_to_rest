@@ -8,7 +8,7 @@ description: "State, pre and primed values, quantifiers, set and relation operat
 A state is the value of every declared state field at one point in time. A scalar field holds a
 single value; a relation field such as `store: ShortCode -> lone LongURL` holds a set of key-value
 pairs. The reference semantics in
-[`Semantics_Eval.thy`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/SpecRest/semantics/Semantics_Eval.thy)
+[`Semantics_Eval.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/semantics/Semantics_Eval.thy)
 records a state as four maps: scalars, relation domains, lookup pairs, and entity fields.
 
 The initial state is empty. Nothing is in any relation and no scalar is set, and operations populate

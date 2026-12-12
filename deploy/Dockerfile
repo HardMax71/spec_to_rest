@@ -24,9 +24,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /opt /opt/alloy-stdlib/util \
  && if [ "$SPEC_TO_REST_VERSION" = "latest" ]; then \
-      URL="https://github.com/HardMax71/spec_to_rest/releases/latest/download/spec-to-rest-linux-amd64.tar.gz"; \
+      URL="https://github.com/HardMax71/vowfox/releases/latest/download/spec-to-rest-linux-amd64.tar.gz"; \
     else \
-      URL="https://github.com/HardMax71/spec_to_rest/releases/download/${SPEC_TO_REST_VERSION}/spec-to-rest-linux-amd64.tar.gz"; \
+      URL="https://github.com/HardMax71/vowfox/releases/download/${SPEC_TO_REST_VERSION}/spec-to-rest-linux-amd64.tar.gz"; \
     fi \
  && curl -fL "$URL" | tar -xz -C /opt \
  && chmod +x /opt/spec-to-rest \
@@ -40,8 +40,8 @@ RUN apt-get update \
 
 FROM node:22-bookworm-slim
 ARG SPEC_TO_REST_VERSION
-LABEL org.opencontainers.image.source="https://github.com/HardMax71/spec_to_rest" \
-      org.opencontainers.image.title="spec-to-rest docs + playground" \
+LABEL org.opencontainers.image.source="https://github.com/HardMax71/vowfox" \
+      org.opencontainers.image.title="Vowfox docs + playground" \
       org.opencontainers.image.version="${SPEC_TO_REST_VERSION}"
 
 RUN apt-get update \

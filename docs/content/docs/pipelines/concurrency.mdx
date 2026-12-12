@@ -5,7 +5,7 @@ description: Cats Effect 3 pipeline, --parallel semantics, Resource lifecycle, a
 
 ## At a glance
 
-Every stage of `spec-to-rest` (parse, IR build, translate, Z3, Alloy, dump, report) returns
+Every stage of Vowfox (parse, IR build, translate, Z3, Alloy, dump, report) returns
 `IO`. The CLI runs as a `CommandIOApp`, so the whole verification pipeline is one fiber tree
 rooted at `main`. This page documents the model, the `--parallel` flag, the cancellation
 contract, and troubleshooting tips.
@@ -36,7 +36,7 @@ We chose [Cats Effect 3](https://typelevel.org/cats-effect/) (CE3) for three pro
 | [Ox](https://github.com/softwaremill/ox) | Still pre-1.0 in 2026; structured-concurrency-on-virtual-threads is promising but doesn't yet have a decline-style CLI story or a stable `Resource`-equivalent. |
 | [Kyo](https://getkyo.io/) | Fewer integrations; migrating back is hard once effects are encoded in its capability set. |
 
-The migration meta [#95](https://github.com/HardMax71/spec_to_rest/issues/95) tracks the work
+The migration meta [#95](https://github.com/HardMax71/vowfox/issues/95) tracks the work
 that landed between M_CE.1 and M_CE.8 and the numbers from M_CE.9.
 
 ## Resource lifecycle
@@ -109,7 +109,7 @@ regardless of fiber completion order.
 
 Benchmark `ParallelVerifyBench.verifyUrlShortener` on `url_shortener.spec` (25 checks), JDK 21,
 3 warmup x 5 measurement iterations x 1 fork (CSV checked in at
-[`fixtures/golden/bench/parallel_verify.csv`](https://github.com/HardMax71/spec_to_rest/blob/main/fixtures/golden/bench/parallel_verify.csv)):
+[`fixtures/golden/bench/parallel_verify.csv`](https://github.com/HardMax71/vowfox/blob/main/fixtures/golden/bench/parallel_verify.csv)):
 
 | `--parallel` | avgt (ms/op) | speedup |
 | -----------: | -----------: | ------: |
@@ -148,7 +148,7 @@ A cancelled top-level fiber (`Ctrl+C`, SIGTERM, or parent cancel) flows through 
 
 Z3's `solver.check()` doesn't observe `Thread.isInterrupted`, and because the call runs inside
 `IO.blocking` we wouldn't send a thread interrupt anyway. The fix
-([#113](https://github.com/HardMax71/spec_to_rest/issues/113), shipped) wires
+([#113](https://github.com/HardMax71/vowfox/issues/113), shipped) wires
 `Context.interrupt()` (the only Z3 API designed to be called from a thread other than
 the one running the solver) into the `onCancel` finalizer:
 
@@ -177,7 +177,7 @@ practice.
 
 ### SIGINT handling
 
-`spec-to-rest` runs as `decline-effect`'s `CommandIOApp`, which via the underlying `IOApp`
+Vowfox runs as `decline-effect`'s `CommandIOApp`, which via the underlying `IOApp`
 installs the `io-cancel-hook` shutdown hook. SIGINT (Ctrl+C) and SIGTERM both feed into
 top-level fiber cancellation, which propagates through the path above: in-flight Z3
 calls abort via `Context.interrupt()`, `parTraverseN` cancels sibling fibers,
@@ -199,7 +199,7 @@ module rather than the orchestrator.
 
 ### A check hangs past its timeout
 
-If `spec-to-rest verify --timeout 5000 <spec>` doesn't return within ~10 s, one of these is true:
+If `vowfox verify --timeout 5000 <spec>` doesn't return within ~10 s, one of these is true:
 
 - Z3 ignored its inner timeout. Rare; usually means the `params.add("timeout", ...)` key
   is wrong for the Z3 version, check `z3-turnkey` release notes.
@@ -227,5 +227,5 @@ immediately on the first Ctrl+C.
 - [Verification Engine](/pipelines/verification), Z3/Alloy routing, timeout semantics, exit codes.
 - [Architecture](/design/architecture), where the effect layer sits in the overall
   compiler.
-- [M_CE migration meta #95](https://github.com/HardMax71/spec_to_rest/issues/95), the
+- [M_CE migration meta #95](https://github.com/HardMax71/vowfox/issues/95), the
   complete Cats Effect 3 migration log.

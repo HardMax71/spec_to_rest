@@ -93,7 +93,7 @@ function CliRunPanel({
 }: PanelProps) {
   const argument = specName ? `fixtures/spec/${specName}.spec` : "spec.spec";
   const flagPart = flags ? ` ${flags}` : "";
-  const cmdLine = `$ spec-to-rest ${command} ${argument}${flagPart}`;
+  const cmdLine = `$ vowfox ${command} ${argument}${flagPart}`;
   const severity = severityFor(exitCode);
   const exitLabel = severity === "ok" ? "exit 0" : `exit ${exitCode}`;
   const exitTone =

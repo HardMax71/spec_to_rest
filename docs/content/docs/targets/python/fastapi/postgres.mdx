@@ -213,7 +213,7 @@ ErrorResponse:
       description: Human-readable error description
 ```
 
-**Pagination** is emitted for list endpoints (since [#464](https://github.com/HardMax71/spec_to_rest/pull/464)): they accept `limit` (default 50, clamped to 1..100) and `offset` (default 0) query parameters and return a flat, bounded JSON array of `<Entity>Read` objects (no envelope, backward-compatible). Clamping is centralized in an `app/pagination.py` helper. Cursor-based pagination remains a future milestone.
+**Pagination** is emitted for list endpoints (since [#464](https://github.com/HardMax71/vowfox/pull/464)): they accept `limit` (default 50, clamped to 1..100) and `offset` (default 0) query parameters and return a flat, bounded JSON array of `<Entity>Read` objects (no envelope, backward-compatible). Clamping is centralized in an `app/pagination.py` helper. Cursor-based pagination remains a future milestone.
 
 ### Live OpenAPI reference
 
@@ -228,7 +228,7 @@ ErrorResponse:
       </div>
       <div className="text-xs text-fd-muted-foreground">
         Snapshot of <code className="rounded bg-fd-muted px-1.5 py-0.5 text-[0.7rem]">openapi.yaml</code> emitted from <code className="rounded bg-fd-muted px-1.5 py-0.5 text-[0.7rem]">fixtures/spec/url_shortener.spec</code>.
-        Identical to what <code className="rounded bg-fd-muted px-1.5 py-0.5 text-[0.7rem]">spec-to-rest compile</code> writes locally.
+        Identical to what <code className="rounded bg-fd-muted px-1.5 py-0.5 text-[0.7rem]">vowfox compile</code> writes locally.
       </div>
     </div>
     <div className="flex shrink-0 flex-wrap gap-2">
@@ -240,7 +240,7 @@ ErrorResponse:
         Download YAML
       </Link>
       <a
-        href="https://github.com/HardMax71/spec_to_rest/blob/main/fixtures/spec/url_shortener.spec"
+        href="https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/url_shortener.spec"
         target="_blank"
         rel="noopener noreferrer"
         className="inline-flex items-center gap-1.5 rounded-md border bg-fd-background px-3 py-1.5 text-xs font-medium hover:bg-fd-accent"
@@ -324,7 +324,7 @@ volumes:
 
 Builder: `modules/codegen/src/main/scala/specrest/codegen/Compose.scala` (typed Compose model
 + recipes); rendered by `ComposeYaml.scala`. The `.hbs` template was removed in
-[M7.9](https://github.com/HardMax71/spec_to_rest/issues/63): limits, restart policies,
+[M7.9](https://github.com/HardMax71/vowfox/issues/63): limits, restart policies,
 and secret-env keys are now Scala constants in one place.
 
 ### Multi-environment overlays
@@ -434,7 +434,7 @@ lossless ways to influence the output are:
       app.include_router(custom)
   ```
 
-  `spec-to-rest compile --dry-run` reports this file as `preserve` on every run after the
+  `vowfox compile --dry-run` reports this file as `preserve` on every run after the
   first, distinct from `create` / `update` / `unchanged`.
 - Convention overrides are declared inside a service-level `conventions { ... }` block. Each
   rule is `Target.property = value`, with an optional quoted qualifier between the property and
@@ -483,19 +483,19 @@ What this target does **not** generate today, with tracking issues:
   `raise NotImplementedError(...)` stubs by default (see
   `modules/codegen/src/main/resources/templates/python/fastapi/services/entity.py.hbs`).
   Run `synth verify` for each `LLM_SYNTHESIS`-classified operation to populate
-  `.spec-to-rest/synth-cache/verified/`, then re-run with `compile
+  `fixtures/synth-cache/verified/`, then re-run with `compile
   --with-synthesis`: the verified Dafny bodies are translated to Python via
   `dafny translate py`, laid under `app/dafny_kernel/`, and the matching
   handlers call into the kernel via the boundary helpers in
   `app/services/_dafny_adapter.py`. The full chain:
-  [M6.1 (#31)](https://github.com/HardMax71/spec_to_rest/issues/31) classification,
-  [M6.2 (#32)](https://github.com/HardMax71/spec_to_rest/issues/32) Dafny signature
-  generation, [M6.3 (#28)](https://github.com/HardMax71/spec_to_rest/issues/28) LLM
-  integration, [M6.4 (#29)](https://github.com/HardMax71/spec_to_rest/issues/29) the
+  [M6.1 (#31)](https://github.com/HardMax71/vowfox/issues/31) classification,
+  [M6.2 (#32)](https://github.com/HardMax71/vowfox/issues/32) Dafny signature
+  generation, [M6.3 (#28)](https://github.com/HardMax71/vowfox/issues/28) LLM
+  integration, [M6.4 (#29)](https://github.com/HardMax71/vowfox/issues/29) the
   CEGIS feedback loop, and
-  [M6.5 (#27)](https://github.com/HardMax71/spec_to_rest/issues/27) Dafny $\to$ Python
+  [M6.5 (#27)](https://github.com/HardMax71/vowfox/issues/27) Dafny $\to$ Python
   compilation, and
-  [M6.6 (#30)](https://github.com/HardMax71/spec_to_rest/issues/30) the graduated
+  [M6.6 (#30)](https://github.com/HardMax71/vowfox/issues/30) the graduated
   fallback (prompt-strategy ladder + model escalation + skeleton emit + synthesis
   report) all shipped. Today, when no `verified/` cache entry exists for an
   op, `compile --with-synthesis` exits `1` and points at `synth verify`; with
@@ -505,5 +505,5 @@ What this target does **not** generate today, with tracking issues:
   but halts at runtime inside the unverified handler with a
   `_dafny.HaltException` carrying the operation, strategy, model, and reason.
   L2 (operation decomposition) was closed wontfix-with-pivot
-  ([#227](https://github.com/HardMax71/spec_to_rest/issues/227)), replaced by the
+  ([#227](https://github.com/HardMax71/vowfox/issues/227)), replaced by the
   M6.7 hint-augmentation path.

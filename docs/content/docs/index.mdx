@@ -1,19 +1,20 @@
 ---
 title: Introduction
-description: A compiler that proves your REST service satisfies its specification before emitting code.
+description: Vowfox checks behavioral specifications and generates REST services in Python, Go, and TypeScript.
 ---
 
 import { Check, Minus, CircleX } from 'lucide-react';
 
 <div className="not-prose mb-12 mt-2">
-  <h1 className="text-center text-4xl font-bold tracking-tight sm:text-5xl">spec_to_rest</h1>
+  <h1 className="text-center text-4xl font-bold tracking-tight sm:text-5xl">Vowfox</h1>
   <div className="mx-auto mt-4 max-w-2xl text-center text-base leading-relaxed text-fd-muted-foreground sm:text-lg">
-    A compiler that proves your REST service satisfies its specification - then
-    emits the service, or nothing at all. Scala 3 · Z3 · Alloy, with translator
-    soundness mechanically checked in Isabelle/HOL.
+    Write a behavioral specification. Vowfox checks it with Z3 and Alloy, then
+    generates a REST service and conformance tests in Python, Go, or TypeScript.
   </div>
   <div className="mt-5 text-center text-sm">
-    <a className="underline underline-offset-4 hover:text-fd-primary" href="https://github.com/HardMax71/spec_to_rest">GitHub</a>
+    <a className="underline underline-offset-4 hover:text-fd-primary" href="https://github.com/HardMax71/vowfox">GitHub</a>
+    <span className="mx-2 text-fd-muted-foreground">·</span>
+    <a className="underline underline-offset-4 hover:text-fd-primary" href="/install">Install</a>
     <span className="mx-2 text-fd-muted-foreground">·</span>
     <a className="underline underline-offset-4 hover:text-fd-primary" href="/spec-language">Spec language</a>
     <span className="mx-2 text-fd-muted-foreground">·</span>
@@ -74,7 +75,7 @@ service UrlShortener {
       verify
     </div>
     <div className="flex flex-1 flex-col p-4 font-mono text-xs leading-relaxed">
-      <div className="text-fd-muted-foreground">$ spec-to-rest verify url_shortener.spec</div>
+      <div className="text-fd-muted-foreground">$ vowfox verify url_shortener.spec</div>
       <div className="mt-2 space-y-0.5 text-fd-muted-foreground">
         <div>Parsed in 3ms</div>
         <div>Built IR in 2ms</div>
@@ -234,14 +235,14 @@ to preserve every invariant, and Z3 must settle all of them before a single file
 is written. That holds for every input the spec admits, not just the cases a
 test happens to hit: the emitted handlers cannot leave an invariant broken.
 
-## How spec_to_rest compares
+## How Vowfox compares
 
 <div className="not-prose my-6 overflow-x-auto rounded-md border">
   <table className="w-full border-collapse text-sm">
     <thead>
       <tr className="border-b bg-fd-muted/40 text-left">
         <th className="p-3 font-medium">Capability</th>
-        <th className="p-3 font-medium">spec_to_rest</th>
+        <th className="p-3 font-medium">Vowfox</th>
         <th className="p-3 font-medium">Hand-written</th>
         <th className="p-3 font-medium">JHipster / scaffolds</th>
         <th className="p-3 font-medium">PostgREST / Hasura</th>

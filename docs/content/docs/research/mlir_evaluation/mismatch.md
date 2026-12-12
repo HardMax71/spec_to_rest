@@ -19,7 +19,7 @@ passes and rewrites earns its keep.
 
 ## Why not here
 
-A spec-to-REST compiler has none of that. Walk its stages and ask at each one whether MLIR helps:
+Vowfox has none of that. Walk its stages and ask at each one whether MLIR helps:
 
 | Compiler stage     | What it needs                          | MLIR helps? |
 | ------------------ | -------------------------------------- | ----------- |

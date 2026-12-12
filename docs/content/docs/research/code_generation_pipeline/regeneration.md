@@ -10,7 +10,7 @@ not edit them, because the next run will. What survives is the handful of files 
 
 Each generated project carries an `app/extensions/` module with a single `register` function that
 `compile` writes once as a stub
-([`ExtensionStub`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/codegen/src/main/scala/specrest/codegen/ExtensionStub.scala))
+([`ExtensionStub`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/ExtensionStub.scala))
 and never overwrites again:
 
 ```python
@@ -20,7 +20,7 @@ from fastapi import FastAPI
 def register(app: FastAPI) -> None:
     """Register custom routes, middleware, and lifecycle hooks.
 
-    This file is never overwritten by `spec-to-rest compile`. The generated
+    This file is never overwritten by `vowfox compile`. The generated
     `app/main.py` calls this once BEFORE mounting any spec-derived router, so
     middleware added here wraps every generated endpoint and routes declared
     here take precedence on path collisions.
@@ -49,10 +49,10 @@ pipeline's job, not the emitter's.
 ## Adding a target
 
 A target is a
-[`DeploymentProfile`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/profile/src/main/scala/specrest/profile/Registry.scala)
+[`DeploymentProfile`](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/specrest/profile/Registry.scala)
 entry plus a Handlebars template tree. The profile names the language and framework and carries the
 type and dependency mappings, the templates live under `templates/<language>/<framework>/`, and
-[`Emit`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/codegen/src/main/scala/specrest/codegen/Emit.scala)
+[`Emit`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/Emit.scala)
 dispatches on the profile. The Go/chi and TypeScript/Express targets are exactly this: a profile
 registered in `Registry` and a tree of `.hbs` files. Adding a Kotlin/Spring target, say, would mean
 writing its profile and templates and one registry line:

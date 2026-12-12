@@ -1,5 +1,5 @@
-name: Setup spec-to-rest
-description: Download the spec-to-rest native binary; expose its absolute path via the `binary-path` output for subsequent steps to invoke.
+name: Setup Vowfox
+description: Download the Vowfox CLI and expose its absolute path in the binary-path output.
 author: HardMax71
 branding:
   icon: check-circle
@@ -13,7 +13,7 @@ inputs:
   repository:
     description: Source repository to fetch the release from. Override only when forking.
     required: false
-    default: HardMax71/spec_to_rest
+    default: HardMax71/vowfox
   github-token:
     description: |
       Token used for the GitHub API call that resolves "latest". Leave empty to fall back
@@ -122,4 +122,4 @@ runs:
       run: |
         set -euo pipefail
         "$BINARY_PATH" --help >/dev/null
-        echo "Installed spec-to-rest $VERSION on $PLATFORM at $BINARY_PATH"
+        echo "Installed Vowfox $VERSION on $PLATFORM at $BINARY_PATH"

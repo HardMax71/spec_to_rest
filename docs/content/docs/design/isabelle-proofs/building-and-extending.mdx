@@ -26,8 +26,8 @@ Two per-command thresholds are worth watching while you edit:
 | Slowest single `by` | < 10 s | A slow `by` is almost always a `blast` searching the wrong half of HOL |
 
 Two rounds of dedicated perf work got the tree to these numbers.
-[#241](https://github.com/HardMax71/spec_to_rest/pull/241) cut the then-single session by 54%
-(168 s to 77 s), and [#299](https://github.com/HardMax71/spec_to_rest/pull/299) cut it 74% (392 s to
+[#241](https://github.com/HardMax71/vowfox/pull/241) cut the then-single session by 54%
+(168 s to 77 s), and [#299](https://github.com/HardMax71/vowfox/pull/299) cut it 74% (392 s to
 102 s) after a run of lifted-primitive PRs had ballooned `IR.thy`. The tree was later split into the
 four sessions above, which is why the budget is now per-session rather than one wall number.
 

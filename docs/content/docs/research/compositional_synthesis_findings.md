@@ -3,7 +3,7 @@ title: Compositional Synthesis Findings
 description: Why M6.7 pivoted from operation decomposition to hint-augmentation, with the empirical evidence behind the call.
 ---
 
-> Decision-of-record, authored 2026-05-10 alongside [issue #227](https://github.com/HardMax71/spec_to_rest/issues/227). Read this for why the graduated-fallback ladder skips the L2 (decomposition) level and why M6.7 targeted monolithic synthesis instead. The decision it records was executed: the HintLibrary shipped in M6.7.
+> Decision-of-record, authored 2026-05-10 alongside [issue #227](https://github.com/HardMax71/vowfox/issues/227). Read this for why the graduated-fallback ladder skips the L2 (decomposition) level and why M6.7 targeted monolithic synthesis instead. The decision it records was executed: the HintLibrary shipped in M6.7.
 
 When M6.6 shipped the graduated-fallback orchestrator (L1 prompt strategies, then L3 model escalation, then L4 skeleton emit), the L2 level, operation decomposition, was deferred under the explicit caveat that compositional verification with LLMs is research-grade. Three benchmark papers published between July 2025 and POPL 2026 turned that caveat into hard data:
 
@@ -12,7 +12,7 @@ When M6.6 shipped the graduated-fallback orchestrator (L1 prompt strategies, the
 - The state of the art for compositional Dafny is 14.0% Pass@1 with RL-trained 14B models (Re:Form), still far below useful production thresholds and not an inference-time technique.
 - Over the same period the leading monolithic technique, DafnyPro, gave +16pp on DafnyBench with Claude Sonnet 3.5, of which the paper's ablation credits about +10pp to hint-augmentation alone, a proven inference-time intervention orthogonal to model choice.
 
-So [#227](https://github.com/HardMax71/spec_to_rest/issues/227) closed without operation decomposition, and M6.7 effort went to hint-augmentation, which raises the success rate on the case already handled (monolithic synthesis through CEGIS) rather than chasing a 7% ceiling on cases not handled.
+So [#227](https://github.com/HardMax71/vowfox/issues/227) closed without operation decomposition, and M6.7 effort went to hint-augmentation, which raises the success rate on the case already handled (monolithic synthesis through CEGIS) rather than chasing a 7% ceiling on cases not handled.
 
 ## What L2 was supposed to do
 

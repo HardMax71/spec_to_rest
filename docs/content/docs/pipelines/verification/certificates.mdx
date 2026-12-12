@@ -8,7 +8,7 @@ unsat cores for diagnosing failure causes.
 
 ## Per-check VC dump (`--dump-vc`)
 
-`spec-to-rest verify --dump-vc out/ <spec>` writes one file per check into `out/`, plus
+`vowfox verify --dump-vc out/ <spec>` writes one file per check into `out/`, plus
 `out/verdicts.json`:
 
 ```tree
@@ -49,7 +49,7 @@ counterexample). The cross-check uses `rawStatus`; the CLI report uses `outcome`
 
 ## Unsat-core extraction (`--explain`)
 
-`spec-to-rest verify --explain <spec>` re-runs the engine in core-extracting mode. For each
+`vowfox verify --explain <spec>` re-runs the engine in core-extracting mode. For each
 check whose outcome is `unsat`, the diagnostic grows an `unsat core (contributing
 assertions):` section listing the spec source positions of the assertions that participated
 in the contradiction:
@@ -110,10 +110,10 @@ Trust closure: Isabelle/HOL kernel + Z3 driver + the extracted-Scala output. The
 emitted per-run `--emit-cert` Lake bundles were deleted post-pivot; universal soundness
 covers what they validated, structurally.
 
-Delivered through [#88](https://github.com/HardMax71/spec_to_rest/issues/88) (closed
+Delivered through [#88](https://github.com/HardMax71/vowfox/issues/88) (closed
 2026-04-26 after decomposition into M_L.0-M_L.4 + the
-[#170](https://github.com/HardMax71/spec_to_rest/issues/170) global-proof umbrella) and
-the Isabelle/HOL pivot [#193](https://github.com/HardMax71/spec_to_rest/issues/193).
+[#170](https://github.com/HardMax71/vowfox/issues/170) global-proof umbrella) and
+the Isabelle/HOL pivot [#193](https://github.com/HardMax71/vowfox/issues/193).
 
 ### What's intentionally not exported
 
@@ -122,7 +122,7 @@ exported. `Solver.getProof()` is reachable through the JNI binding, but Z3 emits
 and a re-test of the producing alternative (cvc5) over the project's own VCs rendered a
 checkable Alethe certificate for only a small fraction of the proved checks, blocked on Alethe
 lacking the sequence and set theories the encoding relies on. Closed not-planned in
-[#90](https://github.com/HardMax71/spec_to_rest/issues/90).
+[#90](https://github.com/HardMax71/vowfox/issues/90).
 
 ## Extending the translator
 

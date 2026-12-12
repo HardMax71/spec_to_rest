@@ -13,22 +13,22 @@ Looking for the design rationale (why these constructs, what was surveyed, how t
 was chosen)? See the [spec language foundations](/research/spec_language_design/survey).
 
 The semantics on this page are English-prose. The matching formal denotational semantics
-ships in [`Semantics_Reference.thy`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/SpecRest/semantics/Semantics_Reference.thy)
+ships in [`Semantics_Reference.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/semantics/Semantics_Reference.thy)
 (an `eval` mutual function block over the IR ADT), and the universal translator-soundness
 theorem (`translate_soundness_standalone`) closes in
-[`DirectSound.thy`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/SpecRest/soundness/DirectSound.thy)
+[`DirectSound.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/soundness/DirectSound.thy)
 with zero `sorry` over the verified subset. Production `verify` routes in-subset
 shapes through the Isabelle-extracted Scala translator at
-`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala` ([#192](https://github.com/HardMax71/spec_to_rest/issues/192)).
+`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala` ([#192](https://github.com/HardMax71/vowfox/issues/192)).
 For the trust-chain framing, the 2026 prior-art survey, and milestone history, see
 [Mechanically Verified Translator Soundness](/research/translator_soundness/theorem);
-issue [#88](https://github.com/HardMax71/spec_to_rest/issues/88) (decomposed into
-M_L.0-M_L.4 + the [#170](https://github.com/HardMax71/spec_to_rest/issues/170)
+issue [#88](https://github.com/HardMax71/vowfox/issues/88) (decomposed into
+M_L.0-M_L.4 + the [#170](https://github.com/HardMax71/vowfox/issues/170)
 global-proof umbrella) closed 2026-04-26, with the Isabelle/HOL pivot
-[#193](https://github.com/HardMax71/spec_to_rest/issues/193) sealing the production cutover.
+[#193](https://github.com/HardMax71/vowfox/issues/193) sealing the production cutover.
 
 The authoritative grammar lives at
-[`modules/parser/src/main/antlr4/Spec.g4`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/parser/src/main/antlr4/Spec.g4);
+[`modules/parser/src/main/antlr4/Spec.g4`](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/main/antlr4/Spec.g4);
 when in doubt, that file wins over this prose.
 
 ## Core concepts
@@ -140,10 +140,10 @@ same name is a compile-time error.
 Operation classification and verification ignore auth: it changes neither the
 CRUD/synthesis routing nor the state-machine invariants the proofs cover. Codegen
 does consume it. Declared schemes emit into OpenAPI `securitySchemes`
-([#54](https://github.com/HardMax71/spec_to_rest/issues/54)), and operations with
+([#54](https://github.com/HardMax71/vowfox/issues/54)), and operations with
 `requires_auth:` are enforced by per-scheme Bearer/ApiKey/Basic guards in the
 generated FastAPI, Go/chi, and TS/Express services
-([#55](https://github.com/HardMax71/spec_to_rest/issues/55)).
+([#55](https://github.com/HardMax71/vowfox/issues/55)).
 
 ### Invariants
 
@@ -180,7 +180,7 @@ directly into Python and SMT-LIB: `len`, `dom`, `ran`, `max`, `min`, `now`, `day
 
 ## Structural lints
 
-`spec-to-rest check <file>.spec` runs seven solver-free structural lints over the IR after parsing
+`vowfox check <file>.spec` runs seven solver-free structural lints over the IR after parsing
 succeeds. Each diagnostic carries a stable code; warnings allow exit `0`, errors cause exit `1`.
 
 | Code | Level   | What it catches                                                                       |
@@ -215,7 +215,7 @@ becomes a response body. For anything else, set `<Op>.http_status_success = 200`
 
 ## Test-generation coverage
 
-`spec-to-rest compile` (test emission is on by default; opt out with `--no-tests`) walks
+`vowfox compile` (test emission is on by default; opt out with `--no-tests`) walks
 each `ensures`/`requires`/`invariant` clause and translates it to a Python assertion. The translator covers every IR `Expr` constructor;
 no translator coverage gaps remain. Clauses that still emit a skip fall into one of three
 categories: (a) user errors in the spec, unbound identifier (typo), reserved-name
@@ -237,7 +237,7 @@ the generated tests rather than emitted as `pytest.skip` notes.
 | bare enum-member identifiers resolve to string literals | (none) |
 
 Empirical skip rates on the canonical fixtures (locked in
-[`SkipRateProbeTest`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/testgen/src/test/scala/specrest/testgen/SkipRateProbeTest.scala)):
+[`SkipRateProbeTest`](https://github.com/HardMax71/vowfox/blob/main/modules/testgen/src/test/scala/specrest/testgen/SkipRateProbeTest.scala)):
 `safe_counter` 60.0% (3 / 5), `url_shortener` 4.8% (1 / 21), `todo_list` 4.0% (2 / 50),
 `edge_cases` 10.3% (3 / 29) - all from unbacked scalar state the admin `/state`
 endpoint projects as null; `ecommerce` 6.6% (5 / 76, mostly unbacked-scalar + 2 from

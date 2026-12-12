@@ -67,7 +67,7 @@ Re-running the same command immediately after the cold run:
 ```
 
 `iter=0` means no CEGIS iteration ran: the verified body was retrieved from
-`.spec-to-rest/synth-cache/verified/<2-hex-prefix>/<sha>.json` (entries are
+`fixtures/synth-cache/verified/<2-hex-prefix>/<sha>.json` (entries are
 sharded into 2-character subdirectories by the leading hex bytes of the
 SHA-256 key) and re-spliced into a fresh copy of the skeleton. The token / cost numbers reproduce the previous run's
 ledger entry (which is what `cached=true` records mean), but no LLM call was

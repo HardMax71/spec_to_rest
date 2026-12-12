@@ -18,10 +18,10 @@ export function baseOptions(): BaseLayoutProps {
               strokeLinejoin="round"
             />
           </svg>
-          spec_to_rest
+          Vowfox
         </span>
       ),
     },
-    githubUrl: "https://github.com/HardMax71/spec_to_rest",
+    githubUrl: "https://github.com/HardMax71/vowfox",
   };
 }

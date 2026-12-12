@@ -3,21 +3,27 @@ title: Install
 description: Native binary, Docker image, GitHub Action, or from source
 ---
 
-`spec-to-rest` ships as a self-contained GraalVM native-image binary. Pick the
-form that fits your workflow.
+You can run Vowfox as a native binary, a Docker image, or a GitHub Action.
 
-> **Just want to try a spec?** Skip the install. The [playground](/playground) page sends your spec to the same `spec-to-rest` binary running on the docs server (parse + IR + Dafny kernel; up to 50 KB / 8 s per request).
+> Try Vowfox in the [playground](/playground) without installing anything.
 
 ## Native binary (recommended)
 
-Each tagged release publishes a per-platform archive. Download from
-[GitHub Releases](https://github.com/HardMax71/spec_to_rest/releases) and extract.
+Download the archive for your platform from
+[GitHub Releases](https://github.com/HardMax71/vowfox/releases).
+The published archives and executable still use the original name, `spec-to-rest`.
+These docs use `vowfox` as the command. On Linux or macOS, install the extracted
+binary under that name in a directory on your `PATH`. On Windows, rename it to
+`vowfox.exe`.
 
 ```bash
 # Linux amd64
-curl -fL https://github.com/HardMax71/spec_to_rest/releases/latest/download/spec-to-rest-linux-amd64.tar.gz \
+curl -fL https://github.com/HardMax71/vowfox/releases/latest/download/spec-to-rest-linux-amd64.tar.gz \
   | tar -xz
-./spec-to-rest --help
+mkdir -p "$HOME/.local/bin"
+install -m 755 spec-to-rest "$HOME/.local/bin/vowfox"
+export PATH="$HOME/.local/bin:$PATH"
+vowfox --help
 ```
 
 Platforms published on each tag: `linux-amd64`, `macos-arm64`, `macos-amd64`,
@@ -28,8 +34,8 @@ default). No JVM is required at runtime; cold start is ~50 ms.
 
 ## Docker image
 
-A minimal image is published to GHCR on every release tag, plus `:latest` for
-the most recent release:
+The Vowfox container image keeps its original GHCR path. Use `:latest` for
+the most recent release.
 
 ```bash
 docker pull ghcr.io/hardmax71/spec-to-rest:latest
@@ -69,9 +75,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: spec
-        uses: HardMax71/spec_to_rest@v2.0.0     # or pin a commit SHA
+        uses: HardMax71/vowfox@v3.2.0
         with:
-          version: latest                          # or v2.0.0
+          repository: HardMax71/vowfox
+          version: latest
       - run: ${{ steps.spec.outputs.binary-path }} check fixtures/spec/url_shortener.spec
       - run: ${{ steps.spec.outputs.binary-path }} verify fixtures/spec/url_shortener.spec
       - run: ${{ steps.spec.outputs.binary-path }} compile --framework fastapi --db postgres --out generated fixtures/spec/url_shortener.spec
@@ -82,22 +89,26 @@ expression isn't repeated:
 
 ```yaml
 - id: spec
-  uses: HardMax71/spec_to_rest@v2.0.0
+  uses: HardMax71/vowfox@v3.2.0
+  with:
+    repository: HardMax71/vowfox
 - name: Verify and compile
   env:
-    SPEC_TO_REST: ${{ steps.spec.outputs.binary-path }}
+    VOWFOX: ${{ steps.spec.outputs.binary-path }}
   run: |
-    "$SPEC_TO_REST" check fixtures/spec/url_shortener.spec
-    "$SPEC_TO_REST" verify fixtures/spec/url_shortener.spec
-    "$SPEC_TO_REST" compile --framework fastapi --db postgres --out generated fixtures/spec/url_shortener.spec
+    "$VOWFOX" check fixtures/spec/url_shortener.spec
+    "$VOWFOX" verify fixtures/spec/url_shortener.spec
+    "$VOWFOX" compile --framework fastapi --db postgres --out generated fixtures/spec/url_shortener.spec
 ```
 
-Inputs:
+The examples set `repository` explicitly because the pinned action predates the rename.
+
+Inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
 | `version` | `latest` | Release tag (e.g. `v2.0.0`) or `latest`. |
-| `repository` | `HardMax71/spec_to_rest` | Source repo. Override only when forking. |
+| `repository` | `HardMax71/vowfox` on main | Source repo for release downloads. |
 | `github-token` | `""` (falls back to `github.token`) | Used to resolve `latest`. |
 
 Outputs:
@@ -122,15 +133,18 @@ the compiler itself:
 curl -fL https://github.com/coursier/coursier/releases/latest/download/cs-x86_64-pc-linux.gz \
   | gzip -d > cs && chmod +x cs && ./cs setup --yes
 
-git clone https://github.com/HardMax71/spec_to_rest
-cd spec_to_rest
+git clone https://github.com/HardMax71/vowfox
+cd vowfox
 
 # Run via sbt (slow first invocation, fast afterwards):
 sbt "cli/run check fixtures/spec/url_shortener.spec"
 
 # Or build the native binary locally (needs GraalVM CE 21):
 sbt cli/nativeImage
-./modules/cli/target/native-image/spec-to-rest --help
+mkdir -p "$HOME/.local/bin"
+install -m 755 modules/cli/target/native-image/spec-to-rest "$HOME/.local/bin/vowfox"
+export PATH="$HOME/.local/bin:$PATH"
+vowfox --help
 ```
 
 The `cli` module aggregates all subcommands; subprojects (`ir`, `parser`,
