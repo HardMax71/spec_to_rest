@@ -154,7 +154,7 @@ func Register(r chi.Router, db *bun.DB) {
 }
 ```
 
-`spec-to-rest compile --dry-run` reports this file as `preserve` on every run after the
+`vowfox compile --dry-run` reports this file as `preserve` on every run after the
 first. Any other manual edit under `cmd/`, `internal/`, or `migrations/` is overwritten on
 the next compile. In-file protected-region markers are intentionally not provided; the
 sidecar package is the supported mechanism.
@@ -201,10 +201,10 @@ language: `go test` + [rapid](https://pkg.go.dev/pgregory.net/rapid) property te
 Python. testgen plugs the Go renderers into the shared `Backend.scala` seam
 (`ExprBackend` / `StrategyBackend` / `HarnessTemplates`); the same spec-derived
 derivation engine feeds the Python (fastapi) path, which stays the byte-identical
-differential oracle ([#278](https://github.com/HardMax71/spec_to_rest/issues/278),
-[#279](https://github.com/HardMax71/spec_to_rest/issues/279),
-[#280](https://github.com/HardMax71/spec_to_rest/issues/280); closes
-[#265](https://github.com/HardMax71/spec_to_rest/issues/265)).
+differential oracle ([#278](https://github.com/HardMax71/vowfox/issues/278),
+[#279](https://github.com/HardMax71/vowfox/issues/279),
+[#280](https://github.com/HardMax71/vowfox/issues/280); closes
+[#265](https://github.com/HardMax71/vowfox/issues/265)).
 
 The emitted suite lives under `tests/` (Go package `tests`, build-tagged `conformance`):
 behavioral (`<svc>_behavioral_test.go`, positive-ensures under `rapid.Check`), stateful
@@ -231,5 +231,5 @@ bash tests/run_conformance.sh smoke      # or: go test -tags conformance ./tests
 
 `go-chi -> conformance suite` runs this in CI (`go-build.yml`) across all four
 fixtures × postgres/sqlite, mirroring the `python-build.yml` pattern. (The
-`spec-to-rest test` CLI wrapper still drives only the Python runner; see
+`vowfox test` CLI wrapper still drives only the Python runner; see
 [CLI Reference](/cli).)

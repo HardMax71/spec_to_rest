@@ -11,7 +11,7 @@ infix operators. It asks for little ceremony, with no import boilerplate in the 
 construct has exactly one parse. And a minimal spec is already valid, so detail goes on in layers.
 
 The ANTLR grammar at
-[`Spec.g4`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/parser/src/main/antlr4/Spec.g4)
+[`Spec.g4`](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/main/antlr4/Spec.g4)
 is authoritative; the EBNF below renders it in a readable form.
 
 ## Lexical rules

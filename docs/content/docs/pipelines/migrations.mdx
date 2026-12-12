@@ -88,7 +88,7 @@ The initial migration file is never in the emit list once a snapshot exists. `co
 Prisma's CLI has **no native `migrate down` command** and exposes no machine-readable hook for "which migration was applied last." Two consequences shape the TS-side rollback story:
 
 1. `prisma migrate resolve --rolled-back <name>` is **only valid for failed migrations**; running it against a successfully-applied migration is documented to error. Direct manipulation of `_prisma_migrations` is the only way to record a manual rollback of a successful migration.
-2. Inferring "latest applied" from the filesystem (highest numeric folder prefix) is unsafe: a user can `spec-to-rest compile` multiple times without running `make migrate-up` in between, leaving high-numbered folders that were never applied. Rolling back the highest folder would attempt to undo work that never happened.
+2. Inferring "latest applied" from the filesystem (highest numeric folder prefix) is unsafe: a user can `vowfox compile` multiple times without running `make migrate-up` in between, leaving high-numbered folders that were never applied. Rolling back the highest folder would attempt to undo work that never happened.
 
 The emitted `make migrate-down` therefore **requires an explicit `NAME=<folder>` argument** (rather than implicit `-1` semantics). The recipe:
 

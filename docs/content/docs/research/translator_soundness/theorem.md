@@ -6,13 +6,13 @@ description: "What the proof guarantees, the trust chain, and why Isabelle"
 The claim behind "we proved this spec correct" rests on one mechanized theorem: the function that
 translates the IR into SMT means the same thing the reference semantics does. It is proved in
 Isabelle/HOL with zero `sorry`, and `Code_Target_Scala` extracts the proved `translate` straight into
-[`SpecRestGenerated.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala),
+[`SpecRestGenerated.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala),
 so the translator the compiler runs is not a hand-written approximation of the proof. It is the proof.
 
 ## What the theorem says
 
 Two results carry the weight, both in
-[`soundness/`](https://github.com/HardMax71/spec_to_rest/tree/main/proofs/isabelle/SpecRest/soundness).
+[`soundness/`](https://github.com/HardMax71/vowfox/tree/main/proofs/isabelle/SpecRest/soundness).
 `translate_soundness_standalone` is meaning preservation: whenever the reference evaluator `eval`
 reduces an expression `e` to a value `v`, the SMT term that `translate` produces evaluates, under
 `smtEval`, to the SMT encoding of that same `v`.
@@ -69,7 +69,7 @@ solver.
 ## Why Isabelle
 
 The proof track started in Lean 4, for its closeness to Scala syntax, and pivoted to Isabelle/HOL in
-2026 ([#193](https://github.com/HardMax71/spec_to_rest/issues/193)). The deciding factor was
+2026 ([#193](https://github.com/HardMax71/vowfox/issues/193)). The deciding factor was
 extraction. Isabelle's `Code_Target_Scala` turns the verified `translate` into idiomatic
 Scala 3 directly, which is the whole point, the production translator becomes the proved definition
 instead of a hand-written sibling that could drift, and Lean had no production Scala extractor. Two

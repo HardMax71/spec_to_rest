@@ -5,10 +5,10 @@ description: "The intermediate representation the compiler is built around"
 
 The IR is not a data structure the compiler authors maintain by hand; it is generated. The spec's
 abstract syntax is defined once as a family of datatypes in Isabelle/HOL
-([`core/IR.thy`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/SpecRest/core/IR.thy)),
+([`core/IR.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/core/IR.thy)),
 and `Code_Target_Scala` extracts it, together with the verified `translate`, `eval`, and `smt_eval`
 functions, into
-[`SpecRestGenerated.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala).
+[`SpecRestGenerated.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala).
 So the IR the compiler pattern-matches on is the one the [soundness
 proof](/research/translator_soundness/theorem) reasons about, the same datatype, not a hand-written copy that
 could drift away from it. That is the whole design decision; everything else follows from it.

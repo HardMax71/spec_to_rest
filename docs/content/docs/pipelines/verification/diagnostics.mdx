@@ -175,7 +175,7 @@ cross-solver sanity checks, bug reports, or pasting into the
 [Z3 web playground](https://microsoft.github.io/z3guide/playground).
 
 ```bash
-$ spec-to-rest verify --dump-smt-out /tmp/out.smt2 fixtures/spec/url_shortener.spec
+$ vowfox verify --dump-smt-out /tmp/out.smt2 fixtures/spec/url_shortener.spec
 Wrote SMT-LIB to /tmp/out.smt2
 
 $ z3 /tmp/out.smt2
@@ -188,7 +188,7 @@ emitter ever produces invalid SMT-LIB or loses satisfiability, CI fails loudly.
 
 ## Machine-readable output (`--json` / `--json-out`)
 
-`spec-to-rest verify --json <spec>` runs the full engine and emits a structured JSON report
+`vowfox verify --json <spec>` runs the full engine and emits a structured JSON report
 to stdout instead of the human-readable text. `--json-out <file>` writes the same JSON to a
 file and keeps stdout clean. Either flag can compose with `--explain` (core spans land in the
 JSON) and `--dump-vc <dir>` (VC artifacts go to the dir, JSON to stdout/file).
@@ -274,13 +274,13 @@ These snake_case strings are the contract consumers depend on. Breaking changes 
 
 ```bash
 # Did verification pass?
-spec-to-rest verify --json spec.spec | jq .ok
+vowfox verify --json spec.spec | jq .ok
 
 # List every failing check ID.
-spec-to-rest verify --json spec.spec | jq '.checks[] | select(.status != "sat" and .status != "skipped") | .id'
+vowfox verify --json spec.spec | jq '.checks[] | select(.status != "sat" and .status != "skipped") | .id'
 
 # Extract the first preservation counterexample's inputs.
-spec-to-rest verify --json spec.spec \
+vowfox verify --json spec.spec \
   | jq '.checks[] | select(.diagnostic.category == "invariant_violation_by_operation") | .diagnostic.counterexample.inputs'
 ```
 

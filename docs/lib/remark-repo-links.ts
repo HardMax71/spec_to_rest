@@ -5,8 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 
 const REPO_ROOT = path.resolve(process.cwd(), "..");
-const BLOB_BASE = "https://github.com/HardMax71/spec_to_rest/blob/main/";
-const TREE_BASE = "https://github.com/HardMax71/spec_to_rest/tree/main/";
+const BLOB_BASE = "https://github.com/HardMax71/vowfox/blob/main/";
+const TREE_BASE = "https://github.com/HardMax71/vowfox/tree/main/";
 
 const PATH_PREFIXES = ["modules/", "fixtures/", "docs/", "project/"];
 

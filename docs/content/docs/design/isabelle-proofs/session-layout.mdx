@@ -10,17 +10,17 @@ datatype plus the extracted functions to
 the result, both closing with zero `sorry`: `translate_soundness_standalone` in
 `soundness/DirectSound.thy` and `cat_h_progress_and_preservation_direct` in
 `soundness/DirectPreservation.thy`. The pivot from Lean 4 landed in
-[#193](https://github.com/HardMax71/spec_to_rest/issues/193); the separate verified-subset `expr`
+[#193](https://github.com/HardMax71/vowfox/issues/193); the separate verified-subset `expr`
 and full-language `expr_full` were later collapsed into one `expr` in
-[#391](https://github.com/HardMax71/spec_to_rest/issues/391), so the IR is now a single 27-constructor
+[#391](https://github.com/HardMax71/vowfox/issues/391), so the IR is now a single 27-constructor
 datatype whose constructors keep their `F` suffix (`BinaryOpF`, `IdentifierF`, and the rest).
 
 For what the proofs cover and how the regeneration pipeline works, see
-[`proofs/isabelle/README.md`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/README.md);
+[`proofs/isabelle/README.md`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/README.md);
 for the shipped-phase ledger and any open theorems,
-[`proofs/isabelle/STATUS.md`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/STATUS.md);
+[`proofs/isabelle/STATUS.md`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/STATUS.md);
 for the engineering journal that records every attempted change with measured impact,
-[`proofs/isabelle/SPEEDUP.md`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/SPEEDUP.md).
+[`proofs/isabelle/SPEEDUP.md`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SPEEDUP.md).
 
 ## The four sessions
 

@@ -12,7 +12,7 @@ import { getGitLastModified } from "@/lib/git-timestamp";
 import type { Metadata } from "next";
 
 const REPO_OWNER = "HardMax71";
-const REPO_NAME = "spec_to_rest";
+const REPO_NAME = "vowfox";
 const REPO_BRANCH = "main";
 
 export default async function Page(props: {

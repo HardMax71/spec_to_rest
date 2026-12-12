@@ -1,8 +1,8 @@
 # Site deploy (docs + playground on Fly.io)
 
 The docs site is a Next.js (standalone) app served by a Fly machine. The same image bundles the
-`spec-to-rest` native binary so the `/playground` page's `/api/compile` route can `exec` the CLI
-directly: no separate backend, no CORS, no env-var dance.
+Vowfox native binary so the `/playground` page's `/api/compile` route can `exec` the CLI directly:
+no separate backend, no CORS, no env-var dance.
 
 ## Layout
 
@@ -15,7 +15,7 @@ fly.toml                   Fly app config (machine size, concurrency, healthchec
 .github/workflows/deploy-fly.yml
                            CI on PR + push + release; deploys on push + release
 docs/                      Next.js source
-docs/app/api/compile/      the playground API route (runs spec-to-rest)
+docs/app/api/compile/      the playground API route (runs Vowfox)
 docs/app/api/health/       Fly healthcheck target
 ```
 
@@ -34,8 +34,8 @@ workflow fires with that tag, rebuilds the image (CLI binary pulled from
 
 ## Playground subcommands
 
-The `/api/compile` route exposes every spec-to-rest subcommand: `check`, `inspect` (summary / IR /
-Dafny), `verify`, `compile` (per-framework and per-DB output), and `synth` (bring-your-own LLM key).
+The `/api/compile` route exposes every Vowfox subcommand: `check`, `inspect` (summary / IR / Dafny),
+`verify`, `compile` (per-framework and per-DB output), and `synth` (bring-your-own LLM key).
 Per-target hard limits live in `docs/app/api/compile/route.ts`: currently 50 KB spec, 256 KB output,
 and per-target wall-clock caps (8 s for inspect, 60 s for verify, 30 s for compile, 600 s for
 synth).
@@ -43,8 +43,8 @@ synth).
 ## Building locally
 
 ```bash
-docker build -f deploy/Dockerfile -t spec-to-rest-site:dev .
-docker run --rm -p 8080:8080 spec-to-rest-site:dev
+docker build -f deploy/Dockerfile -t vowfox-site:dev .
+docker run --rm -p 8080:8080 vowfox-site:dev
 # → http://localhost:8080
 ```
 
@@ -53,7 +53,7 @@ To pin a specific CLI release in the image:
 ```bash
 docker build -f deploy/Dockerfile \
   --build-arg SPEC_TO_REST_VERSION=v2.1.0 \
-  -t spec-to-rest-site:v2.1.0 .
+  -t vowfox-site:v2.1.0 .
 ```
 
 ## Why one container instead of separate docs + playground services?

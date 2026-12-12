@@ -2,7 +2,7 @@
 
 The canonical proof track for the SpecRest verifier's translator soundness. Replaces the original
 Lean 4 track; pivot completed 2026-05-04 via issue
-[#193](https://github.com/HardMax71/spec_to_rest/issues/193). The Lean track was retired in the same
+[#193](https://github.com/HardMax71/vowfox/issues/193). The Lean track was retired in the same
 effort.
 
 The universal soundness theorem `SpecRest.soundness` closes with zero `sorry` over the verified
@@ -10,7 +10,7 @@ subset. Isabelle's `Code_Target_Scala` extracts `translate`, `eval`, `smt_eval`,
 IR ADT to `modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala`. The Scala layer
 no longer maintains a hand-written translator mirror or a hand-written IR — the extracted code is
 the canonical implementation. (IR canonicalization shipped in
-[#202](https://github.com/HardMax71/spec_to_rest/issues/202).)
+[#202](https://github.com/HardMax71/vowfox/issues/202).)
 
 ## Layout
 

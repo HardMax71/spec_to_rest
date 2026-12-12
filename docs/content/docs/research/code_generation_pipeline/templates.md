@@ -5,7 +5,7 @@ description: "How the Handlebars templates and the per-target Scala turn the IR 
 
 The emitter is Handlebars, not a Python template engine, because codegen lives on the JVM beside the
 parser and the verifier. jknack's Handlebars-Java runs in-process with no sidecar:
-[`Engine`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/codegen/src/main/scala/specrest/codegen/Engine.scala)
+[`Engine`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/Engine.scala)
 compiles a `.hbs` source inline and applies it to a context object, with a couple of custom helpers
 (`snake_case`, `join`) registered next to the library's string helpers.
 
@@ -23,7 +23,7 @@ templates/
 ```
 
 There is no JSON manifest. Each target's file list is Scala:
-[`TsTemplates`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/codegen/src/main/scala/specrest/codegen/TsTemplates.scala)
+[`TsTemplates`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/TsTemplates.scala)
 and its Go and Python siblings load every `.hbs` by name into a typed record, so a missing or renamed
 template is a compile error, not a runtime surprise. The `entity`-named templates (`routers/entity`,
 `services/entity`, `schemas/entity`) render once per entity; the rest render once per service.
@@ -53,7 +53,7 @@ changes one place and all three targets inherit it.
 
 When an operation is synthesized, its verified Dafny body is compiled and dropped in as a kernel
 rather than inlined into a template.
-[`DafnyKernel`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/codegen/src/main/scala/specrest/codegen/DafnyKernel.scala)
+[`DafnyKernel`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/DafnyKernel.scala)
 places the translated module, and the templates emit a thin adapter (`dafnyKernel/adapter`, plus a
 copy script on the TypeScript target) that converts between the kernel's types and the service's. How
 the body gets verified and compiled is the

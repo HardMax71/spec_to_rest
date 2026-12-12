@@ -1,6 +1,6 @@
 FROM debian:bookworm-slim
 
-LABEL org.opencontainers.image.source="https://github.com/HardMax71/spec_to_rest"
+LABEL org.opencontainers.image.source="https://github.com/HardMax71/vowfox"
 LABEL org.opencontainers.image.description="Compile formal behavioral specs into verified REST services"
 LABEL org.opencontainers.image.licenses="MIT"
 

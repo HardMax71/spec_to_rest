@@ -5,12 +5,12 @@ description: Running verification as a pre-codegen gate in compile, the --ignore
 
 ## Verify-as-gate in `compile`
 
-`spec-to-rest compile` runs the verification engine as a pre-codegen gate. If any check
+`vowfox compile` runs the verification engine as a pre-codegen gate. If any check
 reports a failure, `compile` exits non-zero and writes no files, the output directory stays
 untouched (not even created). For a deployment profile that claims "verified correct", the
 gate is the guarantee that what ships matches what was checked.
 
-The gate shares one code path with `spec-to-rest verify`: same `Consistency.runConsistencyChecks`
+The gate shares one code path with `vowfox verify`: same `Consistency.runConsistencyChecks`
 call, same diagnostic reporter, same exit-code mapping (0 / 1 / 2 / 3). A spec that `verify`
 exits `1` on will make `compile` exit `1` before any emit runs. A spec that `verify` clears
 (`exit 0`) compiles normally.
@@ -22,7 +22,7 @@ debugging, a known translator-coverage gap, a demo on a counterexample spec), pa
 `--ignore-verify`:
 
 ```bash
-$ spec-to-rest compile --ignore-verify --out /tmp/out fixtures/spec/unsat_invariants.spec
+$ vowfox compile --ignore-verify --out /tmp/out fixtures/spec/unsat_invariants.spec
 WARN proceeding without verification (--ignore-verify)
 OK wrote 26 files to /tmp/out
 ```
@@ -34,8 +34,8 @@ silent passthrough.
 
 The gate uses verify's defaults: 30 s per-check timeout, Alloy scope 5, host-CPU parallelism.
 There are no `--timeout` / `--parallel` / `--alloy-scope` flags on `compile` today. If the
-defaults don't fit your spec, run `spec-to-rest verify --timeout X --parallel N <spec>` first
-to confirm green, then `spec-to-rest compile --ignore-verify <spec>`. File an issue if the
+defaults don't fit your spec, run `vowfox verify --timeout X --parallel N <spec>` first
+to confirm green, then `vowfox compile --ignore-verify <spec>`. File an issue if the
 pattern comes up often and the gate deserves its own tuning knobs.
 
 ### Exit codes

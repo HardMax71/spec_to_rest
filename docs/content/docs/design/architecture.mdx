@@ -12,7 +12,7 @@ every pipeline stage returns `IO` and the CLI runs as a `decline-effect` `Comman
 
 Constraint solving uses Z3 Java bindings via `tools.aqua:z3-turnkey` 4.13, which bundles
 `libz3` natively so no system install is required. A second Z3-vs-cvc5 cross-check job
-runs in CI ([#131](https://github.com/HardMax71/spec_to_rest/issues/131)). Bounded model
+runs in CI ([#131](https://github.com/HardMax71/vowfox/issues/131)). Bounded model
 checking uses Alloy 6.2 (powerset + temporal `always`/`eventually`).
 
 Translator soundness is mechanically verified in an Isabelle/HOL session under
@@ -20,15 +20,15 @@ Translator soundness is mechanically verified in an Isabelle/HOL session under
 closes with zero `sorry`; `Code_Target_Scala` extracts the verified translator and the
 canonical IR ADT to
 `modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala`. The track
-pivoted from Lean 4 in [#193](https://github.com/HardMax71/spec_to_rest/issues/193); IR
-canonicalized in [#202](https://github.com/HardMax71/spec_to_rest/issues/202); the
+pivoted from Lean 4 in [#193](https://github.com/HardMax71/vowfox/issues/193); IR
+canonicalized in [#202](https://github.com/HardMax71/vowfox/issues/202); the
 two-level IR collapsed into one verified `expr` in
-[#391](https://github.com/HardMax71/spec_to_rest/issues/391).
+[#391](https://github.com/HardMax71/vowfox/issues/391).
 
 Code generation uses Handlebars templates (`handlebars.java`) for the
 `python-fastapi-postgres`, `go-chi-postgres`
-([#33](https://github.com/HardMax71/spec_to_rest/issues/33)), and
-`ts-express-postgres` ([#35](https://github.com/HardMax71/spec_to_rest/issues/35))
+([#33](https://github.com/HardMax71/vowfox/issues/33)), and
+`ts-express-postgres` ([#35](https://github.com/HardMax71/vowfox/issues/35))
 targets. Test generation emits a native behavioral/stateful/structural conformance
 suite under `tests/` by default (opt out with `compile --no-tests`), in the target's
 own language (pytest+Hypothesis+Schemathesis / Vitest+fast-check / `go test`+rapid) via
@@ -43,12 +43,12 @@ workflow. The day-to-day entry point is `sbt cli/run ...`.
 The `compile` pipeline is parse -> IR build -> verify -> convention map -> emit. Property-test
 generation runs as a sixth stage by default (opt out via `--no-tests`). The
 `--with-synthesis` flag invokes the M6 LLM-synthesis loop: `dafny verify`-driven CEGIS
-over LLM-generated bodies ([#28](https://github.com/HardMax71/spec_to_rest/issues/28),
-[#29](https://github.com/HardMax71/spec_to_rest/issues/29)) substitutes the verified
+over LLM-generated bodies ([#28](https://github.com/HardMax71/vowfox/issues/28),
+[#29](https://github.com/HardMax71/vowfox/issues/29)) substitutes the verified
 Dafny output for the `raise NotImplementedError` stubs in the emitted project
-([#27](https://github.com/HardMax71/spec_to_rest/issues/27)). Graduated fallback
-([#30](https://github.com/HardMax71/spec_to_rest/issues/30)) and DafnyPro-style hint
-augmentation ([#229](https://github.com/HardMax71/spec_to_rest/issues/229)) cover the
+([#27](https://github.com/HardMax71/vowfox/issues/27)). Graduated fallback
+([#30](https://github.com/HardMax71/vowfox/issues/30)) and DafnyPro-style hint
+augmentation ([#229](https://github.com/HardMax71/vowfox/issues/229)) cover the
 cases where verification needs help. The standalone `synth verify` subcommand runs the
 same loop without committing changes back to a project tree.
 
@@ -89,9 +89,9 @@ flowchart LR
 
 The IR is a Scala 3 ADT (sealed abstract classes + final case classes) **extracted from
 Isabelle** by `Code_Target_Scala`. The source-of-truth definitions live in
-[`proofs/isabelle/SpecRest/core/IR.thy`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/SpecRest/core/IR.thy)
+[`proofs/isabelle/SpecRest/core/IR.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/core/IR.thy)
 and are extracted to
-[`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala)
+[`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala)
 on every `isabelle build SpecRest`.
 
 There is one expression datatype: `expr`, 27 constructors covering the full input
@@ -99,7 +99,7 @@ language (`BoolLitF`, `IntLitF`, `IdentifierF`, `BinaryOpF(op, l, r, span)`, `Un
 `QuantifierF`, `WithF`, `LambdaF`, `MapLiteralF`, `SetComprehensionF`, and so on),
 mutually recursive with `field_assign`, `map_entry`, and `quantifier_binding`. The
 parser emits it and every consumer module reads it. Until
-[#391](https://github.com/HardMax71/spec_to_rest/issues/391) the repo carried a second,
+[#391](https://github.com/HardMax71/vowfox/issues/391) the repo carried a second,
 23-constructor subset datatype plus a `lower` projection between the two; that twin
 pipeline is gone. The verified subset is now carved out by the extracted translator
 itself: `translate :: String.literal list => expr => smt_term option` (the first
@@ -121,8 +121,8 @@ hand-written code never needs the letter mapping.
 
 The same IR feeds the verifier (Z3 + Alloy translators), the convention engine, the codegen,
 and the testgen. IR canonicalization shipped
-in [#202](https://github.com/HardMax71/spec_to_rest/issues/202); the one-IR collapse
-in [#391](https://github.com/HardMax71/spec_to_rest/issues/391).
+in [#202](https://github.com/HardMax71/vowfox/issues/202); the one-IR collapse
+in [#391](https://github.com/HardMax71/vowfox/issues/391).
 
 ## Project layout
 

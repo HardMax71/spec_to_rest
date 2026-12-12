@@ -4,13 +4,13 @@ import type { Metadata } from "next";
 import "./global.css";
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://hardmax71.github.io/spec_to_rest/"),
+  metadataBase: new URL("https://spec-to-rest-site.fly.dev/"),
   title: {
-    template: "%s | spec_to_rest",
-    default: "spec_to_rest Documentation",
+    template: "%s | Vowfox",
+    default: "Vowfox documentation",
   },
   description:
-    "Documentation for the spec_to_rest compiler — converts formal behavioral specifications into verified REST services.",
+    "Learn how to use Vowfox to verify behavioral specifications and generate REST services in Python, Go, and TypeScript.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

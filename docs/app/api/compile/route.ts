@@ -147,7 +147,7 @@ async function runInspect(target: FastTarget, specPath: string) {
           target,
           stdout: r.stdout,
           stderr: r.stderr,
-          error: r.error ?? `spec-to-rest exited with code ${r.code}`,
+          error: r.error ?? `Vowfox exited with code ${r.code}`,
         },
   );
 }
@@ -162,7 +162,7 @@ async function runVerify(specPath: string) {
           target: "verify",
           stdout: r.stdout,
           stderr: r.stderr,
-          error: r.error ?? `spec-to-rest exited with code ${r.code}`,
+          error: r.error ?? `Vowfox exited with code ${r.code}`,
         },
   );
 }
@@ -191,7 +191,7 @@ async function runCompile(specPath: string, tmp: string, raw: unknown) {
       target: "compile",
       stdout: r.stdout,
       stderr: r.stderr,
-      error: r.error ?? `spec-to-rest exited with code ${r.code}`,
+      error: r.error ?? `Vowfox exited with code ${r.code}`,
     });
   }
   const tree = await collectFiles(outDir);
@@ -252,7 +252,7 @@ async function runSynth(specPath: string, raw: unknown, headers: Headers) {
           target: "synth",
           stdout: r.stdout,
           stderr: r.stderr,
-          error: r.error ?? `spec-to-rest exited with code ${r.code}`,
+          error: r.error ?? `Vowfox exited with code ${r.code}`,
         },
   );
 }

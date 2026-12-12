@@ -25,7 +25,7 @@ be a useful warning, but it is not certainty, so it is not what ships.
 ## The fallback ladder
 
 A CEGIS run has a budget, and budgets run out. When one does without a verified body,
-[`FallbackOrchestrator`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/synth/src/main/scala/specrest/synth/FallbackOrchestrator.scala) does not give up; it walks a plan of strategy-and-model combinations and, only
+[`FallbackOrchestrator`](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/specrest/synth/FallbackOrchestrator.scala) does not give up; it walks a plan of strategy-and-model combinations and, only
 if all of them fail, emits something compilable.
 
 ```mermaid
@@ -46,7 +46,7 @@ so the build still produces something a person can finish. L5 is the report.
 The numbering skips L2 on purpose. The original design had a decomposition level between the retries
 and the model escalation: when a complex operation fails as a whole, ask the model to split it into
 sub-methods, verify each, and compose them. It was never shipped, and that is a decision of record
-([#227](https://github.com/HardMax71/spec_to_rest/issues/227)) rather than an oversight. The
+([#227](https://github.com/HardMax71/vowfox/issues/227)) rather than an oversight. The
 [compositional synthesis findings](/research/compositional_synthesis_findings) lay out the evidence:
 LLMs hit a verification ceiling around 7% on multi-function Dafny, sampling more candidates does not
 move it, and the dominant failure is exactly the contract-fragility-under-composition a

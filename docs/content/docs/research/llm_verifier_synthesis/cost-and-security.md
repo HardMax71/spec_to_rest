@@ -18,11 +18,11 @@ direct-emitted and the other three synthesized.
 
 Direct-emit operations are free: no model, no tokens. A synthesized operation costs whatever its
 tokens cost. The price is the token count times the model's per-million rate, from the
-[`Pricing`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/synth/src/main/scala/specrest/synth/Pricing.scala)
+[`Pricing`](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/specrest/synth/Pricing.scala)
 table (Sonnet at \$3 and \$15 per million tokens in and out, Haiku at \$0.80 and \$4, Opus at \$15
 and \$75), summed across the loop's iterations. A scalar operation that verifies in a couple of
 Sonnet iterations runs to a few cents; a hard one that escalates to a stronger model and iterates
-more costs more, but never without bound. [`CegisBudget`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/synth/src/main/scala/specrest/synth/CegisBudget.scala)
+more costs more, but never without bound. [`CegisBudget`](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/specrest/synth/CegisBudget.scala)
 caps a run at one US dollar by default, and the run aborts the moment the running total would cross
 `--cost-cap-usd`. The cap is set conservatively for unpriced models, so a missing price row fails
 safe by aborting early rather than overspending.

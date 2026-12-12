@@ -627,7 +627,7 @@ function downloadZip(files: FileEntry[], state: RunState): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `spec-to-rest-${target}.zip`;
+  a.download = `vowfox-${target}.zip`;
   document.body.appendChild(a);
   a.click();
   a.remove();

@@ -13,8 +13,8 @@ says stop. The verified body is then cached on disk; running `compile --with-syn
 splices every cached body for the spec, calls `dafny translate <target>`, and emits the resulting
 kernel under the generated project together with a thin handler-side adapter (M6.5, #27). The worked
 example uses the Python (fastapi) target; the Go (chi,
-[#465](https://github.com/HardMax71/spec_to_rest/pull/465)) and TypeScript (express,
-[#466](https://github.com/HardMax71/spec_to_rest/pull/466)) targets are also supported, each
+[#465](https://github.com/HardMax71/vowfox/pull/465)) and TypeScript (express,
+[#466](https://github.com/HardMax71/vowfox/pull/466)) targets are also supported, each
 translating the same spliced Dafny via `dafny translate go` / `dafny translate js` and vendoring the
 kernel under its own conventional path. Contracts that no body can implement are their own failure
 class with their own fixes; see [Realizability](/synth/realizability).
@@ -75,8 +75,8 @@ flowchart LR
   detector.
 - `Cache` is a filesystem-backed key/value store. Keys are SHA-256 hashes over
   `(signature, requires, ensures, modifies, model, temperature, SynthPromptVersion)`. Writes are
-  atomic. `synth try` writes to `.spec-to-rest/synth-cache/`; `synth verify` writes to
-  `.spec-to-rest/synth-cache/verified/`. The two namespaces are not interchangeable; a try-passing
+  atomic. `synth try` writes to `fixtures/synth-cache/`; `synth verify` writes to
+  `fixtures/synth-cache/verified/`. The two namespaces are not interchangeable; a try-passing
   body may not verify.
 - `Tracker` is a `Ref`-backed call ledger. Each LLM call records
   `(operation, model, usage, costUsd, cached)`. `summary: IO[CostSummary]` aggregates across the

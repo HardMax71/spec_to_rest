@@ -15,7 +15,7 @@ type checker accepts it.
 The subset started as a minimal first-ship set, a handful of boolean and integer operators, and was
 widened construct by construct until it covers every canonical fixture spec; the round-trip oracle
 test now exercises two dozen in-subset shapes end to end with none skipped, against a green proof
-build ([`STATUS.md`](https://github.com/HardMax71/spec_to_rest/blob/main/proofs/isabelle/STATUS.md)).
+build ([`STATUS.md`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/STATUS.md)).
 What is in:
 
 - boolean logic, and integer arithmetic with its comparisons

@@ -37,9 +37,9 @@ column types, table names, etc.) are handled separately by `Schema` and `Naming`
 | M10  | Op is named in a `transition` block                                                              | `POST`      | `/<plural>/{id}/<verb>`          | 200            |
 
 `OperationKind` lives in
-[`Types.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/convention/src/main/scala/specrest/convention/Types.scala);
+[`Types.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Types.scala);
 the dispatch logic lives in
-[`Classify.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/convention/src/main/scala/specrest/convention/Classify.scala).
+[`Classify.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Classify.scala).
 M6 is reserved in the enum (`CreateChild`) but no current dispatch arm produces it, nested
 `POST /parent/{id}/child` is on the roadmap. See
 [Convention Engine section M6](/research/convention_engine/ruleset) for the planned semantics.
@@ -72,7 +72,7 @@ templates.
 The strategy is surfaced in `inspect`:
 
 ```text
-$ spec-to-rest inspect fixtures/spec/url_shortener.spec
+$ vowfox inspect fixtures/spec/url_shortener.spec
 Service: UrlShortener
   1 entities, 0 enums, 4 operations (1 DIRECT_EMIT, 3 LLM_SYNTHESIS), 3 invariants
     Shorten: LLM_SYNTHESIS
@@ -84,11 +84,11 @@ Service: UrlShortener
 `inspect --format json` adds a top-level `synthesis_strategy` map keyed by
 operation name. Every Phase 6 consumer reads it: `synth try` and `synth verify`
 both gate LLM calls on this field, and `compile --with-synthesis`
-([#27](https://github.com/HardMax71/spec_to_rest/issues/27)) uses it to decide
+([#27](https://github.com/HardMax71/vowfox/issues/27)) uses it to decide
 which methods need synthesis at all. `DirectEmit` operations are rejected at
 the CLI boundary. Graduated fallback
-([#30](https://github.com/HardMax71/spec_to_rest/issues/30)) and DafnyPro-style
-hint augmentation ([#229](https://github.com/HardMax71/spec_to_rest/issues/229))
+([#30](https://github.com/HardMax71/vowfox/issues/30)) and DafnyPro-style
+hint augmentation ([#229](https://github.com/HardMax71/vowfox/issues/229))
 cover cases where verification needs help.
 
 ### Dafny signature generation (#32)
@@ -96,7 +96,7 @@ cover cases where verification needs help.
 The second wedge: `inspect --format dafny` lifts a `ServiceIRFull` into a
 deterministic Dafny skeleton. That skeleton is the prompt input the CEGIS
 controller hands to the LLM. The translator lives in
-[`Generator.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/convention/src/main/scala/specrest/convention/dafny/Generator.scala);
+[`Generator.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/dafny/Generator.scala);
 no Dafny binary is invoked at runtime, since emission is pure IR-to-string.
 
 What lands in the file:
@@ -118,7 +118,7 @@ What lands in the file:
   `requires`/`ensures` clauses (split per `&&`), bracketed by
   `ServiceStateInv(st)` to make preservation an explicit obligation. The body
   is a `// YOUR CODE HERE` placeholder that the M6.3 LLM-integration loop
-  ([#28](https://github.com/HardMax71/spec_to_rest/issues/28)) substitutes
+  ([#28](https://github.com/HardMax71/vowfox/issues/28)) substitutes
   during synthesis.
 - Axiomatized `predicate` declarations for any unknown calls (`isValidURI`,
   regex `matches`, etc.) with trivially-true bodies; these are placeholders
@@ -150,7 +150,7 @@ Known v1 limitations (deferred follow-ups):
   is a follow-up.
 
 Goldens for `safe_counter`, `url_shortener`, and `todo_list` live under
-[`fixtures/golden/dafny/`](https://github.com/HardMax71/spec_to_rest/tree/main/fixtures/golden/dafny);
+[`fixtures/golden/dafny/`](https://github.com/HardMax71/vowfox/tree/main/fixtures/golden/dafny);
 they lock down the generator's deterministic output, not full
 `dafny resolve` correctness.
 
@@ -198,14 +198,14 @@ with a `CHECK (col IN (...))` constraint. User type aliases are resolved to thei
 primitive plus any `where` predicate (translated to a SQL `CHECK`).
 
 Derivation lives in
-[`Schema.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/convention/src/main/scala/specrest/convention/Schema.scala);
+[`Schema.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Schema.scala);
 naming (pluralization, kebab-case, snake_case, table names) lives in
-[`Naming.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/convention/src/main/scala/specrest/convention/Naming.scala),
+[`Naming.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Naming.scala),
 which carries explicit uncountable and irregular plural tables (`person -> people`,
 `data` -> `data`, etc.).
 
 Trigger and partial-index derivation shipped in
-[#57](https://github.com/HardMax71/spec_to_rest/issues/57) (M7.6): derived and
+[#57](https://github.com/HardMax71/vowfox/issues/57) (M7.6): derived and
 recalculated fields emit `CREATE TRIGGER` statements, and `where`-qualified
 indexes emit as partial indexes, handled per-dialect by the `Dialect` strategy.
 
@@ -240,12 +240,12 @@ conventions {
 The full property/target matrix lives in
 [Convention overrides in the spec language](/spec-language#convention-overrides). Validation runs
 in
-[`Validate.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/convention/src/main/scala/specrest/convention/Validate.scala);
+[`Validate.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Validate.scala);
 unknown properties, mismatched targets, missing qualifiers, and duplicate rules surface as
 structured `ConventionDiagnostic`s. The convention override system was hardened under
-[#10 (M2.3)](https://github.com/HardMax71/spec_to_rest/issues/10) and the per-field
+[#10 (M2.3)](https://github.com/HardMax71/vowfox/issues/10) and the per-field
 `test_strategy` work under
-[#134 (M5.6)](https://github.com/HardMax71/spec_to_rest/issues/134).
+[#134 (M5.6)](https://github.com/HardMax71/vowfox/issues/134).
 
 ## Deployment profiles
 
@@ -262,5 +262,5 @@ registry does not support is rejected at the command line before generation star
 Multiple-environment overrides (development / staging / production / testing) remain roadmap work.
 
 The registry is a small `Map[String, Framework]` in
-[`Registry.scala`](https://github.com/HardMax71/spec_to_rest/blob/main/modules/profile/src/main/scala/specrest/profile/Registry.scala);
+[`Registry.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/specrest/profile/Registry.scala);
 adding a target is a framework entry plus its Handlebars template tree.
