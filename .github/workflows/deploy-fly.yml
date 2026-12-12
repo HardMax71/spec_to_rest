@@ -54,11 +54,10 @@ jobs:
       - name: Compile CLI runtime classpath
         run: sbt --error 'set ThisBuild / showSuccess := false' "show cli/Runtime/fullClasspathAsJars"
 
-      # Runner's Node 20 is enough for Next.js 16; dropping setup-node avoids zizmor's cache-poisoning rule.
-      - name: Verify pre-installed Node + npm
-        run: |
-          node --version
-          npm --version
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "22"
+          package-manager-cache: false
 
       - name: Install docs dependencies
         run: npm ci
