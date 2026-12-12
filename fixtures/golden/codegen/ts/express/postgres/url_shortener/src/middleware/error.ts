@@ -25,7 +25,7 @@ export const errorHandler = (
   _next: NextFunction,
 ): void => {
   if (err instanceof ZodError) {
-    res.status(422).json({ detail: 'validation failed', errors: err.errors });
+    res.status(422).json({ detail: 'validation failed', errors: err.issues });
     return;
   }
   if (err instanceof InvalidInputError) {

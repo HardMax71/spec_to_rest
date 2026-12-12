@@ -66,26 +66,33 @@ ThisBuild / coverageExcludedPackages := List(
   ".*\\.bench\\..*"
 ).mkString(";")
 
-val circeVersion            = "0.14.10"
-val munitVersion            = "1.0.3"
-val munitCEVersion          = "2.2.0"
+val circeVersion            = "0.14.17"
+val munitVersion            = "1.3.6"
+val munitCEVersion          = "2.2.1"
 val scalacheckEffectVersion = "2.1.0"
 val antlrVersion            = "4.13.2"
 val z3TurnkeyVersion        = "4.13.0.1"
 val alloyVersion            = "6.2.0"
-val handlebarsVersion       = "4.3.1"
+val handlebarsVersion       = "4.6.0"
 val declineVersion          = "2.6.2"
-val apispecVersion          = "0.11.3"
-val snakeYamlVersion        = "2.3"
-val catsEffectVersion       = "3.7.0"
-val jacksonVersion          = "2.18.8"
+val apispecVersion          = "0.11.10"
+val snakeYamlVersion        = "2.7"
+val catsEffectVersion       = "3.7.1"
+val jacksonVersion          = "2.18.12"
+val jlineVersion            = "3.30.17"
 val anthropicJavaVersion    = "2.30.0"
 val openaiJavaVersion       = "4.35.0"
 
-// Scala 3.6.3's scaladoc toolchain still resolves jackson-core 2.15.1, and
-// jackson-databind is pulled in transitively below the advisory-patched 2.18.8.
-ThisBuild / dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-core"     % jacksonVersion
-ThisBuild / dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-databind" % jacksonVersion
+// The Scala toolchain and Alloy still pull in older versions of these libraries.
+ThisBuild / dependencyOverrides ++= Seq(
+  "com.fasterxml.jackson.core"        % "jackson-core"       % jacksonVersion,
+  "com.fasterxml.jackson.core"        % "jackson-databind"   % jacksonVersion,
+  "org.apache.httpcomponents.client5" % "httpclient5"        % "5.6.6",
+  "org.jline"                         % "jline-reader"       % jlineVersion,
+  "org.jline"                         % "jline-terminal"     % jlineVersion,
+  "org.jline"                         % "jline-terminal-jni" % jlineVersion,
+  "org.jsoup"                         % "jsoup"              % "1.24.1"
+)
 
 lazy val commonMainDeps = Seq(
   "org.typelevel" %% "cats-effect" % catsEffectVersion
@@ -94,10 +101,8 @@ lazy val commonMainDeps = Seq(
 lazy val commonTestDeps = Seq(
   "org.scalameta" %% "munit"             % munitVersion   % Test,
   "org.typelevel" %% "munit-cats-effect" % munitCEVersion % Test,
-  // Transitive deps (alloy, httpclient5) bind slf4j-api 1.7.x; without an
-  // implementation every forked test JVM prints the StaticLoggerBinder
-  // warning triple. The no-op binding is the intended resolution.
-  "org.slf4j" % "slf4j-nop" % "1.7.36" % Test
+  // Keep the test binding aligned with the SLF4J API pulled in by Handlebars.
+  "org.slf4j" % "slf4j-nop" % "2.0.20" % Test
 )
 
 // The `dependsOn` graph below is the module architecture; it is asserted explicitly by

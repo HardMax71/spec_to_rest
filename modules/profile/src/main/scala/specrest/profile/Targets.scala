@@ -149,7 +149,7 @@ object Chi extends Framework:
       fieldNaming = NamingStyle.PascalCase,
       typeMap = TypeMap.GoPrimitives,
       dependencies = List(
-        DependencySpec("github.com/go-chi/chi/v5", "v5.1.0"),
+        DependencySpec("github.com/go-chi/chi/v5", "v5.5.0"),
         DependencySpec("github.com/uptrace/bun", "v1.2.18"),
         driverDep(database),
         DependencySpec("github.com/google/uuid", "v1.6.0"),
@@ -157,13 +157,13 @@ object Chi extends Framework:
         DependencySpec("github.com/caarlos0/env/v11", "v11.2.0"),
         DependencySpec("github.com/go-playground/validator/v10", "v10.22.1"),
         DependencySpec("github.com/prometheus/client_golang", "v1.20.5"),
-        DependencySpec("go.opentelemetry.io/otel", "v1.44.0"),
-        DependencySpec("go.opentelemetry.io/otel/sdk", "v1.44.0"),
+        DependencySpec("go.opentelemetry.io/otel", "v1.48.0"),
+        DependencySpec("go.opentelemetry.io/otel/sdk", "v1.48.0"),
         DependencySpec(
           "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp",
-          "v1.44.0"
+          "v1.48.0"
         ),
-        DependencySpec("go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp", "v0.69.0")
+        DependencySpec("go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp", "v0.73.0")
       ),
       devDependencies = List(
         DependencySpec("github.com/stretchr/testify", "v1.9.0")
@@ -214,12 +214,12 @@ object Express extends Framework:
       dependencies = List(
         DependencySpec("express", "^4.21.2"),
         DependencySpec("@prisma/client", "^6.2.0"),
-        DependencySpec("zod", "^3.23.8"),
+        DependencySpec("zod", "^4.6.7"),
         DependencySpec("dotenv", "^16.4.7"),
         DependencySpec("prom-client", "^15.1.3"),
-        DependencySpec("@opentelemetry/sdk-node", "^0.219.0"),
-        DependencySpec("@opentelemetry/exporter-trace-otlp-http", "^0.219.0"),
-        DependencySpec("@opentelemetry/instrumentation-http", "^0.219.0"),
+        DependencySpec("@opentelemetry/sdk-node", "^0.222.0"),
+        DependencySpec("@opentelemetry/exporter-trace-otlp-http", "^0.222.0"),
+        DependencySpec("@opentelemetry/instrumentation-http", "^0.222.0"),
         DependencySpec("@opentelemetry/instrumentation-express", "^0.67.0")
       ),
       devDependencies = List(
@@ -227,7 +227,8 @@ object Express extends Framework:
         DependencySpec("@types/node", "^22.10.1"),
         DependencySpec("@types/express", "^4.17.21"),
         DependencySpec("prisma", "^6.2.0"),
-        DependencySpec("vitest", "^3.2.6"),
+        DependencySpec("vitest", "^4.1.11"),
+        DependencySpec("fast-check", "^4.0.0"),
         DependencySpec("supertest", "^7.0.0"),
         DependencySpec("@types/supertest", "^6.0.2"),
         DependencySpec("tsx", "^4.19.2")

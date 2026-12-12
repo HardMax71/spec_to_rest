@@ -53,12 +53,12 @@ final case class ActionPins(
 
 object ActionPins:
   val Current: ActionPins = ActionPins(
-    checkout = "df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3",
-    setupUv = "fac544c07dec837d0ccb6301d7b5580bf5edae39 # v8.2.0",
-    setupPython = "a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0",
-    setupGo = "d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0",
-    setupNode = "39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0",
-    uploadArtifact = "ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2",
+    checkout = "3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1",
+    setupUv = "bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0",
+    setupPython = "5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0",
+    setupGo = "b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0",
+    setupNode = "820762786026740c76f36085b0efc47a31fe5020 # v7.0.0",
+    uploadArtifact = "043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1",
     zizmor = "1.25.2"
   )
 
