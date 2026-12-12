@@ -202,7 +202,9 @@ lazy val codegen = (project in file("modules/codegen"))
   .settings(
     name := "spec-codegen",
     libraryDependencies ++= Seq(
-      "com.github.jknack"              % "handlebars"    % handlebarsVersion,
+      // We use JVM helpers only. Nashorn's dynamic call sites break GraalVM native-image.
+      ("com.github.jknack" % "handlebars" % handlebarsVersion)
+        .exclude("org.openjdk.nashorn", "nashorn-core"),
       "com.softwaremill.sttp.apispec" %% "openapi-model" % apispecVersion,
       "org.yaml"                       % "snakeyaml"     % snakeYamlVersion,
       "io.circe"                      %% "circe-core"    % circeVersion,
@@ -230,9 +232,7 @@ lazy val testgen = (project in file("modules/testgen"))
   .dependsOn(ir, convention, profile, codegen, parser % Test)
   .settings(
     name := "spec-testgen",
-    libraryDependencies ++= Seq(
-      "com.github.jknack" % "handlebars" % handlebarsVersion
-    ) ++ commonMainDeps ++ commonTestDeps
+    libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
 lazy val bench = (project in file("modules/bench"))
