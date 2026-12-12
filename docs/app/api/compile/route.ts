@@ -396,7 +396,8 @@ async function runBinary(
   extraEnv: Record<string, string> = {},
 ): Promise<RunResult> {
   return new Promise((resolve) => {
-    const child = spawn(BINARY_PATH, [...cliArgs, specPath], {
+    // The deployment image installs the CLI separately from the Next.js bundle.
+    const child = spawn(/* turbopackIgnore: true */ BINARY_PATH, [...cliArgs, specPath], {
       env: {
         ...process.env,
         HOME: "/tmp",

@@ -121,15 +121,17 @@ object Chi extends Framework:
     Set(DatabaseId.Postgres, DatabaseId.Sqlite, DatabaseId.Mysql)
   override def supportsTestgen(database: DatabaseId): Boolean = true
 
-  private def driverDep(database: DatabaseId): DependencySpec = database match
-    case DatabaseId.Postgres =>
-      DependencySpec("github.com/uptrace/bun/driver/pgdriver", "v1.2.18")
-    case DatabaseId.Sqlite =>
-      DependencySpec("github.com/uptrace/bun/driver/sqliteshim", "v1.2.18")
-    case DatabaseId.Mysql =>
-      DependencySpec("github.com/go-sql-driver/mysql", "v1.10.0")
+  private val bunVersion = "v1.2.18"
 
   def profile(language: LanguageId, database: DatabaseId): DeploymentProfile =
+    val (dialect, driver) = database match
+      case DatabaseId.Postgres =>
+        ("pgdialect", DependencySpec("github.com/uptrace/bun/driver/pgdriver", bunVersion))
+      case DatabaseId.Sqlite =>
+        ("sqlitedialect", DependencySpec("github.com/uptrace/bun/driver/sqliteshim", bunVersion))
+      case DatabaseId.Mysql =>
+        ("mysqldialect", DependencySpec("github.com/go-sql-driver/mysql", "v1.10.0"))
+
     DeploymentProfile(
       name = TargetKey(language, id, database).slug,
       displayName = s"Go + chi + ${DatabaseId.display(database)}",
@@ -150,8 +152,9 @@ object Chi extends Framework:
       typeMap = TypeMap.GoPrimitives,
       dependencies = List(
         DependencySpec("github.com/go-chi/chi/v5", "v5.5.0"),
-        DependencySpec("github.com/uptrace/bun", "v1.2.18"),
-        driverDep(database),
+        DependencySpec("github.com/uptrace/bun", bunVersion),
+        DependencySpec(s"github.com/uptrace/bun/dialect/$dialect", bunVersion),
+        driver,
         DependencySpec("github.com/google/uuid", "v1.6.0"),
         DependencySpec("github.com/shopspring/decimal", "v1.4.0"),
         DependencySpec("github.com/caarlos0/env/v11", "v11.2.0"),
