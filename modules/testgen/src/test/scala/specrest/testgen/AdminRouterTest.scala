@@ -101,6 +101,13 @@ class AdminRouterTest extends CatsEffectSuite:
       assert(src.contains("payload[\"completed_at\"] = _parse_iso"), s"src=$src")
       assert(src.contains("return {\"id\": obj.id}"), s"src=$src")
 
+  test("order seeds normalize offset timestamps to naive UTC for asyncpg"):
+    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+      val src = AdminRouter.emit(profiled)
+      assert(src.contains("""payload["shipped_at"] = _parse_iso(payload["shipped_at"])"""))
+      assert(src.contains("if parsed.tzinfo is None:\n        return parsed"))
+      assert(src.contains("parsed.astimezone(timezone.utc).replace(tzinfo=None)"))
+
   test("M5.9: seed endpoint inherits the router-level require_admin guard"):
     loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
       val src = AdminRouter.emit(profiled)

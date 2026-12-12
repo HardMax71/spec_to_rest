@@ -91,7 +91,7 @@ object AdminRouter:
       case Nil   => ""
       case names => s"\nfrom sqlalchemy import ${names.mkString(", ")}"
 
-    s"""from datetime import date, datetime
+    s"""from datetime import date, datetime, timezone
        |from typing import Any
        |
        |from fastapi import APIRouter, ${if seedTargets.nonEmpty then "Body, " else ""}Depends
@@ -127,9 +127,13 @@ object AdminRouter:
        |
        |
        |def _parse_iso(value: Any) -> Any:
-       |    if isinstance(value, str):
-       |        return datetime.fromisoformat(value)
-       |    return value
+       |    if not isinstance(value, str):
+       |        return value
+       |    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+       |    if parsed.tzinfo is None:
+       |        return parsed
+       |    # Match the state bridge's naive UTC values for SQLAlchemy DateTime columns.
+       |    return parsed.astimezone(timezone.utc).replace(tzinfo=None)
        |
        |
        |@router.post("/reset", status_code=204)

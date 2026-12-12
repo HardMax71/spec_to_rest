@@ -66,38 +66,53 @@ ThisBuild / coverageExcludedPackages := List(
   ".*\\.bench\\..*"
 ).mkString(";")
 
-val circeVersion            = "0.14.10"
-val munitVersion            = "1.0.3"
-val munitCEVersion          = "2.2.0"
+val circeVersion            = "0.14.17"
+val munitVersion            = "1.3.6"
+val munitCEVersion          = "2.2.1"
 val scalacheckEffectVersion = "2.1.0"
 val antlrVersion            = "4.13.2"
 val z3TurnkeyVersion        = "4.13.0.1"
 val alloyVersion            = "6.2.0"
-val handlebarsVersion       = "4.3.1"
+val handlebarsVersion       = "4.6.0"
 val declineVersion          = "2.6.2"
-val apispecVersion          = "0.11.3"
-val snakeYamlVersion        = "2.3"
-val catsEffectVersion       = "3.7.0"
-val jacksonVersion          = "2.18.8"
+val apispecVersion          = "0.11.10"
+val snakeYamlVersion        = "2.7"
+val catsEffectVersion       = "3.7.1"
+val jacksonVersion          = "2.18.12"
+val jlineVersion            = "3.30.17"
+val slf4jVersion            = "2.0.20"
 val anthropicJavaVersion    = "2.30.0"
 val openaiJavaVersion       = "4.35.0"
 
-// Scala 3.6.3's scaladoc toolchain still resolves jackson-core 2.15.1, and
-// jackson-databind is pulled in transitively below the advisory-patched 2.18.8.
-ThisBuild / dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-core"     % jacksonVersion
-ThisBuild / dependencyOverrides += "com.fasterxml.jackson.core" % "jackson-databind" % jacksonVersion
+// The Scala toolchain and Alloy still pull in older versions of these libraries.
+ThisBuild / dependencyOverrides ++= Seq(
+  "com.fasterxml.jackson.core"        % "jackson-core"       % jacksonVersion,
+  "com.fasterxml.jackson.core"        % "jackson-databind"   % jacksonVersion,
+  "org.apache.httpcomponents.client5" % "httpclient5"        % "5.6.6",
+  "org.jline"                         % "jline-reader"       % jlineVersion,
+  "org.jline"                         % "jline-terminal"     % jlineVersion,
+  "org.jline"                         % "jline-terminal-jni" % jlineVersion,
+  "org.jsoup"                         % "jsoup"              % "1.24.1"
+)
 
 lazy val commonMainDeps = Seq(
   "org.typelevel" %% "cats-effect" % catsEffectVersion
 )
 
+// Alloy core bundles SLF4J 1.7 classes. Put the API used by Handlebars first.
+val slf4jApi = "org.slf4j" % "slf4j-api" % slf4jVersion
+lazy val alloyDeps = Seq(
+  slf4jApi,
+  "org.alloytools" % "org.alloytools.alloy.application" % alloyVersion,
+  "org.alloytools" % "org.alloytools.alloy.core"        % alloyVersion,
+  "org.alloytools" % "org.alloytools.pardinus.core"     % alloyVersion,
+  "org.alloytools" % "org.alloytools.pardinus.native"   % alloyVersion
+)
+
 lazy val commonTestDeps = Seq(
   "org.scalameta" %% "munit"             % munitVersion   % Test,
   "org.typelevel" %% "munit-cats-effect" % munitCEVersion % Test,
-  // Transitive deps (alloy, httpclient5) bind slf4j-api 1.7.x; without an
-  // implementation every forked test JVM prints the StaticLoggerBinder
-  // warning triple. The no-op binding is the intended resolution.
-  "org.slf4j" % "slf4j-nop" % "1.7.36" % Test
+  "org.slf4j"      % "slf4j-nop"         % slf4jVersion   % Test
 )
 
 // The `dependsOn` graph below is the module architecture; it is asserted explicitly by
@@ -175,14 +190,10 @@ lazy val verify = (project in file("modules/verify"))
   .settings(
     name := "spec-verify",
     libraryDependencies ++= Seq(
-      "tools.aqua"     % "z3-turnkey"                       % z3TurnkeyVersion,
-      "io.circe"      %% "circe-core"                       % circeVersion,
-      "org.alloytools" % "org.alloytools.alloy.application" % alloyVersion,
-      "org.alloytools" % "org.alloytools.alloy.core"        % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.core"     % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.native"   % alloyVersion,
-      "org.typelevel" %% "scalacheck-effect-munit"          % scalacheckEffectVersion % Test
-    ) ++ commonMainDeps ++ commonTestDeps
+      "tools.aqua"     % "z3-turnkey"              % z3TurnkeyVersion,
+      "io.circe"      %% "circe-core"              % circeVersion,
+      "org.typelevel" %% "scalacheck-effect-munit" % scalacheckEffectVersion % Test
+    ) ++ alloyDeps ++ commonMainDeps ++ commonTestDeps
   )
 
 lazy val codegen = (project in file("modules/codegen"))
@@ -191,7 +202,9 @@ lazy val codegen = (project in file("modules/codegen"))
   .settings(
     name := "spec-codegen",
     libraryDependencies ++= Seq(
-      "com.github.jknack"              % "handlebars"    % handlebarsVersion,
+      // We use JVM helpers only. Nashorn's dynamic call sites break GraalVM native-image.
+      ("com.github.jknack" % "handlebars" % handlebarsVersion)
+        .exclude("org.openjdk.nashorn", "nashorn-core"),
       "com.softwaremill.sttp.apispec" %% "openapi-model" % apispecVersion,
       "org.yaml"                       % "snakeyaml"     % snakeYamlVersion,
       "io.circe"                      %% "circe-core"    % circeVersion,
@@ -219,9 +232,7 @@ lazy val testgen = (project in file("modules/testgen"))
   .dependsOn(ir, convention, profile, codegen, parser % Test)
   .settings(
     name := "spec-testgen",
-    libraryDependencies ++= Seq(
-      "com.github.jknack" % "handlebars" % handlebarsVersion
-    ) ++ commonMainDeps ++ commonTestDeps
+    libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
 lazy val bench = (project in file("modules/bench"))
@@ -245,13 +256,9 @@ lazy val cli = (project in file("modules/cli"))
     name                := "spec-to-rest",
     Compile / mainClass := Some("specrest.cli.Main"),
     libraryDependencies ++= Seq(
-      "com.monovore"  %% "decline"                          % declineVersion,
-      "com.monovore"  %% "decline-effect"                   % declineVersion,
-      "org.alloytools" % "org.alloytools.alloy.application" % alloyVersion,
-      "org.alloytools" % "org.alloytools.alloy.core"        % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.core"     % alloyVersion,
-      "org.alloytools" % "org.alloytools.pardinus.native"   % alloyVersion
-    ) ++ commonMainDeps ++ commonTestDeps,
+      "com.monovore" %% "decline"        % declineVersion,
+      "com.monovore" %% "decline-effect" % declineVersion
+    ) ++ alloyDeps ++ commonMainDeps ++ commonTestDeps,
     nativeImageInstalled := true,
     nativeImageOptions ++= Seq(
       "--no-fallback",
@@ -318,6 +325,7 @@ lazy val arch = (project in file("modules/arch"))
     publish / skip  := true,
     coverageEnabled := false,
     libraryDependencies ++= Seq(
+      slf4jApi               % Test,
       "com.tngtech.archunit" % "archunit" % "1.3.0" % Test
     ) ++ commonMainDeps ++ commonTestDeps
   )

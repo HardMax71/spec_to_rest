@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends
@@ -35,9 +35,13 @@ def _row_to_dict(row: Any) -> dict[str, Any]:
 
 
 def _parse_iso(value: Any) -> Any:
-    if isinstance(value, str):
-        return datetime.fromisoformat(value)
-    return value
+    if not isinstance(value, str):
+        return value
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    if parsed.tzinfo is None:
+        return parsed
+    # Match the state bridge's naive UTC values for SQLAlchemy DateTime columns.
+    return parsed.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 @router.post("/reset", status_code=204)
