@@ -470,6 +470,30 @@ text \<open>Relation-schema lookup + state-typing invariant. Mirrors
   retrieved via \<open>state_lookup_key\<close> matches the declared value
   type.\<close>
 
+definition relationRequired :: "multiplicity \<Rightarrow> bool" where
+  "relationRequired m \<equiv> m = MultOne \<or> m = MultSome"
+
+definition relationMany :: "multiplicity \<Rightarrow> bool" where
+  "relationMany m \<equiv> m = MultSome \<or> m = MultSet"
+
+definition relationLookupType :: "multiplicity \<Rightarrow> type_expr \<Rightarrow> type_expr" where
+  "relationLookupType m t \<equiv> if relationMany m then SetTypeF t None else t"
+
+text \<open>Quantifiers over a relation bind a source key. Indexing the same
+  relation reads its image, which can be a set of targets.\<close>
+
+definition schemaRelationKeyType ::
+  "tyctx \<Rightarrow> String.literal \<Rightarrow> ty option" where
+  "schemaRelationKeyType \<Gamma> rel_name \<equiv>
+     case List.find (\<lambda>sf. state_fieldNameFull sf = rel_name)
+                    (tc_relations \<Gamma>) of
+       None \<Rightarrow> None
+     | Some sf \<Rightarrow>
+         (case state_fieldTypeFull sf of
+            RelationTypeF k _ _ _ \<Rightarrow>
+              typeExprFullToTy (tc_enums \<Gamma>) (map entityNameFull (tc_entities \<Gamma>)) k
+          | _ \<Rightarrow> None)"
+
 definition schemaRelationValueType ::
   "tyctx \<Rightarrow> String.literal \<Rightarrow> ty option" where
   "schemaRelationValueType \<Gamma> rel_name \<equiv>
@@ -478,11 +502,11 @@ definition schemaRelationValueType ::
        None    \<Rightarrow> None
      | Some sf \<Rightarrow>
          (case state_fieldTypeFull sf of
-            RelationTypeF _ _ v _ \<Rightarrow>
+            RelationTypeF _ m v _ \<Rightarrow>
               typeExprFullToTy
                 (tc_enums \<Gamma>)
                 (map entityNameFull (tc_entities \<Gamma>))
-                v
+                (relationLookupType m v)
           | _ \<Rightarrow> None)"
 
 definition relation_value_well_typed ::
@@ -851,7 +875,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QAll_Rel:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>) body TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
              (QuantifierF QAll
@@ -868,7 +892,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QAll_Rel_Cons:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>)
                        (QuantifierF QAll (b2 # rest_bs) body sp) TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
@@ -886,7 +910,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QNo_Rel:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>) body TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
              (QuantifierF QNo
@@ -903,7 +927,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QNo_Rel_Cons:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>)
                        (QuantifierF QNo (b2 # rest_bs) body sp) TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
@@ -921,7 +945,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QExists_Rel:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>) body TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
              (QuantifierF QExists
@@ -938,7 +962,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QExists_Rel_Cons:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>)
                        (QuantifierF QExists (b2 # rest_bs) body sp) TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
@@ -956,7 +980,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QSome_Rel:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>) body TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
              (QuantifierF QSome
@@ -973,7 +997,7 @@ inductive expr_has_ty :: "tyctx \<Rightarrow> expr \<Rightarrow> ty \<Rightarrow
                 body sp) TBool"
 | T_Forall_QSome_Rel_Cons:
     "dnm \<notin> set (tc_enums \<Gamma>)
-       \<Longrightarrow> schemaRelationValueType \<Gamma> dnm = Some tv
+       \<Longrightarrow> schemaRelationKeyType \<Gamma> dnm = Some tv
        \<Longrightarrow> expr_has_ty (\<Gamma>\<lparr>tc_env := (var, tv) # tc_env \<Gamma>\<rparr>)
                        (QuantifierF QSome (b2 # rest_bs) body sp) TBool
        \<Longrightarrow> expr_has_ty \<Gamma>
