@@ -12,9 +12,11 @@ object Classify:
     val stateFieldNames = svcState(ir) match
       case Some(sd) => stdFields(sd).map(stfName).toSet
       case None     => Set.empty[String]
-    val signals      = analyze(op, ir, stateFieldNames)
-    val entityMap    = ir.idx.entityByName
-    val targetEntity = resolveTargetEntity(op, ir, entityMap)
+    val signals   = analyze(op, ir, stateFieldNames)
+    val entityMap = ir.idx.entityByName
+    val child = if signalsIsTransition(signals) || signalsDeletesKey(signals) then None
+    else ChildCreation.unique(op, ir)
+    val targetEntity = child.map(_.parent).orElse(resolveTargetEntity(op, ir, entityMap))
     val outputNames  = operOutputs(op).map(prmName)
     val strategy = classifyStrategy(
       operEnsures(op),
@@ -30,8 +32,9 @@ object Classify:
       operName(op),
       targetEntity,
       // CRUD templates cannot implement an edge, even if the ensures look like a field update.
-      if signalsIsTransition(signals) then LlmSynthesis() else strategy,
-      decideKindAndMethod(signals, entityFieldCount)
+      if signalsIsTransition(signals) || child.nonEmpty then LlmSynthesis() else strategy,
+      if child.nonEmpty then ClassificationResult(CreateChild(), POST(), "M6", signals)
+      else decideKindAndMethod(signals, entityFieldCount)
     )
 
   private def analyze(
