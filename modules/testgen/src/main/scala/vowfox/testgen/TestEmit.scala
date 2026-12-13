@@ -5,6 +5,7 @@ import io.circe.Printer
 import vowfox.codegen.EmittedFile
 import vowfox.ir.Naming
 import vowfox.ir.SourceFiles
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.svcName
 import vowfox.profile.ProfiledService
 
@@ -20,9 +21,10 @@ object TestEmit:
       Some(base.relativize(source).iterator().asScala.mkString("/"))
 
   def emit(profiled: ProfiledService, files: SourceFiles = SourceFiles.empty): List[EmittedFile] =
-    if profiled.profile.framework == "express" then emitTs(profiled, files)
-    else if profiled.profile.framework == "chi" then emitGo(profiled, files)
-    else emitPython(profiled, files)
+    val service = profiled.copy(ir = TransitionContracts.lower(profiled.ir).getOrElse(profiled.ir))
+    if service.profile.framework == "express" then emitTs(service, files)
+    else if service.profile.framework == "chi" then emitGo(service, files)
+    else emitPython(service, files)
 
   // One wiring skeleton for both native suites: strategies file, the three
   // test modules, and the skips JSON, in the harness's path layout. The

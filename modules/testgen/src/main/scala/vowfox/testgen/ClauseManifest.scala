@@ -11,7 +11,7 @@ object ClauseManifest:
   val path = "tests/_clauses.json"
 
   def file(profiled: ProfiledService, output: BehavioralOutput, files: SourceFiles): EmittedFile =
-    val ir    = TransitionContracts.lower(profiled.ir).getOrElse(profiled.ir)
+    val ir    = profiled.ir
     val index = Inventory(ir, output, files)
     val report = Json.obj(
       "version" -> Json.fromInt(1),
@@ -86,8 +86,9 @@ object ClauseManifest:
               case _           => false
             => entry(name, s"temporal[${tmpName(t)}]", tmpSpan(t))
       val transitions = TransitionContracts.grouped(ir).flatMap: td =>
-        trnRules(td).filter(r => trlVia(r) == name).map: r =>
-          entry(name, s"transition[${trlFrom(r)}_to_${trlTo(r)}]", trlSpan(r).orElse(trnSpan(td)))
+        trnRules(td).filter(r => trlVia(r) == name).distinctBy(r => (trlFrom(r), trlTo(r))).map:
+          r =>
+            entry(name, s"transition[${trlFrom(r)}_to_${trlTo(r)}]", trlSpan(r).orElse(trnSpan(td)))
       entry(name, "call", operSpan(op)) :: (requires ++ ensures ++ invs ++ temporal ++ transitions)
 
     def entries: List[Json] =

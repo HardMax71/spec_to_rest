@@ -35,9 +35,10 @@ the suite and compare the collected cases with your list.
 
 Compile the [counter](/pipelines/test-generation) with tests enabled. Open
 `tests/_clauses.json` in the output directory. Find `Increment.ensures[0]`.
-The entry identifies the source range, deployment target and generated test.
-Indexes start at zero. A `requires` entry tracks a rejection example for a
-distinct conjunct. An operation's `.call` entry counts any completed
+The manifest names the deployment target. Each entry identifies a source
+range and lists any generated tests. Indexes start at zero. For each
+distinct `requires` conjunct, a generated check tries a rejection example.
+Other entries explain why the generator could not build that example. An operation's `.call` entry counts any completed
 behavioral example for that operation, including a rejection.
 
 With the service running, require the counter update in CI. Replace
@@ -52,7 +53,8 @@ jq '.clauses[] | select(.status != "executed")' results/clauses.json
 Repeat `--require-clause` for more obligations. A missing ID fails the
 gate, so review the selected indexes after editing the contract. Use
 `--fail-on-gaps` to require all clauses in the behavioral model, including
-unsupported ones. The report alone leaves the gate off. A failing runner
+unsupported ones. The gate excludes `outside_model` rows.
+Requesting just the report leaves the gate off. A failing runner
 still fails the command.
 
 | Result | How to read it |

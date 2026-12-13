@@ -25,6 +25,8 @@ object TsBehavioral:
       val draws  = spec.arbs.map(_._2).mkString(", ")
       val params = spec.arbs.map(_._1).mkString(", ")
       sb.append(s"  await fc.assert(\n    fc.asyncProperty($draws, async ($params) => {\n")
+    line("let _sampleDiscarded = false;")
+    line("try {")
     line("expect((await client.post(\"/admin/reset\")).status).toBe(204);")
     c.setup.values.foreach:
       case (SeedPlan.Slot.Input(n), v) => line(s"const $n = $v;")
@@ -46,10 +48,11 @@ object TsBehavioral:
     def record(outcome: String): String =
       s"recordSample(${TsLit.str(spec.name)}, ${TsLit.str(outcome)});"
     if spec.nonTrivialRequires then
-      line(s"if (response.status >= 400 && response.status < 500) ${record("filtered")}")
+      line(
+        s"if (response.status >= 400 && response.status < 500) { _sampleDiscarded = true; ${record("filtered")} }"
+      )
       if random then line("fc.pre(response.status < 400 || response.status >= 500);")
       else line("if (response.status >= 400 && response.status < 500) return;")
-    line("try {")
     c.status match
       case ExpectedStatus.Success =>
         line(s"expect(response.status).toBe(${spec.pop.endpoint.successStatus});")
@@ -62,7 +65,7 @@ object TsBehavioral:
       "const postState = stateSnapshot(await (await client.get(\"/admin/state\")).json()) as any;"
     )
     line(s"if (!(${spec.assertion})) { throw new Error(${TsLit.str(spec.docstring)}); }")
-    line(s"} catch (error) { ${record("failed")} throw error; }")
+    line(s"} catch (error) { if (!_sampleDiscarded) ${record("failed")} throw error; }")
     line(record("executed"))
     if random then sb.append("    }),\n    { numRuns: NUM_RUNS },\n  );\n")
     sb.append("});\n")

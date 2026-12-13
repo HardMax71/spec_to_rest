@@ -3,7 +3,9 @@ package vowfox.testgen
 import io.circe.Json
 import io.circe.parser.parse
 import munit.CatsEffectSuite
-import vowfox.ir.TransitionContracts
+import vowfox.ir.generated.VowfoxGenerated.operEnsures
+import vowfox.ir.generated.VowfoxGenerated.operName
+import vowfox.ir.generated.VowfoxGenerated.svcOperations
 import vowfox.parser.testutil.SpecFixtures
 import vowfox.profile.ProfiledService
 
@@ -21,7 +23,11 @@ class ClauseManifestTest extends CatsEffectSuite:
   test("unimplemented operations retain each omitted postcondition and its location"):
     SynthFixture.raw("url_shortener").map: p =>
       val out = entries(p)
-      List("Shorten.call", "Shorten.ensures[0]").foreach: id =>
+      val shorten =
+        svcOperations(p.ir).find(o => operName(o) == "Shorten").getOrElse(fail("Shorten"))
+      val clauses = operEnsures(shorten).indices.toList.map(i => s"Shorten.ensures[$i]")
+      assert(clauses.nonEmpty)
+      ("Shorten.call" :: clauses).foreach: id =>
         val row = out(id).hcursor
         assertEquals(row.get[String]("generation"), Right("unsupported"))
         assert(row.get[String]("reason").exists(_.contains("stub")))
@@ -36,9 +42,8 @@ class ClauseManifestTest extends CatsEffectSuite:
 
   test("each target links guard checks, postconditions and transitions to test names"):
     SpecFixtures.loadIR("lending", "runtime").map: ir =>
-      val source = TransitionContracts.lower(ir).fold(e => fail(e.message), identity)
       for target <- List("go-chi-sqlite", "python-fastapi-sqlite", "ts-express-sqlite") do
-        val out = entries(SynthFixture.profiled(source, target))
+        val out = entries(SynthFixture.profiled(ir, target))
         List("requires[3]", "requires[4]", "ensures[1]", "transition[READY_to_HELD]").foreach: k =>
           val row = out("Reserve." + k).hcursor
           assert(row.get[List[String]]("tests").exists(_.nonEmpty), s"$target $k: $row")
