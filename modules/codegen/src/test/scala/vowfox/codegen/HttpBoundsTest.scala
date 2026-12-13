@@ -66,4 +66,6 @@ class HttpBoundsTest extends CatsEffectSuite:
       )
       val router =
         Emit.emitProject(service).find(_.path == "app/routers/books.py").getOrElse(fail("router"))
-      assert(router.content.contains(s"Path(ge=${Long.MinValue}, le=${Long.MaxValue})"))
+      assert(router.content.contains(
+        s"reader_id: Annotated[int, Path(ge=${Long.MinValue}, le=${Long.MaxValue})]"
+      ))
