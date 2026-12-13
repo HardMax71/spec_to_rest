@@ -771,41 +771,18 @@ object EmitPython:
     val kernelScopeAssign = specOp match
       case None => "        _scope: dict[str, Any] | None = None"
       case Some(decl) =>
-        val opScopes = HydrationScope.analyze(decl, kernelCtx.ir)
-        val loadPlan = HydrationScope.loadPlan(opScopes)
-        val entries = opScopes.byField.toList
-          .sortBy(_._1)
-          .flatMap { (rel, sc) =>
-            sc match
-              case HydrationScope.Scope.Skip    => None
-              case HydrationScope.Scope.Full    => Some(s"\"$rel\": [(\"full\",)]")
-              case HydrationScope.Scope.Keys(_) =>
-                // The op's load plan is the authority: a derived source whose
-                // relation never gains rows degrades there to a full load,
-                // and the literal must agree with the schedule the bridge
-                // runs. A persist-only scope keeps an empty keys descriptor
-                // so the relation stays visible to persistence.
-                val steps = loadPlan.filter(_.relation == rel)
-                if steps.exists(_.source.isEmpty) then Some(s"\"$rel\": [(\"full\",)]")
-                else
-                  val sources = steps.flatMap(_.source)
-                  val inputs = sources.collect { case HydrationScope.KeySource.Input(n) =>
-                    paramAccess(n)
-                  }
-                  val derived = sources.collect {
-                    case HydrationScope.KeySource.FieldOfRows(src, f) =>
-                      s"(\"field_of\", \"$src\", \"$f\")"
-                    case HydrationScope.KeySource.DependentField(src, coll, ef) =>
-                      s"(\"dependent\", \"$src\", \"$coll\", \"$ef\")"
-                    case HydrationScope.KeySource.ValueColumn(src, col) =>
-                      s"(\"value_col\", \"$src\", \"$col\")"
-                  }
-                  val keyed =
-                    if inputs.nonEmpty || derived.isEmpty then
-                      List(s"(\"keys\", [${inputs.mkString(", ")}])")
-                    else Nil
-                  Some(s"\"$rel\": [${(keyed ::: derived).mkString(", ")}]")
-          }
+        import HydrationScope.Descriptor
+        val scopes = HydrationScope.analyze(decl, kernelCtx.ir)
+        val entries = HydrationScope.descriptors(scopes, n => Some(paramAccess(n))).map:
+          (rel, descriptors) =>
+            val values = descriptors.map:
+              case Descriptor.Full                => "(\"full\",)"
+              case Descriptor.Keys(inputs)        => s"(\"keys\", [${inputs.mkString(", ")}])"
+              case Descriptor.FieldOfRows(src, f) => s"(\"field_of\", \"$src\", \"$f\")"
+              case Descriptor.DependentField(src, coll, ef) =>
+                s"(\"dependent\", \"$src\", \"$coll\", \"$ef\")"
+              case Descriptor.ValueColumn(src, col) => s"(\"value_col\", \"$src\", \"$col\")"
+            s"\"$rel\": [${values.mkString(", ")}]"
         StateBridge.scopeAssign(scopePrefix, entries)
     // A single entity-valued output marshals by field projection; a seq of
     // entities projects per element into a bare JSON array (list routes

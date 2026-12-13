@@ -84,6 +84,16 @@ final case class RenderResult(fileName: String, content: String)
 final case class TemplateSource(name: String, content: String)
 
 object RenderContext:
+  private[codegen] def templateFields(ctx: RenderContext): Map[String, Any] =
+    Map(
+      "profile"           -> ctx.profile,
+      "scalarStateFields" -> ctx.scalarStateFields,
+      "hasScalarOps"      -> ctx.hasScalarOps,
+      "needsJwt"          -> ctx.needsJwt,
+      "pagination"        -> Pagination.view,
+      "pins"              -> ctx.pins
+    )
+
   import vowfox.ir.Naming
   import vowfox.profile.{DeploymentProfile, ProfiledService, TypeMapping}
 

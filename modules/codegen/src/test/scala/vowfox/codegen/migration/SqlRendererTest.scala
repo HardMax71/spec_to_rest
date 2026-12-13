@@ -6,19 +6,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 class SqlRendererTest extends CatsEffectSuite:
 
   test("CreateTable renders columns, PK, FKs, checks, indexes"):
-    val t = TableSpec(
-      "posts",
-      "Post",
-      List(
-        ColumnSpec("id", "BIGSERIAL", false, None),
-        ColumnSpec("author_id", "BIGINT", false, None),
-        ColumnSpec("title", "VARCHAR(200)", false, None)
-      ),
-      "id",
-      List(ForeignKeySpec("author_id", "users", "id", "CASCADE")),
-      List("length(title) > 0"),
-      List(IndexSpec("ix_posts_author", List("author_id"), false, None))
-    )
+    val t   = MigrationFixtures.posts
     val out = SqlRenderer.upgrade(List(CreateTable(t))).mkString("\n")
     assert(out.contains("CREATE TABLE posts ("), out)
     assert(out.contains("id BIGSERIAL NOT NULL"), out)

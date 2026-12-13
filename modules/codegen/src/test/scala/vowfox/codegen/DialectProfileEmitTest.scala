@@ -202,20 +202,26 @@ class DialectProfileEmitTest extends CatsEffectSuite:
       assert(schema.contains("description String? @db.Text"), schema)
       assert(schema.contains("completed_at DateTime?"), schema)
 
+  private def handlersFor(
+      target: String,
+      prefix: String,
+      suffix: String
+  ): cats.effect.IO[(String, String)] =
+    def handlers(name: String): cats.effect.IO[String] =
+      fileMapOf(name, target).map: files =>
+        files.collect {
+          case (path, content) if path.startsWith(prefix) && path.endsWith(suffix) => content
+        }.mkString
+    for
+      todo <- handlers("todo_list")
+      url  <- handlers("url_shortener")
+    yield (todo, url)
+
   // chi.URLParam returns a string; an integer PK path param must be parsed via strconv
   // before the service call. A string-keyed entity must NOT import strconv (unused import
   // is a Go build failure).
   test("go-chi: int path param parsed via strconv; string key untouched"):
-    for
-      todo <- fileMapOf("todo_list", "go-chi-postgres")
-      url  <- fileMapOf("url_shortener", "go-chi-postgres")
-    yield
-      def handlers(files: Map[String, String]): String =
-        files.collect {
-          case (p, c) if p.startsWith("internal/handlers/") && p.endsWith(".go") => c
-        }.mkString
-      val todoHandler = handlers(todo)
-      val urlHandler  = handlers(url)
+    handlersFor("go-chi-postgres", "internal/handlers/", ".go").map: (todoHandler, urlHandler) =>
       assert(todoHandler.contains("strconv.ParseInt("), todoHandler)
       assert(todoHandler.contains("\"strconv\""), todoHandler)
       // url_shortener's key is a string, so its path param is never int-parsed.
@@ -226,16 +232,7 @@ class DialectProfileEmitTest extends CatsEffectSuite:
   // express req.params is string; an integer PK route param must be coerced via Number()
   // before the service call (service signature is `number`). A string key is untouched.
   test("ts-express: int route param coerced via Number(); string key untouched"):
-    for
-      todo <- fileMapOf("todo_list", "ts-express-postgres")
-      url  <- fileMapOf("url_shortener", "ts-express-postgres")
-    yield
-      def routes(files: Map[String, String]): String =
-        files.collect {
-          case (p, c) if p.startsWith("src/routes/") && p.endsWith(".ts") => c
-        }.mkString
-      val todoRoutes = routes(todo)
-      val urlRoutes  = routes(url)
+    handlersFor("ts-express-postgres", "src/routes/", ".ts").map: (todoRoutes, urlRoutes) =>
       assert(todoRoutes.contains("const id = Number(req.params['id'])"), todoRoutes)
       assert(todoRoutes.contains("if (!Number.isFinite(id))"), todoRoutes)
       assert(!urlRoutes.contains("Number(req.params"), urlRoutes)

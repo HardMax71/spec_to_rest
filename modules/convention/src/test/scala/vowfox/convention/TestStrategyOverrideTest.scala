@@ -183,14 +183,16 @@ class TestStrategyOverrideTest extends CatsEffectSuite:
       s"diagnostics=$diagnostics"
     )
 
-  test("conflicting test_strategy across different entities sharing a field name errors"):
-    val adminEntity = EntityDeclFull(
+  private def adminEntity: entity_decl =
+    EntityDeclFull(
       "Admin",
       None,
       List(FieldDeclFull("password_hash", NamedTypeF("String", None), None, None)),
       Nil,
       None
     )
+
+  test("conflicting test_strategy across different entities sharing a field name errors"):
     val ir = baseIR(
       entities = List(userEntity, adminEntity),
       rules = List(
@@ -205,13 +207,6 @@ class TestStrategyOverrideTest extends CatsEffectSuite:
     )
 
   test("agreeing test_strategy across entities with same field name does not error"):
-    val adminEntity = EntityDeclFull(
-      "Admin",
-      None,
-      List(FieldDeclFull("password_hash", NamedTypeF("String", None), None, None)),
-      Nil,
-      None
-    )
     val ir = baseIR(
       entities = List(userEntity, adminEntity),
       rules = List(

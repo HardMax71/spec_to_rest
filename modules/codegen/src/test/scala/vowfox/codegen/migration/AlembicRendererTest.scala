@@ -6,19 +6,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 class AlembicRendererTest extends CatsEffectSuite:
 
   test("CreateTable produces op.create_table with PK + FKs + checks + indexes"):
-    val t = TableSpec(
-      "posts",
-      "Post",
-      List(
-        ColumnSpec("id", "BIGSERIAL", false, None),
-        ColumnSpec("author_id", "BIGINT", false, None),
-        ColumnSpec("title", "VARCHAR(200)", false, None)
-      ),
-      "id",
-      List(ForeignKeySpec("author_id", "users", "id", "CASCADE")),
-      List("length(title) > 0"),
-      List(IndexSpec("ix_posts_author", List("author_id"), false, None))
-    )
+    val t   = MigrationFixtures.posts
     val out = AlembicRenderer.upgrade(List(CreateTable(t))).mkString("\n")
     assert(out.contains("""op.create_table("""), out)
     assert(out.contains("""sa.Column("id", sa.BigInteger(), primary_key=True"""), out)

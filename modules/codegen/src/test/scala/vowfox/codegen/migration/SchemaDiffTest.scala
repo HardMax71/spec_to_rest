@@ -42,38 +42,32 @@ class SchemaDiffTest extends CatsEffectSuite:
     val ops    = SchemaDiff.compute(before, after)
     assertEquals(ops, List(DropTable(table("users"))))
 
+  private def usersWith(columns: column_spec*): database_schema =
+    DatabaseSchema(List(table("users", cols = columns.toList)), Nil)
+
   test("added column produces AddColumn"):
-    val cols0  = List(ColumnSpec("id", "BIGSERIAL", false, None))
-    val cols1  = cols0 :+ ColumnSpec("email", "TEXT", false, None)
-    val before = DatabaseSchema(List(table("users", cols = cols0)), Nil)
-    val after  = DatabaseSchema(List(table("users", cols = cols1)), Nil)
-    val ops    = SchemaDiff.compute(before, after)
+    val id    = ColumnSpec("id", "BIGSERIAL", false, None)
+    val email = ColumnSpec("email", "TEXT", false, None)
     assertEquals(
-      ops,
-      List(AddColumn("users", ColumnSpec("email", "TEXT", false, None)))
+      SchemaDiff.compute(usersWith(id), usersWith(id, email)),
+      List(AddColumn("users", email))
     )
 
   test("removed column produces DropColumn"):
-    val cols0 = List(
-      ColumnSpec("id", "BIGSERIAL", false, None),
-      ColumnSpec("email", "TEXT", false, None)
-    )
-    val cols1  = cols0.take(1)
-    val before = DatabaseSchema(List(table("users", cols = cols0)), Nil)
-    val after  = DatabaseSchema(List(table("users", cols = cols1)), Nil)
-    val ops    = SchemaDiff.compute(before, after)
+    val id    = ColumnSpec("id", "BIGSERIAL", false, None)
+    val email = ColumnSpec("email", "TEXT", false, None)
     assertEquals(
-      ops,
-      List(DropColumn("users", ColumnSpec("email", "TEXT", false, None)))
+      SchemaDiff.compute(usersWith(id, email), usersWith(id)),
+      List(DropColumn("users", email))
     )
 
   test("type change produces AlterColumnType"):
-    val cols0  = List(ColumnSpec("email", "TEXT", false, None))
-    val cols1  = List(ColumnSpec("email", "VARCHAR(255)", false, None))
-    val before = DatabaseSchema(List(table("users", cols = cols0)), Nil)
-    val after  = DatabaseSchema(List(table("users", cols = cols1)), Nil)
-    val ops    = SchemaDiff.compute(before, after)
-    assertEquals(ops, List(AlterColumnType("users", "email", "TEXT", "VARCHAR(255)")))
+    val before = usersWith(ColumnSpec("email", "TEXT", false, None))
+    val after  = usersWith(ColumnSpec("email", "VARCHAR(255)", false, None))
+    assertEquals(
+      SchemaDiff.compute(before, after),
+      List(AlterColumnType("users", "email", "TEXT", "VARCHAR(255)"))
+    )
 
   // Adding or removing an explicit `id: Int` PK toggles between BIGINT (application-supplied,
   // see Schema.widenExplicitIdPkSqlType) and BIGSERIAL (synthesized). The transition cannot be
@@ -157,7 +151,7 @@ class SchemaDiffTest extends CatsEffectSuite:
     )
     assertEquals(ops, List(AddIndex("users", ix)))
 
-  test("CreateTable ops are topologically sorted by FK dependency"):
+  private def relatedTables: (table_spec, table_spec) =
     val users =
       table("users", cols = List(ColumnSpec("id", "BIGSERIAL", false, None)))
     val posts = table(
@@ -168,6 +162,10 @@ class SchemaDiffTest extends CatsEffectSuite:
       ),
       fks = List(ForeignKeySpec("author_id", "users", "id", "CASCADE"))
     )
+    (users, posts)
+
+  test("CreateTable ops are topologically sorted by FK dependency"):
+    val (users, posts) = relatedTables
     val ops = SchemaDiff.compute(
       DatabaseSchema(Nil, Nil),
       DatabaseSchema(List(posts, users), Nil)
@@ -228,16 +226,7 @@ class SchemaDiffTest extends CatsEffectSuite:
     assertEquals(ops, List(DropIndex("users", oldIx), AddIndex("users", newIx)))
 
   test("DropTable ops are reverse-topologically sorted (child before parent)"):
-    val users =
-      table("users", cols = List(ColumnSpec("id", "BIGSERIAL", false, None)))
-    val posts = table(
-      "posts",
-      cols = List(
-        ColumnSpec("id", "BIGSERIAL", false, None),
-        ColumnSpec("author_id", "BIGINT", false, None)
-      ),
-      fks = List(ForeignKeySpec("author_id", "users", "id", "CASCADE"))
-    )
+    val (users, posts) = relatedTables
     val ops = SchemaDiff.compute(
       DatabaseSchema(List(users, posts), Nil),
       DatabaseSchema(Nil, Nil)

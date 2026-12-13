@@ -126,6 +126,37 @@ trait Dialect:
     schemaTables(schema).flatMap(tableIndexes).flatMap(ix => partialIndex(ix).diagnostics)
 
 object Dialect:
+  private[migration] def serverDeployment(
+      id: String,
+      snake: String,
+      recipe: vowfox.codegen.Dsn.Recipe,
+      ciHost: String,
+      dbImage: String,
+      dbPort: String,
+      dbVolumePath: String,
+      dbHealthCmd: String,
+      extraEnv: List[ComposeEnv] = Nil
+  ): DialectView =
+    val secrets = recipe.secrets
+    DialectView(
+      id = id,
+      hasDbService = true,
+      needsFkPragma = false,
+      envUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
+      localUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
+      ciUrl = vowfox.codegen.Dsn.renderDev(recipe, host = ciHost, snake),
+      dbImage = dbImage,
+      dbPort = dbPort,
+      dbVolumePath = dbVolumePath,
+      dbHealthCmd = dbHealthCmd,
+      engineArgs = "    pool_size=10,\n    max_overflow=20,\n    pool_pre_ping=True,",
+      composeEnv = List(secrets.userKey, secrets.passwordKey, secrets.dbKey).map(ComposeEnv(
+        _,
+        snake
+      )) ::: extraEnv,
+      dsnRecipe = Some(recipe)
+    )
+
   def forDatabase(database: String): Dialect = database match
     case "postgres" => Postgres
     case "sqlite"   => Sqlite
@@ -272,24 +303,15 @@ object Postgres extends Dialect:
   def deployment(snake: String): DialectView =
     val recipe =
       vowfox.codegen.Dsn.postgresRecipe(vowfox.codegen.Dsn.Shape.Url("postgresql+asyncpg"))
-    DialectView(
-      id = "postgres",
-      hasDbService = true,
-      needsFkPragma = false,
-      envUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
-      localUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
-      ciUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
+    Dialect.serverDeployment(
+      id,
+      snake,
+      recipe,
+      ciHost = "localhost",
       dbImage = "postgres:17-alpine",
       dbPort = "5432",
       dbVolumePath = "/var/lib/postgresql/data",
-      dbHealthCmd = s"pg_isready -U $snake",
-      engineArgs = "    pool_size=10,\n    max_overflow=20,\n    pool_pre_ping=True,",
-      composeEnv = List(
-        ComposeEnv(recipe.secrets.userKey, snake),
-        ComposeEnv(recipe.secrets.passwordKey, snake),
-        ComposeEnv(recipe.secrets.dbKey, snake)
-      ),
-      dsnRecipe = Some(recipe)
+      dbHealthCmd = s"pg_isready -U $snake"
     )
 
   def sqlColumnType(sqlType: String): String =
@@ -392,25 +414,16 @@ object Mysql extends Dialect:
   def deployment(snake: String): DialectView =
     val recipe =
       vowfox.codegen.Dsn.mysqlRecipe(vowfox.codegen.Dsn.Shape.Url("mysql+aiomysql"))
-    DialectView(
-      id = "mysql",
-      hasDbService = true,
-      needsFkPragma = false,
-      envUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
-      localUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
-      ciUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "127.0.0.1", snake),
+    Dialect.serverDeployment(
+      id,
+      snake,
+      recipe,
+      ciHost = "127.0.0.1",
       dbImage = "mysql:8.4",
       dbPort = "3306",
       dbVolumePath = "/var/lib/mysql",
       dbHealthCmd = s"mysqladmin ping -h 127.0.0.1 -u $snake -p$snake --silent",
-      engineArgs = "    pool_size=10,\n    max_overflow=20,\n    pool_pre_ping=True,",
-      composeEnv = List(
-        ComposeEnv(recipe.secrets.userKey, snake),
-        ComposeEnv(recipe.secrets.passwordKey, snake),
-        ComposeEnv(recipe.secrets.dbKey, snake),
-        ComposeEnv("MYSQL_ROOT_PASSWORD", s"${snake}_root")
-      ),
-      dsnRecipe = Some(recipe)
+      extraEnv = List(ComposeEnv("MYSQL_ROOT_PASSWORD", s"${snake}_root"))
     )
 
   def sqlColumnType(sqlType: String): String =

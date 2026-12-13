@@ -32,46 +32,11 @@ object StateBridgeTs:
   private[codegen] def kindFor(ir: ServiceIRFull, entityName: String, f: ProfiledField) =
     vowfox.codegen.KernelTypes.fieldKind(ir, entityName, f.fieldName)
 
-  private def kindSupported(
-      profiled: ProfiledService,
-      k: Option[Kind],
-      nullable: Boolean
-  ): Boolean = k match
-    case Some(Kind.Scalar(_))                => true
-    case Some(Kind.EnumK(_))                 => true
-    case Some(Kind.SetOf(_) | Kind.SeqOf(_)) => !nullable
-    case Some(Kind.EntitySetOf(en))          =>
-      // One nesting level: the element entity's own fields must all marshal
-      // without another entity collection inside.
-      !nullable && vowfox.codegen.EmitShared.nestedEntity(profiled, en).exists { ne =>
-        ne.fields.forall { nf =>
-          kindFor(profiled.ir, ne.entityName, nf) match
-            case Some(Kind.EntitySetOf(_)) => false
-            case k =>
-              kindSupported(profiled, k, nf.nullable) ||
-              ScalarTsTypes.contains(baseTs(nf.domainType))
-        }
-      }
-    case Some(Kind.OptOf(inner)) =>
-      inner match
-        case Kind.SetOf(_) | Kind.SeqOf(_) | Kind.EntitySetOf(_) => false
-        case _                                                   => kindSupported(profiled, Some(inner), nullable = false)
-    case _ => false
-
   def plan(profiled: ProfiledService): Either[String, StatePlan.Plan] =
-    StatePlan.analyze(
+    StatePlan.bridge(
       profiled,
-      // Nullable ts fields carry the union spelling in domainType; enum and
-      // scalar-collection fields resolve through the spec's kinds.
-      fieldSupported = f =>
-        ScalarTsTypes.contains(baseTs(f.domainType)) || {
-          val owner = profiled.entities
-            .find(_.fields.exists(_ eq f))
-            .map(_.entityName)
-          owner.exists(en => kindSupported(profiled, kindFor(profiled.ir, en, f), f.nullable))
-        },
-      keySupported = k => Set("string", "number").contains(k.domainType) && !k.nullable,
-      seqSupported = true
+      scalarField = f => ScalarTsTypes.contains(baseTs(f.domainType)),
+      keySupported = k => Set("string", "number").contains(k.domainType) && !k.nullable
     )
 
   // Renders `<prefix>{ e1, e2 };` on one line when it fits 100 columns after

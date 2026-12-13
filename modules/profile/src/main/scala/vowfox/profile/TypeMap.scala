@@ -126,34 +126,19 @@ object TypeMap:
       case _    => s"Mapped[$domain]"
 
   private def wrapOption(inner: MappedType, profile: DeploymentProfile): MappedType =
-    profile.language match
-      case "go" =>
-        MappedType(s"*${inner.domain}", inner.validation, s"*${inner.domain}")
-      case "ts" =>
-        MappedType(
-          s"${inner.domain} | null",
-          s"${inner.validation} | null",
-          s"${inner.domain} | null"
-        )
-      case _ =>
-        MappedType(
-          s"${inner.domain} | None",
-          s"${inner.validation} | None",
-          s"Mapped[${inner.domain} | None]"
-        )
+    val (domain, validation) = profile.language match
+      case "go" => ("*" + inner.domain, inner.validation)
+      case "ts" => (inner.domain + " | null", inner.validation + " | null")
+      case _    => (inner.domain + " | None", inner.validation + " | None")
+    MappedType(domain, validation, ormFieldFor(profile, domain))
 
   private def wrapList(inner: MappedType, profile: DeploymentProfile): MappedType =
-    profile.language match
-      case "go" =>
-        MappedType(s"[]${inner.domain}", s"[]${inner.validation}", s"[]${inner.domain}")
-      case "ts" =>
-        MappedType(s"${inner.domain}[]", s"${inner.validation}[]", s"${inner.domain}[]")
-      case _ =>
-        MappedType(
-          s"list[${inner.domain}]",
-          s"list[${inner.validation}]",
-          s"Mapped[list[${inner.domain}]]"
-        )
+    def collection(tpe: String): String = profile.language match
+      case "go" => "[]" + tpe
+      case "ts" => tpe + "[]"
+      case _    => s"list[$tpe]"
+    val domain = collection(inner.domain)
+    MappedType(domain, collection(inner.validation), ormFieldFor(profile, domain))
 
   private def wrapMap(km: MappedType, vm: MappedType, profile: DeploymentProfile): MappedType =
     profile.language match

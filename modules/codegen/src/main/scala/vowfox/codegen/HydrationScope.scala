@@ -55,6 +55,39 @@ object HydrationScope:
   // trip re-keys rows already hydrated (the plan lists the step once).
   final case class LoadStep(relation: String, wave: Int, source: Option[KeySource])
 
+  private[codegen] enum Descriptor derives CanEqual:
+    case Full
+    case Keys(accesses: List[String])
+    case FieldOfRows(source: String, field: String)
+    case DependentField(source: String, collection: String, field: String)
+    case ValueColumn(source: String, column: String)
+
+  private[codegen] def descriptors(
+      scopes: OpScopes,
+      access: String => Option[String]
+  ): List[(String, List[Descriptor])] =
+    // A derived source can degrade to a full load during scheduling.
+    val steps = loadPlan(scopes).groupBy(_.relation)
+    scopes.byField.toList.sortBy(_._1).collect:
+      case (relation, scope) if scope != Scope.Skip =>
+        val plan    = steps.getOrElse(relation, Nil)
+        val sources = plan.flatMap(_.source)
+        val inputs  = sources.collect { case KeySource.Input(name) => access(name) }
+        val values =
+          if scope == Scope.Full || plan.exists(_.source.isEmpty) || inputs.contains(None) then
+            List(Descriptor.Full)
+          else
+            val derived = sources.collect {
+              case KeySource.FieldOfRows(src, field) => Descriptor.FieldOfRows(src, field)
+              case KeySource.DependentField(src, coll, field) =>
+                Descriptor.DependentField(src, coll, field)
+              case KeySource.ValueColumn(src, col) => Descriptor.ValueColumn(src, col)
+            }
+            // An empty key list keeps a persist-only relation visible to the bridge.
+            if inputs.nonEmpty || derived.isEmpty then Descriptor.Keys(inputs.flatten) :: derived
+            else derived
+        relation -> values
+
   def loadPlan(scopes: OpScopes): List[LoadStep] =
     val base = scopes.byField.toList.flatMap {
       case (rel, Scope.Full) => List(LoadStep(rel, 1, None))

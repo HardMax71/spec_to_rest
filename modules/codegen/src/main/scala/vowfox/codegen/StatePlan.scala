@@ -59,6 +59,45 @@ object StatePlan:
     val ownerRels: Set[String] =
       plan.relations.filter(r => nestedRefs(r).nonEmpty).map(_.stateField).toSet
 
+  private[codegen] def bridge(
+      profiled: ProfiledService,
+      scalarField: ProfiledField => Boolean,
+      keySupported: ProfiledField => Boolean,
+      scalarKind: String => Boolean = _ => true
+  ): Either[String, Plan] =
+    import KernelTypes.Kind
+
+    def supports(kind: Option[Kind], nullable: Boolean): Boolean = kind match
+      case Some(Kind.Scalar(base))             => scalarKind(base)
+      case Some(Kind.EnumK(_))                 => true
+      case Some(Kind.SetOf(_) | Kind.SeqOf(_)) => !nullable
+      case Some(Kind.EntitySetOf(name)) =>
+        !nullable && EmitShared.nestedEntity(profiled, name).exists { entity =>
+          entity.fields.forall { field =>
+            KernelTypes.fieldKind(profiled.ir, entity.entityName, field.fieldName) match
+              // Bridge conversions support only one level of entity collections.
+              case Some(Kind.EntitySetOf(_)) => false
+              case nested                    => supports(nested, field.nullable) || scalarField(field)
+          }
+        }
+      case Some(Kind.OptOf(inner)) => inner match
+          case Kind.SetOf(_) | Kind.SeqOf(_) | Kind.EntitySetOf(_) => false
+          case _                                                   => supports(Some(inner), nullable = false)
+      case None => false
+
+    analyze(
+      profiled,
+      fieldSupported = field =>
+        scalarField(field) || profiled.entities.find(_.fields.exists(_ eq field)).exists { owner =>
+          supports(
+            KernelTypes.fieldKind(profiled.ir, owner.entityName, field.fieldName),
+            field.nullable
+          )
+        },
+      keySupported = keySupported,
+      seqSupported = true
+    )
+
   def analyze(
       profiled: ProfiledService,
       fieldSupported: ProfiledField => Boolean,

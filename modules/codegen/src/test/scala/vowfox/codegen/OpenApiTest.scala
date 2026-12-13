@@ -149,18 +149,21 @@ class OpenApiTest extends CatsEffectSuite:
       assertEquals(doc.xTemporal, None)
       assert(!yaml.contains("x-temporal"), s"x-temporal key should be absent:\n$yaml")
 
-  test("duplicate-named invariants: first keeps bare name, second gets _0, third gets _1"):
+  private def invariantNames(first: String, second: String, third: String): Map[String, String] =
     val ir = serviceIRWith(
       invariants = List(
-        InvariantDeclFull(Some("dup"), BoolLitF(true, None), None),
-        InvariantDeclFull(Some("dup"), BoolLitF(false, None), None),
-        InvariantDeclFull(Some("uniq"), BoolLitF(true, None), None)
+        InvariantDeclFull(Some(first), BoolLitF(true, None), None),
+        InvariantDeclFull(Some(second), BoolLitF(false, None), None),
+        InvariantDeclFull(Some(third), BoolLitF(true, None), None)
       ),
       temporals = Nil
     )
     val doc =
       OpenApi.buildOpenApiDocument(Annotate.buildProfiledService(ir, "python-fastapi-postgres"))
-    val map = doc.xInvariant.getOrElse(fail("expected x-invariant"))
+    doc.xInvariant.getOrElse(fail("expected x-invariant"))
+
+  test("duplicate-named invariants: first keeps bare name, second gets _0, third gets _1"):
+    val map = invariantNames("dup", "dup", "uniq")
     assertEquals(map.size, 3, s"expected 3 entries (two dups + one unique); got: $map")
     assert(map.contains("dup"), s"first 'dup' must keep bare name; got keys: ${map.keys}")
     assert(map.contains("dup_0"), s"second 'dup' must be suffixed with _0; got keys: ${map.keys}")
@@ -187,17 +190,7 @@ class OpenApiTest extends CatsEffectSuite:
     // A naive `<base>_<idx>` scheme would map the first 'foo' to 'foo_0',
     // colliding with the explicit 'foo_0'. Iterative disambiguation must
     // skip already-used keys to preserve all three entries.
-    val ir = serviceIRWith(
-      invariants = List(
-        InvariantDeclFull(Some("foo"), BoolLitF(true, None), None),
-        InvariantDeclFull(Some("foo_0"), BoolLitF(false, None), None),
-        InvariantDeclFull(Some("foo"), BoolLitF(true, None), None)
-      ),
-      temporals = Nil
-    )
-    val doc =
-      OpenApi.buildOpenApiDocument(Annotate.buildProfiledService(ir, "python-fastapi-postgres"))
-    val map = doc.xInvariant.getOrElse(fail("expected x-invariant"))
+    val map = invariantNames("foo", "foo_0", "foo")
     assertEquals(
       map.size,
       3,

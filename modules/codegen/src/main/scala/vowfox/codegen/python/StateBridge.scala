@@ -48,45 +48,12 @@ object StateBridge:
   private def kindFor(profiled: ProfiledService, entityName: String, f: ProfiledField) =
     vowfox.codegen.KernelTypes.fieldKind(profiled.ir, entityName, f.fieldName)
 
-  private def kindSupported(
-      profiled: ProfiledService,
-      k: Option[Kind],
-      nullable: Boolean
-  ): Boolean = k match
-    case Some(Kind.Scalar(b))                => ScalarPyTypes.contains(b)
-    case Some(Kind.EnumK(_))                 => true
-    case Some(Kind.SetOf(_) | Kind.SeqOf(_)) => !nullable
-    case Some(Kind.EntitySetOf(en))          =>
-      // One nesting level: the element entity's own fields must all marshal
-      // without another entity collection inside.
-      !nullable && vowfox.codegen.EmitShared.nestedEntity(profiled, en).exists { ne =>
-        ne.fields.forall { nf =>
-          kindFor(profiled, ne.entityName, nf) match
-            case Some(Kind.EntitySetOf(_)) => false
-            case k =>
-              kindSupported(profiled, k, nf.nullable) ||
-              ScalarPyTypes.contains(baseType(nf.domainType))
-        }
-      }
-    case Some(Kind.OptOf(inner)) =>
-      // Nullable collections have no bridge conversions on any target yet.
-      inner match
-        case Kind.SetOf(_) | Kind.SeqOf(_) | Kind.EntitySetOf(_) => false
-        case _                                                   => kindSupported(profiled, Some(inner), nullable = false)
-    case _ => false
-
   def plan(profiled: ProfiledService): Either[String, Plan] =
-    vowfox.codegen.StatePlan.analyze(
+    StatePlan.bridge(
       profiled,
-      fieldSupported = f =>
-        val owner = profiled.entities
-          .find(_.fields.exists(_ eq f))
-          .map(_.entityName)
-        owner.exists(en => kindSupported(profiled, kindFor(profiled, en, f), f.nullable)) ||
-        ScalarPyTypes.contains(baseType(f.domainType))
-      ,
+      scalarField = f => ScalarPyTypes.contains(baseType(f.domainType)),
       keySupported = k => Set("str", "int").contains(baseType(k.domainType)) && !k.nullable,
-      seqSupported = true
+      scalarKind = ScalarPyTypes.contains
     )
 
   def hasState(plan: Plan): Boolean =
