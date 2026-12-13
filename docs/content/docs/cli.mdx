@@ -12,7 +12,7 @@ in your working directory. To run from the repository root, use
 
 | Command | Use it to |
 | --- | --- |
-| `check` | Parse, validate declarations and run structural lints. |
+| `check` | Check declarations, expression types, contracts and conventions. |
 | `inspect` | Read the service model or the input to synthesis. |
 | `verify` | Run consistency and preservation checks. |
 | `compile` | Generate a project or preview a file plan. |
@@ -39,6 +39,8 @@ and `diff`, then stops before calling a solver.
 `inspect --format` (`-f`)
 accepts `summary` (default), `json`, `ir`, `dafny` and `dafny-prompt`. The operation
 filter applies to the prompt. Inspecting a prompt does not contact a model.
+The two Dafny formats and `synth` validate the spec first. Use `ir`, `json` or
+`summary` to examine a parsed service while fixing type errors.
 
 ## Verify
 

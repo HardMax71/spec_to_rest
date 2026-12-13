@@ -120,7 +120,7 @@ object Synth:
       out: PrintStream = System.out,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)((ir, files) =>
+    Check.withValidatedIR(specFile, log)((ir, _, files) =>
       runWithIR(specFile, ir, files, opts, log, out, err)
     )
 
@@ -245,7 +245,7 @@ object Synth:
       log: Logger,
       out: PrintStream = System.out
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)((ir, files) =>
+    Check.withValidatedIR(specFile, log)((ir, _, files) =>
       runAcceptWithIR(specFile, ir, files, opts, log, out)
     )
 
@@ -334,7 +334,7 @@ object Synth:
       out: PrintStream = System.out,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)((ir, files) =>
+    Check.withValidatedIR(specFile, log)((ir, _, files) =>
       runVerifyWithIR(specFile, ir, files, opts, log, out, err)
     )
 
@@ -502,7 +502,7 @@ object Synth:
       log: Logger,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)((ir, files) =>
+    Check.withValidatedIR(specFile, log)((ir, _, files) =>
       runVerifyAllWithIR(specFile, ir, files, opts, log, err)
     )
 

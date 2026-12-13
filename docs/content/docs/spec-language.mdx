@@ -83,6 +83,9 @@ a parent entity. Use an `enum` for a fixed choice of cases. A declared refinemen
 can have different coverage in the solver, request validator and database. Inspect
 each [generated representation](/design/convention-engine#library-examples).
 
+A constructor such as `Loan { id = copy, borrower = reader }` supplies each field
+once. An update such as `loan with { borrower = reader }` keeps every other field.
+
 ### State
 
 ```spec
@@ -95,7 +98,10 @@ state {
 
 A relation reads from left to right. `lone` means at most one result per key.
 `one` means exactly one, `some` at least one, and `set` any number. The declaration
-expresses the intended multiplicity. SQL constraints can enforce only part of it.
+sets the type of a lookup. For `one` and `lone`, `loans[copy]` returns a single
+`Loan` when the key is present. For `some` and `set`, the result is a `Set[Loan]`.
+Checking that type leaves two questions open. Is the key present, and does each key
+have the required number of values? SQL constraints can enforce only part of this.
 
 Use `Set[T]` for distinct values, `Seq[T]` for an ordered sequence and `Map[K, V]`
 for keyed values. `Option[T]` can be `none` or `some(x)`. In the
@@ -232,12 +238,13 @@ the route remains a stub. A direct CRUD update cannot enforce a transition.
 ## Structural lints
 
 `vowfox check <file>.spec` runs seven structural lints after parsing succeeds.
-The same checks run before verification, compilation and drift detection.
+The same checks run before verification, compilation, drift detection, synthesis
+and Dafny output.
 Each lint has a stable code. Warnings allow exit `0`, errors cause exit `1`.
 
 | Code | Level   | What it catches                                                                       |
 |------|---------|---------------------------------------------------------------------------------------|
-| L01  | error   | Non-boolean literal used as a logical operand, or Bool/None literal in arithmetic/comparison/`in` |
+| L01  | error   | Unknown or cyclic types, incompatible expressions, invalid state references or outputs used too early |
 | L02  | error   | Identifier referenced with no in-scope binding (state field, input/output, binder, ...) |
 | L03  | warning | Operation declares `output:` but no `ensures:`; outputs would be unconstrained        |
 | L04  | warning | Two operations share input/output signature **and** have equivalent `requires`        |
@@ -245,9 +252,24 @@ Each lint has a stable code. Warnings allow exit `0`, errors cause exit `1`.
 | L06  | error   | Mutually-recursive predicates / functions; verifier inlining would diverge            |
 | L07  | warning | Operation declares outputs but its success status resolves to `204 No Content`, so they never reach the response |
 
-L01 catches cases such as `count + true`. Operator overloading makes other mistakes
-harder to diagnose. Passing `check` does not establish that every expression is
-well typed.
+L01 follows a value from its declaration through calls, lookups and local bindings.
+In the [loan model](/examples/library-loans.spec), `loans[copy]` is a record.
+Comparing it with `reader` is an error. Compare `loans[copy].borrower` with
+`reader` instead. Both are integers after expanding the aliases. The checker
+would also accept `copy` in place of `reader`, since both aliases expand to `Int`.
+
+Conditions in contracts, invariants, facts, refinements and guards must have type
+`Bool`. For an optional borrower, `borrower != none and borrower in members`
+checks presence before using the reader number. A binding that reuses the same
+name needs its own presence check.
+
+Use outputs, `pre(...)` and the prime only in `ensures`. A state marker needs
+an expression that reads state. `pre(loans[copy])` reads the earlier loan.
+An output cannot appear inside `pre(...)`.
+
+A successful check still leaves the [verifier](/pipelines/verification) to test
+the promises. An expression can also have the right type and use a feature a
+particular backend cannot translate.
 
 L04 compares signatures and normalized preconditions. Reordering top-level `and`
 terms or adding `true` may still trigger it. A broader condition that merely overlaps

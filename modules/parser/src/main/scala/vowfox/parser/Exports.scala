@@ -8,21 +8,6 @@ import vowfox.parser.SpecLoader.Problem
 import scala.collection.mutable
 
 private object Exports:
-  private val primitiveTypes = Set(
-    "String",
-    "Int",
-    "Bool",
-    "Float",
-    "DateTime",
-    "Duration",
-    "UUID",
-    "Boolean",
-    "Date",
-    "Decimal",
-    "Bytes",
-    "Money"
-  )
-
   def merge(
       root: ServiceIRFull,
       libraries: List[ServiceIRFull],
@@ -76,7 +61,7 @@ private object Exports:
 
   def checkClosed(ir: service_ir, visible: Set[String], types: Set[String]): List[Problem] =
     def checkType(name: String, span: Option[span_t]): List[Problem] =
-      if types.contains(name) || primitiveTypes.contains(name) then Nil
+      if types.contains(name) || Builtins.primitiveTypes.contains(name) then Nil
       else
         List(Problem(
           "import",

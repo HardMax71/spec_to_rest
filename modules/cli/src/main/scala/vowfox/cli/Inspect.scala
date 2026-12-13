@@ -38,11 +38,16 @@ object Inspect:
       out: PrintStream = System.out,
       operation: Option[String] = None
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log): (ir, files) =>
+    def render(ir: ServiceIRFull, files: SourceFiles): IO[ExitStatus] =
       renderIR(ir, format, operation, files) match
         case Right(text) => IO.blocking(out.println(text)).as(ExitStatus.Ok)
         case Left(msg) =>
           IO.delay(log.error(s"$specFile: $msg")).as(ExitStatus.Translator)
+
+    format match
+      case InspectFormat.Dafny | InspectFormat.DafnyPrompt =>
+        Check.withValidatedIR(specFile, log)((ir, _, files) => render(ir, files))
+      case _ => Check.withParsedIR(specFile, log)(render)
 
   private def renderIR(
       ir: ServiceIRFull,
