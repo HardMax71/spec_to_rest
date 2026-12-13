@@ -1,9 +1,19 @@
 package vowfox.dafny
 
 import munit.CatsEffectSuite
+import vowfox.ir.TransitionContracts
 import vowfox.parser.testutil.SpecFixtures
 
 class HeaderTest extends CatsEffectSuite:
+
+  test("a Boolean predicate in a transition remains executable in the Dafny contract"):
+    SpecFixtures.loadIR("lending", "runtime").map: source =>
+      val ir     = TransitionContracts.lower(source).fold(e => fail(e.message), identity)
+      val out    = Generator.generate(ir).fold(e => fail(e.message), identity)
+      val method = out.methods.find(_.name == "Reserve").getOrElse(fail("Reserve missing"))
+      assert(method.requiresClauses.exists(_.contains("permitted(approved)")))
+      assert(method.predicateDefinitions.contains("predicate permitted(flag: bool)"))
+      assert(method.predicateDefinitions.contains("flag == true"))
 
   test("safe_counter — Increment header has expected requires/ensures/modifies"):
     SpecFixtures.loadIR("safe_counter").map: ir =>

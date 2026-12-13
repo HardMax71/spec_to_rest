@@ -1,6 +1,7 @@
 package vowfox.codegen
 
 import vowfox.convention.ScalarState
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
 
 object AdminModel:
@@ -17,11 +18,26 @@ object AdminModel:
     case SeqRows
     case ScalarStateColumn(columnName: String)
 
-  // Entities whose transitions make them seedable through /admin/seed. The
-  // same list drives all three admin routers and the OpenAPI document.
+  // Keep the test-only routers, strategy generators and OpenAPI in sync.
   def seedTargets(ir: ServiceIRFull): List[entity_decl] =
     val transitioned = svcTransitions(ir).map(trnEntity).toSet
-    svcEntities(ir).filter(e => transitioned.contains(entName(e)))
+    val needed       = svcOperations(ir).flatMap(seedBindings(_, ir)).map(_.entity).toSet
+    svcEntities(ir).filter(e => transitioned.contains(entName(e)) || needed.contains(e))
+
+  final case class SeedBinding(input: String, state: String, entity: entity_decl, key: String)
+
+  def seedBindings(op: operation_decl, ir: ServiceIRFull): List[SeedBinding] =
+    val inputs = operInputs(op).map(prmName).toSet
+    (for
+      atom           <- flattenAndAll(operRequires(op))
+      (input, state) <- keyExistencePair(atom).toList if inputs(input)
+      sf             <- irStateFields(ir).find(f => stfName(f) == state).toList
+      projection     <- projectionFor(sf, ir).toList
+      if projection.valueShape == ProjectionValue.EntityRow
+      entity <- svcEntities(ir).find(e => entName(e) == projection.entityName).toList
+      if TransitionContracts.rowRelations(ir, entName(entity)).contains(state)
+      if primaryKeyField(entity).contains(projection.keyFieldName)
+    yield SeedBinding(input, state, entity, projection.keyFieldName)).distinct
 
   // Entity names the /admin/state handler must query rows for: every
   // projection except the scalar-state columns, in state-field order.

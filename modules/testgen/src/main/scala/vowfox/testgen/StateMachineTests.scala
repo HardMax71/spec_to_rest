@@ -12,10 +12,23 @@ import vowfox.profile.ProfiledService
 @SuppressWarnings(Array("org.wartremover.warts.Return", "org.wartremover.warts.OptionPartial"))
 private[testgen] object StateMachineTests:
 
+  final case class GuardCases(
+      tests: List[Either[TestSkip, GeneratedTest]],
+      fixture: Either[String, PythonFixture],
+      conditions: Set[expr]
+  )
+
   final case class TransitionEmissionResult(
       results: List[Either[TestSkip, GeneratedTest]],
-      coveredOps: Set[String]
-  )
+      coveredOps: Set[String],
+      guarded: Map[String, GuardCases] = Map.empty
+  ):
+    def combine(other: TransitionEmissionResult): TransitionEmissionResult =
+      TransitionEmissionResult(
+        results ++ other.results,
+        coveredOps ++ other.coveredOps,
+        guarded ++ other.guarded
+      )
 
   def transitionEmission(
       profiled: ProfiledService,
@@ -25,7 +38,7 @@ private[testgen] object StateMachineTests:
       TransitionEmissionResult(Nil, Set.empty)
     ): (acc, td) =>
       val per = transitionTestsForTd(td, profiled, ir)
-      TransitionEmissionResult(acc.results ++ per.results, acc.coveredOps ++ per.coveredOps)
+      acc.combine(per)
 
   // Entity invariants the seeded row must satisfy, or every guarded call on
   // the seeded state 409s (requires begins with the state invariant). Drawn
@@ -33,7 +46,7 @@ private[testgen] object StateMachineTests:
   // so they stay in the payload), length bounds clamp, an implication tied
   // to the forced enum field sets its consequent, and a two-field ordering
   // copies the bound.
-  private def invariantRepairLines(entity: entity_decl): List[String] =
+  private[testgen] def invariantRepairLines(entity: entity_decl): List[String] =
     val atoms      = entInvariants(entity).flatMap(inv => flattenEnsures(List(inv)))
     val fieldTypes = entFields(entity).map(f => fldName(f) -> fldType(f)).toMap
     def key(f: String) =
@@ -285,11 +298,18 @@ private[testgen] object StateMachineTests:
                   pop = pop,
                   nonPath = nonPath
                 )
-              val emitted    = positives ++ negatives
+              val guarded = rules match
+                case rule :: Nil if !graphEncumbered.contains(trlFrom(rule)) =>
+                  trlGuard(rule).toList.flatMap: guard =>
+                    guardedTests(opDecl, pop, ir, td, rule, guard)
+                case _ => Nil
+              val emitted =
+                guarded.headOption.fold(positives)(_.tests) ++ negatives
               val anyRuntime = emitted.exists(_.isRight)
               TransitionEmissionResult(
                 emitted,
-                if anyRuntime then Set(viaName) else Set.empty
+                if anyRuntime then Set(viaName) else Set.empty,
+                guarded.map(viaName -> _).toMap
               )
         case _ =>
           TransitionEmissionResult(
@@ -304,7 +324,73 @@ private[testgen] object StateMachineTests:
             ),
             Set.empty
           )
-      TransitionEmissionResult(acc.results ++ per.results, acc.coveredOps ++ per.coveredOps)
+      acc.combine(per)
+
+  private def guardedTests(
+      op: operation_decl,
+      pop: ProfiledOperation,
+      ir: ServiceIRFull,
+      td: transition_decl,
+      rule: transition_rule,
+      guard: expr
+  ): List[GuardCases] =
+    val name = operName(op)
+    val context =
+      for
+        binding   <- AdminModel.seedBindings(op, ir).find(b => entName(b.entity) == trnEntity(td))
+        lowered   <- TransitionContracts.lower(ir).toOption
+        effective <- svcOperations(lowered).find(o => operName(o) == name)
+      yield (binding, effective)
+    context.toList.flatMap: (binding, effective) =>
+      val source = IndexF(IdentifierF(binding.state, None), IdentifierF(binding.input, None), None)
+      val scoped = TransitionContracts.qualifyGuard(
+        guard,
+        entFields(binding.entity),
+        operInputs(op).map(prmName),
+        source
+      )
+      val prefix = s"test_${Naming.toSnakeCase(name)}_transition_${trlFrom(rule).toLowerCase}"
+      def build(id: String, fixture: PythonFixture, rejected: Boolean): GeneratedTest =
+        val sb = Behavioral.testHeader(
+          id,
+          TestFormat.prettyOneLine(scoped),
+          fixture.args,
+          20,
+          Some(fixture)
+        )
+        sb.append(s"    response = ${TestFormat.requestCallExpr(pop)}\n")
+        sb.append("    post_state = state_snapshot(_INT_KEYED_STATE)\n")
+        if rejected then
+          sb.append("    assert response.status_code == 409, response.text\n")
+          sb.append("    assert post_state == pre_state\n")
+        else
+          val state  = ExprToPython.pyString(binding.state)
+          val field  = ExprToPython.pyString(trnField(td))
+          val target = ExprToPython.pyString(trlTo(rule))
+          sb.append(
+            s"    assert response.status_code == ${pop.endpoint.successStatus}, response.text\n"
+          )
+          sb.append(s"    assert post_state[$state][${binding.input}][$field] == $target\n")
+        GeneratedTest(id, sb.toString)
+      PythonFixture.prepare(pop, effective, ir) match
+        case Left(reason) if reason.startsWith("infeasible") =>
+          List(GuardCases(
+            List(Left(TestSkip(name, s"transition[${trlFrom(rule)}_to_${trlTo(rule)}]", reason))),
+            Left(reason),
+            Set.empty
+          ))
+        case Left(_) => Nil
+        case Right(positive) =>
+          val success = build(s"${prefix}_to_${trlTo(rule).toLowerCase}", positive, false)
+          val denied = flattenAnd(scoped).zipWithIndex.map: (term, index) =>
+            PythonFixture.prepare(pop, effective, ir, Some(term))
+              .left.map(reason => TestSkip(name, s"guard[$index]", reason))
+              .map(negative => build(s"${prefix}_rejected_guard_$index", negative, true))
+          List(GuardCases(
+            Right(success) :: denied,
+            Right(positive),
+            flattenAnd(scoped).map(stripSpans).toSet
+          ))
 
   private def enumValuesForField(
       field: field_decl,

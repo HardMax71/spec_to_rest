@@ -32,9 +32,8 @@ final case class BehavioralOutput(
 object Behavioral:
 
   def emitFor(profiled: ProfiledService): BehavioralOutput =
-    val ir               = profiled.ir
-    val transition       = StateMachineTests.transitionEmission(profiled, ir)
-    val coveredByTransit = transition.coveredOps
+    val ir         = profiled.ir
+    val transition = StateMachineTests.transitionEmission(profiled, ir)
     val perOp = profiled.operations.flatMap: pop =>
       if StubOps.isStub(profiled, pop) then
         List(Left(TestSkip(pop.operationName, "operation", StubOps.skipReason(pop))))
@@ -42,7 +41,7 @@ object Behavioral:
         List(Left(TestSkip(pop.operationName, "operation", StubOps.authSkipReason(pop))))
       else
         svcOperations(ir).find(o => operName(o) == pop.operationName) match
-          case Some(opDecl) => testsForOperation(pop, opDecl, ir, coveredByTransit)
+          case Some(opDecl) => testsForOperation(pop, opDecl, ir, transition)
           case None         => Nil
     val collected = perOp ++ transition.results
     val tests     = collected.collect { case Right(t) => t }
@@ -53,14 +52,23 @@ object Behavioral:
       pop: ProfiledOperation,
       opDecl: operation_decl,
       ir: ServiceIRFull,
-      coveredByTransit: Set[String]
+      transition: StateMachineTests.TransitionEmissionResult
   ): List[Either[TestSkip, GeneratedTest]] =
-    val ensures = ensuresTests(pop, opDecl, ir, coveredByTransit, ExprToPython, "test_")(
-      inputArgList(pop, ir)
-    )(buildPositiveTest)
-    val negatives = negativeTests(pop, opDecl, ir)
-    val invs      = invariantTests(pop, opDecl, ir, coveredByTransit)
-    val temps     = temporalTests(pop, opDecl, ir, coveredByTransit)
+    val coveredByTransit = transition.coveredOps
+    val guarded          = transition.guarded.get(operName(opDecl))
+    val isTransition =
+      svcTransitions(ir).exists(t => trnRules(t).exists(r => trlVia(r) == operName(opDecl)))
+    val state     = irStateFieldNames(ir).toSet
+    val needsRows = !isTransition && operRequires(opDecl).exists(e => free_vars(e).exists(state))
+    val fixture =
+      guarded.map(_.fixture).orElse(Option.when(needsRows)(PythonFixture.prepare(pop, opDecl, ir)))
+    val ensures =
+      ensuresTests(pop, opDecl, ir, coveredByTransit, ExprToPython, "test_", fixture.isDefined)(
+        fixture.fold(inputArgList(pop, ir))(_.map(_.args))
+      )(spec => buildPositiveTest(spec, fixture.flatMap(_.toOption)))
+    val negatives = negativeTests(pop, opDecl, ir, guarded.fold(Set.empty[expr])(_.conditions))
+    val invs      = invariantTests(pop, opDecl, ir, coveredByTransit, fixture)
+    val temps     = temporalTests(pop, opDecl, ir, coveredByTransit, fixture)
     ensures ++ negatives ++ invs ++ temps
 
   private[testgen] def stateDepSkipReason(opName: String, coveredByTransit: Set[String]): String =
@@ -107,7 +115,8 @@ object Behavioral:
       ir: ServiceIRFull,
       coveredByTransit: Set[String],
       backend: ExprBackend,
-      testNamePrefix: String
+      testNamePrefix: String,
+      prepared: Boolean = false
   )(
       inputs: => Either[String, List[(String, String)]]
   )(
@@ -119,7 +128,7 @@ object Behavioral:
       operRequires(opDecl).exists(e => hasPrePrime(e) || free_vars(e).exists(stateFields.contains))
     val nonTrivialRequires = operRequires(opDecl).exists(!isTrueLit(_))
 
-    if requiresHasStateRef then
+    if requiresHasStateRef && !prepared then
       List(
         Left(
           TestSkip(
@@ -131,7 +140,10 @@ object Behavioral:
       )
     else
       inputs match
-        case Left(reason) => List(Left(TestSkip(operName(opDecl), "ensures", reason)))
+        case Left(reason) =>
+          operEnsures(opDecl).indices.toList.map(idx =>
+            Left(TestSkip(operName(opDecl), s"ensures[$idx]", reason))
+          )
         case Right(arbs) =>
           val ctx = TestCtx.fromOperation(
             opDecl,
@@ -168,7 +180,8 @@ object Behavioral:
   private def negativeTests(
       pop: ProfiledOperation,
       opDecl: operation_decl,
-      ir: ServiceIRFull
+      ir: ServiceIRFull,
+      guarded: Set[expr]
   ): List[Either[TestSkip, GeneratedTest]] =
     val opSnake     = Naming.toSnakeCase(operName(opDecl))
     val inputs      = operInputs(opDecl).map(prmName).toSet
@@ -199,7 +212,7 @@ object Behavioral:
             case Some(restriction) =>
               StateMachineTests.statusRestrictionNegativeOrSkip(opDecl, pop, ir, restriction, idx).toList
             case None =>
-              if isTrueLit(req) then Nil
+              if isTrueLit(req) || guarded.contains(stripSpans(req)) then Nil
               else
                 List(
                   Left(
@@ -215,12 +228,15 @@ object Behavioral:
       pop: ProfiledOperation,
       opDecl: operation_decl,
       ir: ServiceIRFull,
-      coveredByTransit: Set[String]
+      coveredByTransit: Set[String],
+      fixture: Option[Either[String, PythonFixture]]
   ): List[Either[TestSkip, GeneratedTest]] =
     val opSnake     = Naming.toSnakeCase(operName(opDecl))
     val stateFields = irStateFieldNames(ir).toSet
 
-    if operRequires(opDecl).exists(e => hasPrePrime(e) || free_vars(e).exists(stateFields.contains))
+    if fixture.isEmpty && operRequires(opDecl).exists(e =>
+        hasPrePrime(e) || free_vars(e).exists(stateFields.contains)
+      )
     then
       svcInvariants(ir).zipWithIndex.toList.map: (inv, idx) =>
         Left(
@@ -239,9 +255,13 @@ object Behavioral:
           StubOps.bareBodyOutput(pop, opDecl),
           kernelRouted = pop.dafnyMethod.isDefined
         )
-      inputArgList(pop, ir) match
-        case Left(reason) =>
+      fixture.fold(inputArgList(pop, ir))(_.map(_.args)) match
+        case Left(reason) if fixture.isEmpty =>
           List(Left(TestSkip(operName(opDecl), "invariant_inputs", reason)))
+        case Left(reason) =>
+          svcInvariants(ir).zipWithIndex.map((inv, idx) =>
+            Left(TestSkip(operName(opDecl), s"invariant[${TestFormat.invName(inv, idx)}]", reason))
+          )
         case Right(strategySig) =>
           svcInvariants(ir).zipWithIndex.toList.map: (inv, idx) =>
             ExprToPython.translate(invBody(inv), ctx) match
@@ -259,6 +279,7 @@ object Behavioral:
                     docstring =
                       s"invariant ${TestFormat.invName(inv, idx)}: ${TestFormat.prettyOneLine(invBody(inv))}",
                     inputArgs = strategySig,
+                    fixture = fixture.flatMap(_.toOption),
                     pop = pop,
                     assertion = text
                   )
@@ -268,13 +289,14 @@ object Behavioral:
       pop: ProfiledOperation,
       opDecl: operation_decl,
       ir: ServiceIRFull,
-      coveredByTransit: Set[String]
+      coveredByTransit: Set[String],
+      fixture: Option[Either[String, PythonFixture]]
   ): List[Either[TestSkip, GeneratedTest]] =
     val opSnake     = Naming.toSnakeCase(operName(opDecl))
     val stateFields = irStateFieldNames(ir).toSet
     val temporals   = svcTemporals(ir)
     if temporals.isEmpty then Nil
-    else if operRequires(opDecl).exists(e =>
+    else if fixture.isEmpty && operRequires(opDecl).exists(e =>
         hasPrePrime(e) || free_vars(e).exists(stateFields.contains)
       )
     then
@@ -295,9 +317,11 @@ object Behavioral:
           StubOps.bareBodyOutput(pop, opDecl),
           kernelRouted = pop.dafnyMethod.isDefined
         )
-      inputArgList(pop, ir) match
-        case Left(reason) =>
+      fixture.fold(inputArgList(pop, ir))(_.map(_.args)) match
+        case Left(reason) if fixture.isEmpty =>
           List(Left(TestSkip(operName(opDecl), "temporal_inputs", reason)))
+        case Left(reason) =>
+          temporals.map(t => Left(TestSkip(operName(opDecl), s"temporal[${tmpName(t)}]", reason)))
         case Right(strategySig) =>
           temporals.toList.flatMap: t =>
             tmpBody(t) match
@@ -314,6 +338,7 @@ object Behavioral:
                           docstring =
                             s"temporal always(${tmpName(t)}): ${TestFormat.prettyOneLine(arg)}",
                           inputArgs = strategySig,
+                          fixture = fixture.flatMap(_.toOption),
                           pop = pop,
                           assertion = text
                         )
@@ -350,11 +375,12 @@ object Behavioral:
                   )
                 )
 
-  private def testHeader(
+  private[testgen] def testHeader(
       name: String,
       docstring: String,
       inputs: List[(String, String)],
-      maxExamples: Int
+      maxExamples: Int,
+      fixture: Option[PythonFixture] = None
   ): StringBuilder =
     val sb = new StringBuilder
     if inputs.nonEmpty then
@@ -366,8 +392,13 @@ object Behavioral:
     val signature = inputs.map(_._1).mkString(", ")
     sb.append(s"def $name($signature):\n")
     sb.append(s"    \"\"\"${TestFormat.escapeDocstring(docstring)}\"\"\"\n")
-    sb.append("    client.post(\"/admin/reset\")\n")
+    if fixture.isDefined then
+      sb.append("    assert client.post(\"/admin/reset\").status_code == 204\n")
+    else sb.append("    client.post(\"/admin/reset\")\n")
+    fixture.foreach(_.setup.foreach(line => sb.append(s"    $line\n")))
     sb.append("    pre_state = state_snapshot(_INT_KEYED_STATE)\n")
+    fixture.foreach(_.checks.foreach(line => sb.append(s"    $line\n")))
+    sb
 
   private def finishAssertion(
       name: String,
@@ -380,11 +411,15 @@ object Behavioral:
     sb.append(s"    assert $assertion, ${ExprToPython.pyString(message)}\n")
     GeneratedTest(name, sb.toString)
 
-  private def buildPositiveTest(spec: PositiveTestSpec): GeneratedTest =
-    val sb     = testHeader(spec.name, spec.docstring, spec.arbs, maxExamples = 20)
+  private def buildPositiveTest(
+      spec: PositiveTestSpec,
+      fixture: Option[PythonFixture]
+  ): GeneratedTest =
+    val sb     = testHeader(spec.name, spec.docstring, spec.arbs, maxExamples = 20, fixture)
     val status = spec.pop.endpoint.successStatus
     sb.append(s"    response = ${TestFormat.requestCallExpr(spec.pop)}\n")
-    if spec.nonTrivialRequires then sb.append(s"    assume(response.status_code == $status)\n")
+    if spec.nonTrivialRequires && fixture.isEmpty then
+      sb.append(s"    assume(response.status_code == $status)\n")
     sb.append(s"    assert response.status_code == $status, response.text\n")
     finishAssertion(spec.name, sb, spec.assertion, s"ensures violated: ${spec.docstring}")
 
@@ -412,11 +447,16 @@ object Behavioral:
       docstring: String,
       inputArgs: List[(String, String)],
       pop: ProfiledOperation,
-      assertion: String
+      assertion: String,
+      fixture: Option[PythonFixture]
   ): GeneratedTest =
-    val sb = testHeader(name, docstring, inputArgs, maxExamples = 10)
+    val sb = testHeader(name, docstring, inputArgs, maxExamples = 10, fixture)
     sb.append(s"    response = ${TestFormat.requestCallExpr(pop)}\n")
-    sb.append(s"    assume(response.status_code == ${pop.endpoint.successStatus})\n")
+    if fixture.isDefined then
+      sb.append(
+        s"    assert response.status_code == ${pop.endpoint.successStatus}, response.text\n"
+      )
+    else sb.append(s"    assume(response.status_code == ${pop.endpoint.successStatus})\n")
     finishAssertion(name, sb, assertion, s"invariant violated: $docstring")
 
   private def inputArgList(

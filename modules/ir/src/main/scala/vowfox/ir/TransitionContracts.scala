@@ -41,6 +41,13 @@ object TransitionContracts:
           acc.updated(via, attach(ir, td, op, rules))
     Right(ir.copy(g = svcOperations(ir).map(op => lowered(operName(op)))))
 
+  def qualifyGuard(guard: expr, fields: List[field_decl], inputs: List[String], row: expr): expr =
+    // Qualify fields before replacing self, so the inserted lookup is never
+    // rewritten as another field with the same spelling.
+    val qualified = fields.map(fldName).filterNot(inputs.contains).foldLeft(guard): (e, name) =>
+      subst(name, FieldAccessF(IdentifierF("self", spanOf(row)), name, spanOf(guard)), e)
+    subst("self", row, qualified)
+
   private def attach(
       ir: ServiceIRFull,
       td: transition_decl,
@@ -86,7 +93,6 @@ object TransitionContracts:
     val row        = IndexF(before, id, sp)
     val status     = FieldAccessF(row, field, sp)
     val nextStatus = FieldAccessF(IndexF(after, id, sp), field, sp)
-    val names      = fields.map(fldName).filterNot(inputs.contains)
     def scoped(guard: expr, decl: transition_decl): expr =
       val nodes = allSubexprs(guard)
       if nodes.exists {
@@ -105,11 +111,7 @@ object TransitionContracts:
       }
       if bound.contains(state) || bound.contains(key) || bound.contains("self") then
         fail(s"a guard binder shadows '$state', '$key' or 'self'", spanOf(guard), decl)
-      // Qualify fields before replacing self, so the inserted lookup is never
-      // rewritten as another field with the same spelling.
-      val qualified = names.foldLeft(guard): (e, name) =>
-        subst(name, FieldAccessF(IdentifierF("self", sp), name, spanOf(guard)), e)
-      subst("self", row, qualified)
+      qualifyGuard(guard, fields, inputs, row)
 
     val edges = rules.map: r =>
       val decl = origin(r)

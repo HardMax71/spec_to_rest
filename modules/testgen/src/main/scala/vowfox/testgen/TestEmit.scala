@@ -4,7 +4,11 @@ import io.circe.Json
 import io.circe.Printer
 import vowfox.codegen.EmittedFile
 import vowfox.ir.Naming
+import vowfox.ir.generated.VowfoxGenerated.fncName
+import vowfox.ir.generated.VowfoxGenerated.prdName
+import vowfox.ir.generated.VowfoxGenerated.svcFunctions
 import vowfox.ir.generated.VowfoxGenerated.svcName
+import vowfox.ir.generated.VowfoxGenerated.svcPredicates
 import vowfox.profile.ProfiledService
 
 object TestEmit:
@@ -137,7 +141,14 @@ object TestEmit:
     val structuralOut = Structural.emitFor(profiled)
     val strategiesPy  = renderStrategiesFile(strategySpecs)
     val behavioralPy =
-      renderBehavioralFile(behavioralOut.tests, svcName(ir), strategySpecs, StateKeys.intKeyed(ir))
+      renderBehavioralFile(
+        behavioralOut.tests,
+        svcName(ir),
+        strategySpecs,
+        StateKeys.intKeyed(ir),
+        (svcPredicates(ir).map(prdName) ++ svcFunctions(ir).map(fncName)).map(Naming.toSnakeCase)
+          .distinct.sorted
+      )
     val skipsJson =
       renderSkipsJson(
         svcName(ir),
@@ -194,8 +205,14 @@ object TestEmit:
       tests: List[GeneratedTest],
       serviceName: String,
       strategies: List[StrategySpec],
-      intKeyedFields: List[String]
+      intKeyedFields: List[String],
+      helpers: List[String]
   ): String =
+    val referenced = helpers.filterNot(Set("is_valid_email", "is_valid_uri")).filter(n =>
+      tests.exists(_.body.contains(s"$n("))
+    )
+    val predicateImport = if referenced.isEmpty then ""
+    else s"from tests.predicates import ${referenced.mkString(", ")}\n"
     val intKeyedLiteral = intKeyedFields.map(n => s"\"$n\"").mkString(", ")
     val strategyImport =
       if strategies.isEmpty then ""
@@ -227,7 +244,7 @@ object TestEmit:
          |from tests.predicates import is_valid_email, is_valid_uri
          |from tests.redaction import redact
          |
-         |_INT_KEYED_STATE = frozenset({$intKeyedLiteral})
+         |${predicateImport}_INT_KEYED_STATE = frozenset({$intKeyedLiteral})
          |
          |""".stripMargin.replace("\\\"", "\"")
 
