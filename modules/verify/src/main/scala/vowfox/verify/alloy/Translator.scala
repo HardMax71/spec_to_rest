@@ -177,9 +177,13 @@ object Translator:
   ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
     IO.delay {
       boundary:
-        val preCtx  = buildCtxWithInputs(ir, op)
-        val postCtx = preCtx.copy(postStateSig = "StatePost")
-        val sigs    = buildPreservationSigs(preCtx)
+        val preCtx = buildCtxWithInputs(ir, op)
+        // The singleton Inputs signature binds all operation parameters for a transition.
+        // Outputs are only visible when rendering ensures.
+        val outputs = operOutputs(op).map(p => prmName(p) -> prmType(p))
+        val postCtx =
+          preCtx.copy(postStateSig = "StatePost", inputFields = preCtx.inputFields ++ outputs)
+        val sigs = buildPreservationSigs(postCtx)
 
         val invariantsPre = svcInvariants(ir).zipWithIndex.map {
           case (preInv, idx) =>

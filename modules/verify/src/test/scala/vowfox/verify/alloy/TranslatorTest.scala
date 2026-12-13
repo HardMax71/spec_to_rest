@@ -79,3 +79,23 @@ class TranslatorTest extends CatsEffectSuite:
         err.message.contains("powerset") && err.message.contains("binder domain"),
         s"expected binder-domain error; got: ${err.message}"
       )
+
+  test("a feasibility witness binds outputs as well as inputs"):
+    val spec = """service Counter {
+        |  state { n: Int }
+        |  operation Read {
+        |    input: x: Int
+        |    output: answer: Int
+        |    requires: x > 0
+        |    ensures: answer = x
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("result", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+      source      = Render.render(translated.toOption.get)
+      result     <- new AlloyBackend().check(source, commandIdx = 0, timeoutMs = 30_000L)
+    yield
+      assert(source.contains("Inputs.answer"), source)
+      assertEquals(result.toOption.map(_.status), Some(CheckStatus.Sat), s"$result\n$source")

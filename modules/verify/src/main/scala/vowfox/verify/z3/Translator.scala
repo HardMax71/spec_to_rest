@@ -96,14 +96,24 @@ object Translator extends Z3EncodingSupport with Declarations with ExpressionEnc
   // are existential, including their refinements, frame conditions and service facts.
   private def missingResult(script: Z3Script, preCount: Int, bindings: List[Z3Binding]): Z3Script =
     val (pre, post) = script.assertions.splitAt(preCount)
-    val sorts       = bindings.map(b => b.name -> b.sort).toMap
+    def variableNames(e: Z3Expr): List[String] = e match
+      case Z3Expr.Quantifier(_, bs, body, _) => bs.map(_.name) ::: variableNames(body)
+      case Z3Expr.Var(name, _, _)            => List(name)
+      case _                                 => e.children.flatMap(variableNames)
+    val taken      = (script.funcs.map(_.name) ++ post.flatMap(variableNames)).toSet
+    val fresh      = Iterator.from(0).map(i => s"result_$i").filterNot(taken)
+    val quantified = bindings.map(b => b.copy(name = fresh.next()))
+    val bySymbol   = bindings.map(_.name).zip(quantified).toMap
     def bind(e: Z3Expr): Z3Expr = e match
-      case Z3Expr.App(n, Nil, sp) if sorts.contains(n) => Z3Expr.Var(n, sorts(n), sp)
-      case _                                           => e.mapChildren(bind)
-    val body   = if post.isEmpty then Z3Expr.BoolLit(true) else Z3Expr.And(post.map(bind))
-    val exists = if bindings.isEmpty then body else Z3Expr.Quantifier(QKind.Exists, bindings, body)
+      case Z3Expr.App(n, Nil, sp) if bySymbol.contains(n) =>
+        val b = bySymbol(n)
+        Z3Expr.Var(b.name, b.sort, sp)
+      case _ => e.mapChildren(bind)
+    val body = if post.isEmpty then Z3Expr.BoolLit(true) else Z3Expr.And(post.map(bind))
+    val exists =
+      if quantified.isEmpty then body else Z3Expr.Quantifier(QKind.Exists, quantified, body)
     script.copy(
-      funcs = script.funcs.filterNot(f => sorts.contains(f.name)),
+      funcs = script.funcs.filterNot(f => bySymbol.contains(f.name)),
       assertions = pre :+ Z3Expr.Not(exists),
       artifact = script.artifact.copy(outputs = Nil, hasPostState = false)
     )

@@ -110,3 +110,20 @@ class RealizabilityTest extends CatsEffectSuite:
         report.checks.find(_.kind == CheckKind.Feasibility).getOrElse(fail("missing witness check"))
       assertEquals(result.status, CheckOutcome.Sat)
       assert(result.detail.exists(_.contains("unsupported")))
+
+  List("state_n_post", "result_0", "output_Choose_answer").foreach: name =>
+    test(s"a nested binder named $name cannot capture the result"):
+      val spec = s"""service Counter {
+          |  state { n: Int }
+          |  operation Choose {
+          |    output: answer: Int
+          |    requires: true
+          |    ensures:
+          |      n' = answer
+          |      all $name in {0, 1} | n' = $name
+          |  }
+          |}""".stripMargin
+      check(spec).map: report =>
+        val result =
+          report.checks.find(_.kind == CheckKind.Realizability).getOrElse(fail(report.toString))
+        assertEquals(result.status, CheckOutcome.Unsat)
