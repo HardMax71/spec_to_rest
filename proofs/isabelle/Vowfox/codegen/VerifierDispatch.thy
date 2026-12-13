@@ -107,6 +107,39 @@ where
   "preservationAssumptions op ir =
      stateAssumptions ir @ operationRequires op @ operationEnsures op"
 
+text \<open>The plan orders the two state scopes and the transition. A frame belongs
+  to the operation, including when its ensures list is empty.\<close>
+
+datatype (plugins only: code size) preservation_clause =
+    PreFacts "fact_decl list"
+  | PostFacts "fact_decl list"
+  | PreInvariants "expr list"
+  | Preconditions "expr list"
+  | StepWithFrame operation_decl
+  | NegatedPost invariant_decl
+
+definition preservationPlan ::
+  "operation_decl \<Rightarrow> invariant_decl \<Rightarrow> service_ir \<Rightarrow> preservation_clause list"
+where
+  "preservationPlan op ivd ir =
+    [PreFacts (svcFacts ir), PostFacts (svcFacts ir), PreInvariants (invariantBodies ir),
+     Preconditions (operationRequires op), StepWithFrame op, NegatedPost ivd]"
+
+text \<open>Some True means SAT on input and a passing check on output.
+  None represents an inconclusive solver response in either direction.\<close>
+
+fun checkVerdict :: "bool \<Rightarrow> bool option \<Rightarrow> bool option" where
+  "checkVerdict counterexample None = None"
+| "checkVerdict counterexample (Some sat) = Some (sat \<noteq> counterexample)"
+
+lemma counterexample_pass_iff:
+  "checkVerdict True raw = Some True \<longleftrightarrow> raw = Some False"
+  by (cases raw) auto
+
+lemma witness_pass_iff:
+  "checkVerdict False raw = Some True \<longleftrightarrow> raw = Some True"
+  by (cases raw) auto
+
 definition classifyPreservationVerifier ::
   "operation_decl \<Rightarrow> invariant_decl \<Rightarrow> service_ir \<Rightarrow> verifier_tool"
 where

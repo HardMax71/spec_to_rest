@@ -4,6 +4,7 @@ import cats.effect.IO
 import vowfox.ir.*
 import vowfox.ir.generated.VowfoxGenerated.*
 
+import scala.collection.mutable
 import scala.util.boundary
 
 @SuppressWarnings(
@@ -136,19 +137,29 @@ object Translator extends Z3EncodingSupport with Declarations with ExpressionEnc
       boundary:
         val ctx = new TranslateCtx(summon[TranslateBoundary])
         ctx.hasPostState = true
-        declareBase(ctx, ir)
+        declareSchema(ctx, ir)
         svcState(ir).foreach(s => declareStatePostState(ctx, s))
-        withStateMode(ctx, StateMode.Post, () => emitServiceFacts(ctx, ir))
-        val env = declareOperationInputs(ctx, op)
-        declareOperationOutputs(ctx, op, env)
-        for preInv <- svcInvariants(ir) do
-          ctx.assertions += translateCheckedExpr(ctx, invBody(preInv), env)
-        for req <- operRequires(op) do ctx.assertions += translateCheckedExpr(ctx, req, env)
-        for ens <- operEnsures(op) do ctx.assertions += translateEnsuresClause(ctx, ens, env)
-        synthesizeFrame(ctx, svcState(ir), op, env)
-        synthesizeCardinalityAxioms(ctx, svcState(ir), op)
-        val postInv =
-          withStateMode(ctx, StateMode.Post, () => translateCheckedExpr(ctx, invBody(inv), env))
-        ctx.assertions += Z3Expr.Not(postInv).withSpan(invSpan(inv))
+        val env       = declareOperationInputs(ctx, op)
+        val stateOnly = mutable.Map.empty[String, Z3Expr]
+        preservationPlan(op, inv, ir).foreach:
+          case PreFacts(facts) => emitFacts(ctx, ir, facts)
+          case PostFacts(facts) =>
+            withStateMode(ctx, StateMode.Post, () => emitFacts(ctx, ir, facts))
+          case PreInvariants(bodies) =>
+            for e <- bodies do ctx.assertions += translateCheckedExpr(ctx, e, stateOnly)
+          case Preconditions(bodies) =>
+            for e <- bodies do ctx.assertions += translateCheckedExpr(ctx, e, env)
+          case StepWithFrame(step) =>
+            declareOperationOutputs(ctx, step, env)
+            for ens <- operEnsures(step) do ctx.assertions += translateEnsuresClause(ctx, ens, env)
+            synthesizeFrame(ctx, svcState(ir), step, env)
+            synthesizeCardinalityAxioms(ctx, svcState(ir), step)
+          case NegatedPost(target) =>
+            val post = withStateMode(
+              ctx,
+              StateMode.Post,
+              () => translateCheckedExpr(ctx, invBody(target), stateOnly)
+            )
+            ctx.assertions += Z3Expr.Not(post).withSpan(invSpan(target))
         Right(finalizeScript(ctx))
     }

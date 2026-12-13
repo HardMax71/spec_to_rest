@@ -96,4 +96,64 @@ corollary preservation_from_no_counterexample:
           OF trusted wf reserved sat_assms post_facts step target_eval]
         unsat[OF covered] by blast
 
+definition trueIn ::
+  "String.literal list \<Rightarrow> smt_model \<Rightarrow> smt_env \<Rightarrow> expr \<Rightarrow> bool"
+where
+  "trueIn enums m env e \<longleftrightarrow>
+    (\<exists>t. translate enums e = Some t \<and> smtEval m env t = Some (SBool True))"
+
+fun clauseHolds ::
+  "(expr list \<Rightarrow> smt_model \<Rightarrow> smt_model \<Rightarrow> smt_env \<Rightarrow> bool)
+   \<Rightarrow> String.literal list \<Rightarrow> smt_model \<Rightarrow> smt_model \<Rightarrow> smt_env
+   \<Rightarrow> preservation_clause \<Rightarrow> bool"
+where
+  "clauseHolds step enums m p a (PreFacts fs) =
+     list_all (trueIn enums m a) (map fctBody fs)"
+| "clauseHolds step enums m p a (PostFacts fs) =
+     list_all (trueIn enums p a) (map fctBody fs)"
+| "clauseHolds step enums m p a (PreInvariants es) = list_all (trueIn enums m a) es"
+| "clauseHolds step enums m p a (Preconditions es) = list_all (trueIn enums m a) es"
+| "clauseHolds step enums m p a (StepWithFrame op) = step (operationEnsures op) m p a"
+| "clauseHolds step enums m p a (NegatedPost ivd) =
+     (\<exists>t. translate enums (invariantBody ivd) = Some t \<and>
+          smtEval p a (TNot t) = Some (SBool True))"
+
+lemma plan_iff_counterexample:
+  "list_all (clauseHolds step enums m p a) (preservationPlan op ivd ir)
+    \<longleftrightarrow> preservationCounterexample step enums op ivd ir m p a"
+  by (auto simp: preservationPlan_def preservationCounterexample_def stateAssumptions_def
+                 factBodies_def list_all_iff trueIn_def)
+
+text \<open>The bridge must preserve each clause and cover the corresponding models.
+  Solver soundness is needed only in the UNSAT direction. No inference is made
+  from an undecided query or from failure to translate.\<close>
+
+theorem preservation_from_reported_pass:
+  assumes trusted: "trustPreservation enums op ivd ir = TlSound"
+      and wf: "enums_wf s enums"
+      and reserved: "builtins_reserved fs ps"
+      and sat_assms: "\<And>e. e \<in> set (stateAssumptions ir @ operationRequires op) \<Longrightarrow>
+                        eval fs ps fuel s st env e = Some (VBool True)"
+      and post_facts: "\<And>e. e \<in> set (factBodies ir) \<Longrightarrow>
+                         eval fs ps fuel s post env e = Some (VBool True)"
+      and step: "transition (operationEnsures op) (correlate_model s st)
+                       (correlate_model s post) (correlate_env env)"
+      and target_eval: "eval fs ps fuel s post env (invariantBody ivd) = Some (VBool b)"
+      and covered: "(correlate_model s st, correlate_model s post, correlate_env env) \<in> models"
+      and bridge: "\<And>m p a. (m, p, a) \<in> models \<Longrightarrow>
+          list_all (clauseHolds transition enums m p a) (preservationPlan op ivd ir)
+          \<Longrightarrow> encoded m p a"
+      and solver: "raw = Some False \<Longrightarrow> \<forall>(m, p, a) \<in> models. \<not> encoded m p a"
+      and passed: "checkVerdict True raw = Some True"
+  shows "b"
+proof -
+  have absent: "\<And>m p a. (m, p, a) \<in> models \<Longrightarrow>
+                         \<not> preservationCounterexample transition enums op ivd ir m p a"
+    using solver[OF counterexample_pass_iff[THEN iffD1, OF passed]] bridge
+    by (auto simp: plan_iff_counterexample)
+  show ?thesis
+    by (rule preservation_from_no_counterexample[OF trusted wf reserved sat_assms
+                                                   post_facts step target_eval covered absent])
+qed
+
 end
