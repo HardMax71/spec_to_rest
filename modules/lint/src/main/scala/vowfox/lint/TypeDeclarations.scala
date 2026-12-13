@@ -45,18 +45,33 @@ final private[lint] class TypeDeclarations(
     case SetTypeF(el, _)    => SetOf(resolve(el, trail))
     case OptionTypeF(el, _) => Optional(resolve(el, trail))
     case MapTypeF(k, v, _)  => MapOf(resolve(k, trail), resolve(v, trail))
-    case RelationTypeF(from, mult, to, _) =>
+    case RelationTypeF(from, mult, to, sp) =>
+      val source = resolve(from, trail)
       val target = resolve(to, trail)
-      val result = mult match
-        case MultOne() | MultLone() => target
-        case MultSome() | MultSet() => SetOf(target)
-      MapOf(resolve(from, trail), result)
+      (source, target) match
+        case (Optional(_), _) | (_, Optional(_)) =>
+          report(
+            "optional relation endpoints are unsupported. Use lone or set for absent links",
+            sp
+          )
+        case _ => ()
+      MapOf(source, if relationMany(mult) then SetOf(target) else target)
 
   def params(ps: List[param_decl]): List[(String, ValueType)] =
     ps.map(p => prmName(p) -> resolve(prmType(p)))
 
   val aliases =
-    index.aliases.map(a => talName(a) -> resolve(NamedTypeF(talName(a), talSpan(a)))).toMap
+    index.aliases.map { a =>
+      val t = resolve(NamedTypeF(talName(a), talSpan(a)))
+      t match
+        case Named(n) if index.entityNames(n) && talConstraint(a).isDefined =>
+          report(
+            s"refined entity alias '${talName(a)}' is unsupported. Use an invariant on $n",
+            talSpan(a)
+          )
+        case _ => ()
+      talName(a) -> t
+    }.toMap
   val graphs = irStateFields(ir).flatMap: sf =>
     RelationClosure.graphType(stfType(sf), ir).map(stfName(sf) -> _)
   .toMap

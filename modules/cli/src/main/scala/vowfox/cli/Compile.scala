@@ -11,6 +11,7 @@ import vowfox.codegen.migration.Dialect
 import vowfox.codegen.migration.Revision
 import vowfox.codegen.migration.SchemaDiff
 import vowfox.convention.Classify
+import vowfox.convention.RelationStorage
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
@@ -159,6 +160,7 @@ object Compile:
             )
           warnOnDialectDegradations(profiled, log)
           RefinementDiagnostics.warnings(profiled).foreach(s => log.warn(s))
+          RelationStorage.warnings(profiled.ir).foreach(s => log.warn(s))
           previousSnapshot.foreach: prev =>
             val ops = SchemaDiff.compute(prev, profiled.schema)
             warnOnDestructiveOps(ops, log)
@@ -171,7 +173,7 @@ object Compile:
             log.data(Plan.render(plans, log.palette))
             log.success(
               s"dry-run: ${t.total} files planned for ${opts.outDir} " +
-                s"(create=${t.create} update=${t.update} unchanged=${t.unchanged} preserve=${t.preserved})"
+                s"(create=${t.create} update=${t.update} unchanged=${t.unchanged} preserve=${t.preserved} delete=${t.deleted})"
             )
             ExitStatus.Ok
           else
@@ -187,6 +189,9 @@ object Compile:
                   StandardOpenOption.CREATE,
                   StandardOpenOption.TRUNCATE_EXISTING
                 )
+            Plan.staleChecks(files, outRoot).foreach: stale =>
+              Files.deleteIfExists(outRoot.resolve(stale.path))
+              log.info(s"removed obsolete ${stale.path}")
             log.success(s"wrote ${files.length} files to ${opts.outDir}")
             ExitStatus.Ok
         }.handleErrorWith:

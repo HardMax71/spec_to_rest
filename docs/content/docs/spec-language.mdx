@@ -142,8 +142,18 @@ A relation reads from left to right. `lone` means at most one result per key.
 `one` means exactly one, `some` at least one, and `set` any number. The declaration
 sets the type of a lookup. For `one` and `lone`, `loans[copy]` returns a single
 `Loan` when the key is present. For `some` and `set`, the result is a `Set[Loan]`.
-Checking that type leaves two questions open. Is the key present, and does each key
-have the required number of values? SQL constraints can enforce only part of this.
+Use `copy in loans` before reading a partial lookup. A key belongs to
+the domain when it has a target. For a many-valued relation, a missing key
+therefore has an empty set of targets.
+
+The lower bound applies to each source. For `Reader -> some Book`, every
+reader must have a book. Two readers can share a book. For `CopyId -> one Loan`,
+every valid identifier needs a loan, even identifiers nobody has issued yet.
+Use `lone` for a partial registry. If only registered copies must have loans,
+state the requirement over that set of copies.
+
+The verifier checks cardinality in the states it models. For database writes,
+see [relation constraints](/pipelines/migrations#relation-constraints).
 
 ### Relation closure
 
