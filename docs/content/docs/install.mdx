@@ -129,11 +129,11 @@ export VOWFOX_LSP_CP
 
 Set your client's command to `java -cp "$VOWFOX_LSP_CP" vowfox.lsp.Main`
 and use standard input and output. For [Neovim 0.11](https://neovim.io/doc/user/lsp.html#vim.lsp.config())
-or later, add this to `init.lua`. If you also use `.spec` for another
-format, limit the file association to your project.
+or later, add this to `init.lua`. Replace the example directory with your
+project's absolute path. Escape any Lua pattern characters in the path.
 
 ```lua
-vim.filetype.add({ extension = { spec = "vowfox" } })
+vim.filetype.add({ pattern = { ["/home/me/library/.*%.spec"] = "vowfox" } })
 vim.lsp.config("vowfox", {
   cmd = { "java", "-cp", vim.env.VOWFOX_LSP_CP, "vowfox.lsp.Main" },
   filetypes = { "vowfox" },

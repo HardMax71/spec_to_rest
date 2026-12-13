@@ -113,12 +113,13 @@ final private[lsp] class Server(
       query(params): index =>
         Choice.forLeft(index.resolve(params.getPosition).map(_._2.target).toList.asJava)
 
-    override def hover(params: HoverParams): CompletableFuture[Hover] =
+    // The LSP4J boundary requires a JSON null to dismiss an unresolved hover.
+    @SuppressWarnings(Array("org.wartremover.warts.Null"))
+    override def hover(params: HoverParams): CompletableFuture[Hover | Null] =
       query(params): index =>
-        index.resolve(params.getPosition) match
-          case Some((ref, decl)) =>
-            new Hover(new MarkupContent("plaintext", decl.detail), ref.range)
-          case None => new Hover(new MarkupContent("plaintext", ""))
+        val result = index.resolve(params.getPosition).map: (ref, decl) =>
+          new Hover(new MarkupContent("plaintext", decl.detail), ref.range)
+        result.orNull[Hover | Null]
 
   private val workspace = new WorkspaceService:
     override def didChangeConfiguration(params: DidChangeConfigurationParams): Unit =

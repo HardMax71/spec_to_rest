@@ -64,8 +64,8 @@ object SpecLoader:
       }))
 
     private def resolve(path: Path): Path =
-      if buffers.isEmpty || Files.exists(path) then path.toRealPath()
-      else path.toAbsolutePath.normalize()
+      val absolute = path.toAbsolutePath.normalize()
+      if buffers.contains(absolute) && !Files.exists(path) then absolute else path.toRealPath()
 
     private def visit(request: Request): Read[Path] =
       val resolved = read(request)(Paths.get(request.name)).flatMap: path =>
@@ -97,6 +97,15 @@ object SpecLoader:
                   parsed(path, text, result)
                   result
                 })
+        // Complete import declarations can still supply editor symbols while
+        // an unrelated edit in the root file is incomplete.
+        _ <- EitherT.liftF[IO, List[Problem], Unit](
+               IO.whenA(buffers.nonEmpty && allowImports && spec.errors.nonEmpty)(
+                 Builder.imports(spec.tree).traverse { case (name, span) =>
+                   visit(Request(name, Some(span), path :: request.parents)).value.void
+                 }.void
+               )
+             )
         _ <- EitherT.cond[IO](
                spec.errors.isEmpty,
                (),
