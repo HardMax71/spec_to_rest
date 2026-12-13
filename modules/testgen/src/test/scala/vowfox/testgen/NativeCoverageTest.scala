@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.effect.Resource
 import com.sun.net.httpserver.HttpServer
 import munit.CatsEffectSuite
+import vowfox.codegen.go.StateBridgeGo
 import vowfox.ir.TransitionContracts
 import vowfox.parser.testutil.SpecFixtures
 import vowfox.profile.ProfiledService
@@ -62,11 +63,36 @@ class NativeCoverageTest extends CatsEffectSuite:
       val go    = t.tag == "go"
       val p     = SynthFixture.profiled(ir, if go then "go-chi-sqlite" else "ts-express-sqlite")
       val trace = NativeStateful.collect(p, t)
+      assert(!trace.steps.exists(_.name == "Reserve"))
+      assert(trace.skips.exists(s => s.operation == "Reserve" && s.reason.contains("seed")))
       assertEquals(trace.invariants.map(_._1), List("valid", "safe"))
       assertEquals(trace.observations.map(_._1), List("pending"))
       val generated = if go then GoStateful.emitFor(p) else TsStateful.emitFor(p)
       List("keys[0]", "preState", "postState", "eventually pending observed:", "safe", "valid")
         .foreach(s => assert(generated.file.contains(s), s))
+
+  test("the Go bridge cannot silently renumber a zero key on MySQL"):
+    SpecFixtures.loadIR("lending", "runtime").map: ir =>
+      List("mysql", "sqlite", "postgres").foreach: db =>
+        val p      = SynthFixture.profiled(ir, s"go-chi-$db")
+        val bridge = StateBridgeGo.emit(p, "example/lending")
+        assert(bridge.contains(""".Value("id", "?", row.ID)"""))
+        assertEquals(bridge.contains("cannot persist zero auto-increment id"), db == "mysql")
+        assertEquals(bridge.contains("\"fmt\""), db == "mysql")
+
+  test("a non-state requirement gets an input-specific skip reason"):
+    val example = """service Example {
+      |  operation Deposit {
+      |    input: amount: Int
+      |    requires: amount > 0
+      |    ensures: true
+      |  }
+      |}""".stripMargin
+    SynthFixture.fromSource(example).map: p =>
+      List(GoBehavioral.emitFor(p), TsBehavioral.emitFor(p)).foreach: out =>
+        assert(out.skips.exists(s =>
+          s.kind == "requires[0]" && s.reason.contains("negative input")
+        ))
 
   private def service(faulty: Boolean): Resource[IO, String] =
     val held = new AtomicBoolean(false)

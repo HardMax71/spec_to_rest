@@ -59,7 +59,7 @@ private[testgen] object NativeStateful:
         case Translated.Skip(reason, _) =>
           skips += TestSkip(op, kind, reason)
           None
-    val steps = profiled.operations.flatMap: pop =>
+    val candidates = profiled.operations.flatMap: pop =>
       val name = pop.operationName
       val inputs =
         if StubOps.isStub(profiled, pop) then Left(StubOps.skipReason(pop))
@@ -70,7 +70,7 @@ private[testgen] object NativeStateful:
           skips += TestSkip(name, "stateful_rule", reason)
           None
         case Right(args) =>
-          svcOperations(ir).find(o => operName(o) == name).map: op =>
+          svcOperations(ir).find(o => operName(o) == name).flatMap: op =>
             val requires = flattenAndAll(operRequires(op))
             val keys = requires.flatMap(keyExistencePair).collect:
               case (arg, state) if stateNames(state) && args.exists(_._1 == arg) =>
@@ -86,16 +86,17 @@ private[testgen] object NativeStateful:
               expressions.zipWithIndex.flatMap((e, i) =>
                 translate(name, s"stateful_$label[$i]", e, ctx)
               )
-            val guards  = if transitions(name) then clauses("requires", requires) else Nil
-            val effects = if transitions(name) then clauses("ensures", operEnsures(op)) else Nil
-            NativeStepOp(
-              name,
-              pop,
-              args,
-              keys.distinct,
-              if guards.size == requires.size then guards else Nil,
-              effects
-            )
+            val guards     = if transitions(name) then clauses("requires", requires) else Nil
+            val effects    = if transitions(name) then clauses("ensures", operEnsures(op)) else Nil
+            val incomplete = guards.size != requires.size || effects.size != operEnsures(op).size
+            if transitions(name) && incomplete then
+              skips += TestSkip(
+                name,
+                "stateful_rule",
+                "cannot evaluate the complete transition contract"
+              )
+              None
+            else Some(NativeStepOp(name, pop, args, keys.distinct, guards, effects))
 
     val invariants = svcInvariants(ir).zipWithIndex.flatMap: (inv, idx) =>
       val name = TestFormat.invName(inv, idx)
@@ -118,15 +119,32 @@ private[testgen] object NativeStateful:
           None
     val always       = temporal.collect { case (name, false, text) => (name, "always", text) }
     val observations = temporal.collect { case (name, true, text) => (name, text) }
-    val enabled      = steps.filter(_.effects.nonEmpty).map(_.name).toSet
-    val seeds = if svcInvariants(ir).nonEmpty then Nil
+    val bindings =
+      svcOperations(ir).map(op => operName(op) -> AdminModel.seedBindings(op, ir)).toMap
+    val enabled = candidates.filter(s => transitions(s.name))
+    val rows    = enabled.flatMap(s => bindings.getOrElse(s.name, Nil))
+    val seedable = if svcInvariants(ir).nonEmpty then Nil
     else
-      svcOperations(ir).filter(o => enabled(operName(o))).flatMap(AdminModel.seedBindings(_, ir))
-        .map(_.entity).distinct.flatMap: entity =>
-          val strategy = Strategies.specForEntity(entity, ir, t.strategy)
-          Option.when(strategy.skipped.isEmpty && entInvariants(entity).isEmpty)(
-            Naming.toSnakeCase(entName(entity)) -> t.strategy.call(strategy.functionName)
-          )
+      rows.map(_.entity).distinct.flatMap: entity =>
+        val strategy = Strategies.specForEntity(entity, ir, t.strategy)
+        Option.when(strategy.skipped.isEmpty && entInvariants(entity).isEmpty)(
+          entName(entity) -> t.strategy.call(strategy.functionName)
+        )
+    val steps = candidates.filter: step =>
+      val required = bindings.getOrElse(step.name, Nil)
+      val allowed = !transitions(step.name) || (required.nonEmpty &&
+        required.forall(row => seedable.exists(_._1 == entName(row.entity))))
+      if !allowed then
+        skips += TestSkip(
+          step.name,
+          "stateful_rule",
+          "cannot seed the required transition rows while preserving all invariants"
+        )
+      allowed
+    val used = steps.filter(s => transitions(s.name))
+      .flatMap(s => bindings.getOrElse(s.name, Nil)).map(r => entName(r.entity)).toSet
+    val seeds =
+      seedable.collect { case (name, draw) if used(name) => Naming.toSnakeCase(name) -> draw }
     NativeTrace(steps, invariants ++ always, observations, seeds, skips.toList)
 
 // Structural-lite selection shared by the native structural emitters: every

@@ -37,6 +37,8 @@ on:
       - "modules/codegen/src/main/scala/vowfox/codegen/migration/**"
       - "modules/profile/src/main/scala/vowfox/profile/Targets.scala"
       - "modules/testgen/src/main/**"
+      - "fixtures/runtime/lending.spec"
+      - "modules/testgen/src/test/scala/vowfox/testgen/NativeCoverageTest.scala"
 
 permissions:
   contents: read

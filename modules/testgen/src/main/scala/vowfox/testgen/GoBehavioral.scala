@@ -53,7 +53,9 @@ object GoBehavioral:
       case ExpectedStatus.MissingKey => "response.Status() >= 400 && response.Status() < 500"
     if spec.nonTrivialRequires then
       line("if response.Status() >= 400 && response.Status() < 500 { return }")
-    check(expected, s"unexpected status for ${spec.name}")
+    line(
+      s"""if !($expected) { $t.Fatalf("unexpected status for ${spec.name}: %d", response.Status()) }"""
+    )
     line("responseData := response.JSON()")
     line("postState := adminState()")
     line("_, _, _ = preState, postState, responseData")

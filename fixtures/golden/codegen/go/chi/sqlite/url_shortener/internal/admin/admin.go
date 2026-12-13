@@ -122,7 +122,7 @@ func Register(r chi.Router, db *bun.DB, guard func(http.Handler) http.Handler) {
 			}
 			m := map[string]any{}
 			for _, row := range rows {
-				m[fmt.Sprintf("%v", row["code"])] = map[string]any{"code": row["code"], "url": row["url"], "created_at": row["created_at"], "click_count": row["click_count"]}
+				m[fmt.Sprintf("%v", row["code"])] = map[string]any{"id": row["id"], "code": row["code"], "url": row["url"], "created_at": row["created_at"], "click_count": row["click_count"]}
 			}
 			state["metadata"] = m
 		}

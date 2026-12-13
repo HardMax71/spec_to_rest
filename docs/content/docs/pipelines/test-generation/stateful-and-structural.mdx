@@ -51,10 +51,15 @@ A deleted key disappears from the next draw. An empty collection leaves
 the request with a randomly generated ID, which can exercise rejection.
 
 For simple transitions the suite can seed an initial row. It avoids this
-shortcut when there are service invariants or the row needs repair.
-Where it can evaluate the full guard, the suite checks that the response
-agrees with it. A successful transition must satisfy the translated
-postconditions. A rejected one must leave the state unchanged.
+shortcut when there are service invariants or the row needs repair. If a
+transition needs such rows or part of its contract cannot be translated,
+the skip report names the missing rule. For each supported transition the
+response must agree with the guard. On success the postconditions must
+hold. A rejection must leave the state unchanged.
+
+When persisting verified state on MySQL, the Go bridge rejects a new row
+with an auto-increment ID of zero. MySQL can otherwise choose a different
+ID from the one in the operation's result. Use a nonzero ID for new rows.
 
 Both runners check invariants and `always` after each step. They report
 whether they observed each `eventually` condition, including in the initial

@@ -134,6 +134,8 @@ private[testgen] object NativeBehavioral:
           inputs.map(args =>
             test(s"${input}_not_in_$state", NativeFixture(args), ExpectedStatus.MissingKey)
           )
+        case _ if !needsRows =>
+          Left(s"no negative input strategy for ${TestFormat.prettyOneLine(atom)}")
         case _ =>
           val statusFields = TransitionContracts.grouped(ir)
             .filter(td => trnRules(td).exists(r => trlVia(r) == name)).map(trnField)
