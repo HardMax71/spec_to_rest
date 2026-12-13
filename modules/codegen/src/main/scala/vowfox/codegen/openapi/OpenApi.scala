@@ -275,8 +275,14 @@ object Components:
       (profiledField.columnName, (lifted, nullable))
 
   private def validationErrorSchema: SchemaObject =
-    val item =
-      SchemaObject(`type` = Some(List("object")), required = Some(List("loc", "msg", "type")))
+    val text     = SchemaObject(`type` = Some(List("string")))
+    val segment  = SchemaObject(`type` = Some(List("string", "integer")))
+    val location = SchemaObject(`type` = Some(List("array")), items = Some(segment))
+    val item = SchemaObject(
+      `type` = Some(List("object")),
+      properties = Some(Map("loc" -> location, "msg" -> text, "type" -> text)),
+      required = Some(List("loc", "msg", "type"))
+    )
     val detail = SchemaObject(`type` = Some(List("array")), items = Some(item))
     SchemaObject(
       `type` = Some(List("object")),
@@ -573,11 +579,11 @@ object Paths:
       entity: ProfiledEntity,
       ctx: BuildContext
   ): List[ParameterObject] =
-    op.endpoint.pathParams.map { p =>
+    op.endpoint.pathParams.zipWithIndex.map { case (p, index) =>
       val param = paramObject(p, "path", ctx)
       if ctx.fastapi then
         param.copy(schema =
-          Schema.boundInteger(param.schema, EmitShared.pathIntegerRange(entity, p.name))
+          Schema.boundInteger(param.schema, EmitShared.pathIntegerRange(entity, p.name, index == 0))
         )
       else param
     } ++
@@ -689,7 +695,9 @@ object Paths:
 
   private def bodyErrors(ctx: BuildContext): Map[String, ResponseObject] =
     Map("422" -> validationError(ctx)) ++
-      Option.when(ctx.fastapi)("400" -> errorResponseRef("Malformed request body"))
+      Option.when(ctx.fastapi)(
+        "400" -> errorResponseRef("Unable to decode the request body (e.g. invalid UTF-8)")
+      )
 
   private def validationError(ctx: BuildContext): ResponseObject =
     if ctx.fastapi then

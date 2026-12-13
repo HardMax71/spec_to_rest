@@ -275,7 +275,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
         '400':
-          description: Malformed request body
+          description: Unable to decode the request body (e.g. invalid UTF-8)
           content:
             application/json:
               schema:
@@ -298,6 +298,20 @@ components:
             - loc
             - msg
             - type
+            properties:
+              loc:
+                type:
+                - array
+                items:
+                  type:
+                  - string
+                  - integer
+              msg:
+                type:
+                - string
+              type:
+                type:
+                - string
     UrlMappingRead:
       type:
       - object

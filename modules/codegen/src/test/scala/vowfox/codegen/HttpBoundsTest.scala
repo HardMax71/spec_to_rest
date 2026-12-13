@@ -46,3 +46,24 @@ class HttpBoundsTest extends CatsEffectSuite:
       val details =
         doc.components.schemas("HTTPValidationError").properties.getOrElse(fail("detail"))
       assertEquals(details("detail").`type`, Some(List("array")))
+      val fields = details("detail").items.flatMap(_.properties).getOrElse(fail("fields"))
+      assertEquals(fields("loc").items.flatMap(_.`type`), Some(List("string", "integer")))
+      List("msg", "type").foreach(name => assertEquals(fields(name).`type`, Some(List("string"))))
+
+  test("a second path variable without a column does not inherit the primary key width"):
+    val nested = source.replace("/reserve", "/reserve/{reader_id}")
+    SpecFixtures.buildFromSource("nested", nested).map: ir =>
+      val service = Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      val endpoint = OpenApi.buildOpenApiDocument(service).paths(
+        "/books/{book_id}/reserve/{reader_id}"
+      ).post.getOrElse(fail("reserve"))
+      val bounds = endpoint.parameters.toList.flatten.map(p => p.name -> p.schema.maximum).toMap
+      assertEquals(bounds("book_id"), Some(Int.MaxValue.toDouble))
+      assertEquals(bounds("reader_id"), None)
+      assertEquals(
+        endpoint.parameters.toList.flatten.find(_.name == "reader_id").flatMap(_.schema.format),
+        Some("int64")
+      )
+      val router =
+        Emit.emitProject(service).find(_.path == "app/routers/books.py").getOrElse(fail("router"))
+      assert(router.content.contains(s"Path(ge=${Long.MinValue}, le=${Long.MaxValue})"))

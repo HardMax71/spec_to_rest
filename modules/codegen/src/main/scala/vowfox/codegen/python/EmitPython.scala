@@ -611,7 +611,7 @@ object EmitPython:
       kernelCtx: KernelCtx
   ): EnrichedOperation =
     val endpoint = op.endpoint
-    val pathParamsWithTypes = endpoint.pathParams.map { p =>
+    val pathParamsWithTypes = endpoint.pathParams.zipWithIndex.map { case (p, index) =>
       val t = pythonTypeForParam(p.typeExpr, typeLookup)
       // FastAPI's int is unbounded, so an out-of-range id must fail at the
       // router boundary (422) instead of reaching the driver as a 500; the
@@ -620,7 +620,7 @@ object EmitPython:
       // plain type.
       val routerType =
         if t == "int" then
-          val (lo, hi) = EmitShared.pathIntegerRange(entity, p.name)
+          val (lo, hi) = EmitShared.pathIntegerRange(entity, p.name, index == 0)
           s"Annotated[int, Path(ge=$lo, le=$hi)]"
         else t
       EnrichedPathParam(p.name, t, routerType)
