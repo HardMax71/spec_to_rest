@@ -470,6 +470,15 @@ text \<open>Relation-schema lookup + state-typing invariant. Mirrors
   retrieved via \<open>state_lookup_key\<close> matches the declared value
   type.\<close>
 
+definition relationRequired :: "multiplicity \<Rightarrow> bool" where
+  "relationRequired m \<equiv> m = MultOne \<or> m = MultSome"
+
+definition relationMany :: "multiplicity \<Rightarrow> bool" where
+  "relationMany m \<equiv> m = MultSome \<or> m = MultSet"
+
+definition relationLookupType :: "multiplicity \<Rightarrow> type_expr \<Rightarrow> type_expr" where
+  "relationLookupType m t \<equiv> if relationMany m then SetTypeF t None else t"
+
 definition schemaRelationValueType ::
   "tyctx \<Rightarrow> String.literal \<Rightarrow> ty option" where
   "schemaRelationValueType \<Gamma> rel_name \<equiv>
@@ -478,11 +487,11 @@ definition schemaRelationValueType ::
        None    \<Rightarrow> None
      | Some sf \<Rightarrow>
          (case state_fieldTypeFull sf of
-            RelationTypeF _ _ v _ \<Rightarrow>
+            RelationTypeF _ m v _ \<Rightarrow>
               typeExprFullToTy
                 (tc_enums \<Gamma>)
                 (map entityNameFull (tc_entities \<Gamma>))
-                v
+                (relationLookupType m v)
           | _ \<Rightarrow> None)"
 
 definition relation_value_well_typed ::

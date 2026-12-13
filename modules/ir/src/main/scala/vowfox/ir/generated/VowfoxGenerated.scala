@@ -13724,6 +13724,29 @@ object VowfoxGenerated {
   def partialIndexSpec(tableNm: String, col: String, filt: String): index_spec =
     IndexSpec("idx_" + tableNm + "_" + col + "_partial", List(col), false, Some[String](filt))
 
+  def equal_multiplicity(x0: multiplicity, x1: multiplicity): Boolean =
+    (x0, x1) match {
+      case (MultSome(), MultSet())  => false
+      case (MultSet(), MultSome())  => false
+      case (MultLone(), MultSet())  => false
+      case (MultSet(), MultLone())  => false
+      case (MultLone(), MultSome()) => false
+      case (MultSome(), MultLone()) => false
+      case (MultOne(), MultSet())   => false
+      case (MultSet(), MultOne())   => false
+      case (MultOne(), MultSome())  => false
+      case (MultSome(), MultOne())  => false
+      case (MultOne(), MultLone())  => false
+      case (MultLone(), MultOne())  => false
+      case (MultSet(), MultSet())   => true
+      case (MultSome(), MultSome()) => true
+      case (MultLone(), MultLone()) => true
+      case (MultOne(), MultOne())   => true
+    }
+
+  def relationMany(m: multiplicity): Boolean =
+    equal_multiplicity(m, MultSome()) || equal_multiplicity(m, MultSet())
+
   def serviceEnums(x0: service_ir): List[enum_decl] = x0 match {
     case ServiceIRFull(uu, uv, uw, en, ux, uy, uz, va, vb, vc, vd, ve, vf, vg, vh, vi) => en
   }
@@ -14653,26 +14676,6 @@ object VowfoxGenerated {
       case TbFairness(arg) =>
         CallF(IdentifierF("fairness", None), List(arg), None)
       case TbInvalid(raw) => raw
-    }
-
-  def equal_multiplicity(x0: multiplicity, x1: multiplicity): Boolean =
-    (x0, x1) match {
-      case (MultSome(), MultSet())  => false
-      case (MultSet(), MultSome())  => false
-      case (MultLone(), MultSet())  => false
-      case (MultSet(), MultLone())  => false
-      case (MultLone(), MultSome()) => false
-      case (MultSome(), MultLone()) => false
-      case (MultOne(), MultSet())   => false
-      case (MultSet(), MultOne())   => false
-      case (MultOne(), MultSome())  => false
-      case (MultSome(), MultOne())  => false
-      case (MultOne(), MultLone())  => false
-      case (MultLone(), MultOne())  => false
-      case (MultSet(), MultSet())   => true
-      case (MultSome(), MultSome()) => true
-      case (MultLone(), MultLone()) => true
-      case (MultOne(), MultOne())   => true
     }
 
   def equal_type_expr(x0: type_expr, x1: type_expr): Boolean = (x0, x1) match {
@@ -16135,6 +16138,9 @@ object VowfoxGenerated {
         )
     }
 
+  def relationRequired(m: multiplicity): Boolean =
+    equal_multiplicity(m, MultOne()) || equal_multiplicity(m, MultSome())
+
   def tc_relations_update[A](
       tc_relationsa: (List[state_field_decl]) => List[state_field_decl],
       x1: tyctx_ext[A]
@@ -17268,6 +17274,12 @@ object VowfoxGenerated {
         }
     }
 
+  def relationLookupType(m: multiplicity, t: type_expr): type_expr =
+    relationMany(m) match {
+      case true  => SetTypeF(t, None)
+      case false => t
+    }
+
   def tc_relations[A](x0: tyctx_ext[A]): List[state_field_decl] = x0 match {
     case tyctx_exta(tc_env, tc_schema, tc_entities, tc_relations, tc_enums, more) => tc_relations
   }
@@ -17802,7 +17814,7 @@ object VowfoxGenerated {
           case MapTypeF(_, _, _) => None
           case SeqTypeF(_, _)    => None
           case OptionTypeF(_, _) => None
-          case RelationTypeF(_, _, v, _) =>
+          case RelationTypeF(_, m, v, _) =>
             typeExprFullToTy(
               tc_enums[Unit](gamma),
               map[entity_decl, String](
@@ -17810,7 +17822,7 @@ object VowfoxGenerated {
                   entityNameFull(a),
                 tc_entities[Unit](gamma)
               ),
-              v
+              relationLookupType(m, v)
             )
         }
     }

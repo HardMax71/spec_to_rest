@@ -45,11 +45,7 @@ final private[lint] class TypeDeclarations(
     case OptionTypeF(el, _) => Optional(resolve(el, trail))
     case MapTypeF(k, v, _)  => MapOf(resolve(k, trail), resolve(v, trail))
     case RelationTypeF(from, mult, to, _) =>
-      val target = resolve(to, trail)
-      val result = mult match
-        case MultOne() | MultLone() => target
-        case MultSome() | MultSet() => SetOf(target)
-      MapOf(resolve(from, trail), result)
+      MapOf(resolve(from, trail), resolve(relationLookupType(mult, to), trail))
 
   def params(ps: List[param_decl]): List[(String, ValueType)] =
     ps.map(p => prmName(p) -> resolve(prmType(p)))
