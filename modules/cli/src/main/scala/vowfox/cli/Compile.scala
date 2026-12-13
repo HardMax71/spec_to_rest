@@ -11,6 +11,7 @@ import vowfox.codegen.migration.Dialect
 import vowfox.codegen.migration.Revision
 import vowfox.codegen.migration.SchemaDiff
 import vowfox.convention.Classify
+import vowfox.convention.RelationStorage
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
@@ -157,6 +158,7 @@ object Compile:
             )
           warnOnDialectDegradations(profiled, log)
           RefinementDiagnostics.warnings(profiled).foreach(s => log.warn(s))
+          RelationStorage.warnings(profiled.ir).foreach(s => log.warn(s))
           previousSnapshot.foreach: prev =>
             val ops = SchemaDiff.compute(prev, profiled.schema)
             warnOnDestructiveOps(ops, log)

@@ -154,7 +154,9 @@ private[z3] trait Declarations:
       case (Some(ps), Some(c)) =>
         ctx.primitiveAliases(talName(t)) = PrimitiveAliasInfo(ps, c)
       case _ =>
-        val sort = primitiveSort.getOrElse(Z3Sort.Uninterp(talName(t)))
+        val sort = primitiveSort.getOrElse:
+          val entity = ir.idx.entityNameOf(NamedTypeF(talName(t), None))
+          Z3Sort.Uninterp(entity.getOrElse(talName(t)))
         ctx.declareSort(sort)
         ctx.typeAliases(talName(t)) = TypeAliasInfo(sort)
 
@@ -327,15 +329,21 @@ private[z3] trait Declarations:
     val suffix  = if mode == StateMode.Post then "_post" else ""
     val varName = s"k_$fieldName$suffix"
     val keyVar  = Z3Expr.Var(varName, info.keySort)
-    val body =
-      translateRefinement(ctx, valueConstraint, Z3Expr.App(mapFuncFor(info, mode), List(keyVar)))
-    val guarded =
-      if info.isTotal then body
-      else
-        Z3Expr.Implies(
-          Z3Expr.App(domFuncFor(info, mode), List(keyVar)),
-          body
+    val mapped  = Z3Expr.App(mapFuncFor(info, mode), List(keyVar))
+    val body = info.valueSort match
+      case Z3Sort.SetOf(element) =>
+        val name   = s"member_$fieldName$suffix"
+        val member = Z3Expr.Var(name, element)
+        Z3Expr.Quantifier(
+          QKind.ForAll,
+          List(Z3Binding(name, element)),
+          Z3Expr.Implies(
+            Z3Expr.SetMember(member, mapped),
+            translateRefinement(ctx, valueConstraint, member)
+          )
         )
+      case _ => translateRefinement(ctx, valueConstraint, mapped)
+    val guarded = Z3Expr.Implies(Z3Expr.App(domFuncFor(info, mode), List(keyVar)), body)
     ctx.assertions += Z3Expr.Quantifier(
       QKind.ForAll,
       List(Z3Binding(varName, info.keySort)),
@@ -349,8 +357,8 @@ private[z3] trait Declarations:
           ctx,
           sf,
           from,
-          to,
-          isTotal = mult match { case _: MultOne => true; case _ => false }
+          relationLookupType(mult, to),
+          isTotal = relationRequired(mult)
         )
       case MapTypeF(k, v, _) =>
         declareRelationStateField(ctx, sf, k, v, isTotal = false)
@@ -388,16 +396,22 @@ private[z3] trait Declarations:
       sf: state_field_decl,
       mode: StateMode
   ): Unit =
-    ctx.state.get(stfName(sf)) match
-      case Some(r: StateRelationInfo) if r.isTotal =>
+    (ctx.state.get(stfName(sf)), stfType(sf)) match
+      case (Some(r: StateRelationInfo), RelationTypeF(from, mult, to, _)) =>
         val suffix  = if mode == StateMode.Post then "_post" else ""
-        val varName = s"k_${stfName(sf)}$suffix"
-        val body    = Z3Expr.App(domFuncFor(r, mode), List(Z3Expr.Var(varName, r.keySort)))
-        ctx.assertions += Z3Expr.Quantifier(
-          QKind.ForAll,
-          List(Z3Binding(varName, r.keySort)),
-          body
-        )
+        val name    = s"k_${stfName(sf)}$suffix"
+        val key     = Z3Expr.Var(name, r.keySort)
+        val present = Z3Expr.App(domFuncFor(r, mode), List(key))
+        def requireForEachKey(body: Z3Expr): Unit =
+          ctx.assertions += Z3Expr.Quantifier(QKind.ForAll, List(Z3Binding(name, r.keySort)), body)
+        if r.isTotal then
+          val obligation =
+            valueRefinement(ctx, from, key).fold[Z3Expr](present)(Z3Expr.Implies(_, present))
+          requireForEachKey(obligation)
+        if relationMany(mult) then
+          val image    = Z3Expr.App(mapFuncFor(r, mode), List(key))
+          val nonempty = Z3Expr.Cmp(CmpOp.Neq, image, Z3Expr.EmptySet(sortForType(ctx, to)))
+          requireForEachKey(Z3Expr.Cmp(CmpOp.Eq, present, nonempty))
       case _ => ()
 
   private[z3] def emitTopLevelInvariant(ctx: TranslateCtx, inv: invariant_decl): Unit =
