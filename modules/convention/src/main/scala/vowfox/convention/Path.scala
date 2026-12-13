@@ -82,7 +82,10 @@ object Path:
     val segment = entity.map(Naming.toPathSegment).getOrElse(opKebab)
     val action  = extractActionVerb(operName(op), entity)
     val idOpt   = findIdParam(op, ir)
-    derivePathPattern(classificationKind(c), segment, idOpt, action, opKebab)
+    val nested = classificationKind(c) match
+      case CreateChild() => ChildCreation.unique(op, ir).map(_.path)
+      case _             => None
+    nested.getOrElse(derivePathPattern(classificationKind(c), segment, idOpt, action, opKebab))
 
   private def findIdParam(op: operation_decl, ir: ServiceIRFull): Option[String] =
     VowfoxGenerated.findIdParam(operInputs(op), svcState(ir))

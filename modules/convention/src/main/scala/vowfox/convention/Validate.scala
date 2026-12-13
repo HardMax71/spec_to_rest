@@ -72,11 +72,39 @@ object Validate:
   )
 
   def validateRoutes(ir: ServiceIRFull): List[ConventionDiagnostic] =
-    val endpoints = Path.deriveEndpoints(Classify.classifyOperations(ir), ir)
-    val opSpans   = svcOperations(ir).map(op => operName(op) -> operSpan(op)).toMap
+    val classified = Classify.classifyOperations(ir)
+    val endpoints  = Path.deriveEndpoints(classified, ir)
+    val children = classified.filter(c => classificationMatchedRule(c) == "M6").map(
+      classificationOperationName
+    ).toSet
+    val groups =
+      endpoints.groupBy(ep => (ep.method.toString, RoutePlaceholder.replaceAllIn(ep.path, "{}")))
+    val opSpans = svcOperations(ir).map(op => operName(op) -> operSpan(op)).toMap
     val opInputs =
       svcOperations(ir).map(op => operName(op) -> operInputs(op).map(prmName).toSet).toMap
-    endpoints.flatMap: ep =>
+    val ambiguity = svcOperations(ir).flatMap: op =>
+      val name = operName(op)
+      Option.when(Path.getConvention(svcConventions(ir), name, "http_path").isEmpty &&
+        ChildCreation.candidates(op, ir).size > 1):
+        ConventionDiagnostic(
+          DiagnosticLevel.Warning,
+          s"operation '$name' has ambiguous child collections. Set http_path to choose a parent",
+          operSpan(op),
+          name,
+          "http_path"
+        )
+    val collisions = groups.values.toList.flatMap: group =>
+      group.filter(ep => group.size > 1 && children(ep.operationName)).map: ep =>
+        val others =
+          group.map(_.operationName).filterNot(_ == ep.operationName).sorted.mkString(", ")
+        ConventionDiagnostic(
+          DiagnosticLevel.Error,
+          s"operation '${ep.operationName}' route '${ep.path}' conflicts with $others",
+          opSpans.getOrElse(ep.operationName, None),
+          ep.operationName,
+          "http_path"
+        )
+    ambiguity ++ collisions ++ endpoints.flatMap: ep =>
       val span = opSpans.getOrElse(ep.operationName, None)
       reservedRouteDiags(ep, span) ++
         pathPatternDiags(ep, opInputs.getOrElse(ep.operationName, Set.empty), span)
