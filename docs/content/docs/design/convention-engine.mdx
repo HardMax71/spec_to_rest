@@ -142,14 +142,12 @@ Field and alias predicates produce checks for recognized patterns such as
 numeric bounds and length comparisons. A successful verification does not
 imply that every invariant has a SQL equivalent.
 
-A state relation between two declared entities can contribute additional
-schema elements. For `A -> one B` or `A -> lone B` the schema builder adds a
-column referencing `A` on the table for `B` if that column is missing. The
-`lone` case allows nulls. For `some` and `set` it derives a junction table.
-These columns alone cannot guarantee the full multiplicities, such as a
-minimum of one related row. A relation between ID aliases does not create two
-entity tables. The compiler also derives a separate table for supported scalar
-state when needed.
+A state relation between two declared entities gets a link table with
+foreign keys to both sides. For `one` and `lone`, the source can occur once.
+For `some` and `set`, each pair can occur once. The application must
+[check required links](/pipelines/migrations#relation-constraints) before
+committing a write. A relation between ID aliases has no entity tables to
+link. Supported scalar state uses a separate table when needed.
 
 ## Override system
 
