@@ -80,8 +80,8 @@ object Translator:
             TemporalTranslation(TemporalKind.Eventually, module)
           case TbFairness(_) =>
             failAlloy(
-              s"temporal '${tmpName(decl)}': fairness(...) is not supported in v1; it requires trace-based " +
-                "verification via Alloy's `var` sig mode which is future work"
+              s"temporal '${tmpName(decl)}': fairness needs an execution. " +
+                "Use `vowfox trace` with an eventually property."
             )
           case TbInvalid(raw) =>
             failAlloy(

@@ -287,10 +287,10 @@ object Z3CounterExample:
   private def safeSortUniverse(model: Model, sort: Sort): List[Z3AstExpr[?]] =
     scala.util.Try(model.getSortUniverse(sort).toList).toOption.getOrElse(Nil)
 
-  private def applyDecl(decl: FuncDecl[?], args: List[Z3AstExpr[?]]): Z3AstExpr[?] =
+  private[z3] def applyDecl(decl: FuncDecl[?], args: List[Z3AstExpr[?]]): Z3AstExpr[?] =
     decl
       .asInstanceOf[FuncDecl[Sort]]
       .apply(args.toArray.asInstanceOf[Array[Z3AstExpr[Sort]]]*)
 
-  private def evalExpr(model: Model, expr: Z3AstExpr[?]): Z3AstExpr[?] =
+  private[z3] def evalExpr(model: Model, expr: Z3AstExpr[?]): Z3AstExpr[?] =
     model.eval(expr.asInstanceOf[Z3AstExpr[Sort]], true)
