@@ -14,7 +14,8 @@ final case class IterationRecord(
 
 final case class CegisHistory(
     records: List[IterationRecord],
-    unconfirmed: Option[RequestEstimate] = None
+    unconfirmed: Option[RequestEstimate] = None,
+    localization: Option[AssertionSite] = None
 ) derives CanEqual:
   def add(r: IterationRecord): CegisHistory =
     copy(records = records :+ r)
@@ -24,7 +25,8 @@ final case class CegisHistory(
 object CegisHistory:
   val empty: CegisHistory = CegisHistory(Nil)
 
-sealed trait CegisOutcome derives CanEqual
+sealed trait CegisOutcome derives CanEqual:
+  def history: CegisHistory
 
 object CegisOutcome:
   final case class Verified(
@@ -264,7 +266,46 @@ final class CegisLoop(
                 case Some(reason) =>
                   IO.pure(CegisOutcome.Aborted(reason, Some(body), nextHistory): CegisOutcome)
                 case None =>
-                  iterate(req, key, i + 1, nextHistory, errors.headOption)
+                  val repair = Option.when(
+                    withHints && history.localization.isEmpty && i + 1 < budget.maxIterations
+                  )(
+                    AssertionRepair.propose(req.header.name, block, record, run)
+                  ).flatten
+                  repair match
+                    case None       => iterate(req, key, i + 1, nextHistory, errors.headOption)
+                    case Some(edit) => tryAssertion(req, key, resp, edit, record, nextHistory)
+
+  // A local check spends one iteration. Reserve a further iteration so a
+  // rejected edit can use the original diagnostic and the normal repair path.
+  private def tryAssertion(
+      req: SynthRequest,
+      key: CacheKey,
+      response: LlmResponse,
+      edit: AssertionRepair.Proposal,
+      previous: IterationRecord,
+      history: CegisHistory
+  ): IO[CegisOutcome] =
+    val name    = req.header.name
+    val helpers = ResponseParser.helperSection(edit.block, name)
+    val source  = FileAssembly.splice(req.skeleton, name, edit.body, helpers)
+    if !source.contains(edit.source) || DiffChecker.check(req.header, edit.block).isLeft then
+      iterate(req, key, previous.iteration + 1, history, previous.errors.headOption)
+    else
+      val step = previous.iteration + 1
+      verifier.verify(edit.source, dafnyTimeoutSec).flatMap:
+        case Right(result) if result.implementationErrors(req.skeleton, Set(name)).isEmpty =>
+          val local = IterationRecord(step, edit.body, edit.source, Nil, TokenUsage(0, 0), 0.0)
+          val evidence =
+            history.add(local).copy(localization = Some(edit.site.copy(verified = true)))
+          cacheStore(key, edit.block, edit.body, response).as(CegisOutcome.Verified(
+            edit.body,
+            edit.source,
+            step,
+            evidence
+          ))
+        case _ =>
+          val failed = history.copy(localization = Some(edit.site))
+          iterate(req, key, step + 1, failed, previous.errors.headOption)
 
   private def cacheStore(
       key: CacheKey,

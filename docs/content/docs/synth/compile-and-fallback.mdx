@@ -70,6 +70,19 @@ For example, a loop may need a stronger invariant or a termination measure.
 Hints are enabled by default for fallback and `verify-all`. Use `--with-hints`
 or `--no-hints` to choose explicitly.
 
+With hints enabled, the runner can try one local proof step per strategy.
+For example, if Dafny cannot show that a loop maintains `0 <= k <= n`, the
+runner can insert `assert 0 <= k <= n;` just after the last update in the
+loop. It checks an entry failure before the loop and a straight-line
+postcondition at the end of the body. An assertion adds a proof obligation.
+It cannot make an incorrect update valid.
+
+This check uses one iteration and no provider tokens. The runner needs a
+further iteration for ordinary repair if the assertion fails. It skips
+ambiguous diagnostics, branches and nested loops. The log shows the clause
+and assertion lines and whether the edited method and its helpers verified.
+Only a verified edit enters the cache.
+
 `synth verify-all` reports a verdict per operation with the final strategy
 and model, attempts, iterations, token usage, estimated cost and any failure
 reason. `VERIFIED-ESCALATED` means verification took more than one attempt.
