@@ -26,7 +26,10 @@ object TypeMismatch extends LintPass:
     for entity <- svcEntities(ir) do
       val scope = types.entityScope(entName(entity))
       for field <- entFields(entity) do
-        val candidate = scope.bind("value", scope.bindings(fldName(field)))
+        val value = scope.bindings(fldName(field)) match
+          case ValueType.Optional(inner) => inner
+          case t                         => t
+        val candidate = scope.bind("value", value)
         fldDefault(field).foreach(condition(_, candidate, "field refinement"))
       entInvariants(entity).foreach(condition(_, scope, "entity invariant"))
 

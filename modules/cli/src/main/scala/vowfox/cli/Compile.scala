@@ -6,6 +6,7 @@ import vowfox.codegen.DafnyKernel
 import vowfox.codegen.Emit
 import vowfox.codegen.EmitOptions
 import vowfox.codegen.OperationBinding
+import vowfox.codegen.RefinementDiagnostics
 import vowfox.codegen.migration.Dialect
 import vowfox.codegen.migration.Revision
 import vowfox.codegen.migration.SchemaDiff
@@ -155,6 +156,7 @@ object Compile:
               s"Transition handlers without a verified route remain unimplemented: ${unbound.mkString(", ")}. Check --with-synthesis, verified bodies and target support."
             )
           warnOnDialectDegradations(profiled, log)
+          RefinementDiagnostics.warnings(profiled).foreach(s => log.warn(s))
           previousSnapshot.foreach: prev =>
             val ops = SchemaDiff.compute(prev, profiled.schema)
             warnOnDestructiveOps(ops, log)

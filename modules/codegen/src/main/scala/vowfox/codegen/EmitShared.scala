@@ -102,20 +102,20 @@ private[codegen] object EmitShared:
     profiled.entities.find(e => e.entityName == entityName && e.fields.exists(_.fieldName == "id"))
 
   // A field's boundary-enforceable string refinement: the entity declaration's
-  // alias type plus its inline where clause, reduced by StringRefinements.
+  // alias type plus its inline where clause, reduced by FieldRefinements.
   def entityFieldRefinement(
       profiled: vowfox.profile.ProfiledService,
       entity: vowfox.profile.ProfiledEntity,
       f: vowfox.profile.ProfiledField
-  ): vowfox.convention.StringRefinements.Reduced =
+  ): vowfox.convention.FieldRefinements.Reduced =
     import vowfox.ir.generated.VowfoxGenerated.*
     svcEntities(profiled.ir)
       .find(d => entName(d) == entity.entityName)
       .flatMap(d => entFields(d).find(fd => fldName(fd) == f.fieldName))
       .map(fd =>
-        vowfox.convention.StringRefinements.reduceField(fldType(fd), fldDefault(fd), profiled.ir)
+        vowfox.convention.FieldRefinements.reduceField(fldType(fd), fldDefault(fd), profiled.ir)
       )
-      .getOrElse(vowfox.convention.StringRefinements.Reduced(None, None, Nil))
+      .getOrElse(vowfox.convention.FieldRefinements.empty)
 
   def routeKindName(rk: route_kind): String = rk match
     case _: RkCreate   => "create"

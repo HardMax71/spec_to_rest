@@ -29,7 +29,7 @@ import vowfox.codegen.migration.SchemaCodec
 import vowfox.codegen.migration.SchemaSnapshot
 import vowfox.codegen.openapi.OpenApi
 import vowfox.convention.EndpointSpec
-import vowfox.convention.StringRefinements
+import vowfox.convention.FieldRefinements
 import vowfox.ir.HttpMethods
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
@@ -249,8 +249,6 @@ object EmitPython:
       val nonIdFields = entity.fields.filterNot(_.fieldName == "id")
       val modelFields =
         nonIdFields.map(f => f.copy(ormColumnType = modelColumnType(f.ormColumnType, dialect)))
-      val readFieldsRaw =
-        nonIdFields.filterNot(f => SensitiveFields.isSensitive(f.columnName))
       val nonIdFieldViews =
         nonIdFields.map(f =>
           schemaInputField(
@@ -262,7 +260,7 @@ object EmitPython:
             }.flatMap(enumLiteralType(profiled.ir, _))
           )
         )
-      val readFieldViews       = readFieldsRaw.map(schemaReadField)
+      val readFieldViews       = nonIdFieldViews.filterNot(f => SensitiveFields.isSensitive(f.columnName))
       val customRequestSchemas = entityOps.flatMap(_.customRequestSchema)
       val enumAliasDefs =
         svcEnums(profiled.ir)
@@ -283,7 +281,7 @@ object EmitPython:
         )
       val needsSecretStr =
         nonIdFields.exists(f => SensitiveFields.isSensitive(f.columnName)) ||
-          customRequestSchemas.exists(_.fields.exists(_.validationType == "SecretStr"))
+          customRequestSchemas.exists(_.fields.exists(_.validationType.startsWith("SecretStr")))
 
       val base = entityScope(ctx, entity, table, entityOps)
       val modelCtx = base +
@@ -297,6 +295,8 @@ object EmitPython:
         ("readFields"           -> readFieldViews) +
         ("customRequestSchemas" -> customRequestSchemas) +
         ("needsSecretStr"       -> needsSecretStr) +
+        ("needsPatternAdapter" -> (nonIdFieldViews ++ customRequestSchemas.flatMap(_.fields))
+          .exists(_.validationType.startsWith("Annotated["))) +
         ("needsField" -> (nonIdFieldViews ++ customRequestSchemas.flatMap(_.fields))
           .exists(v => v.fieldSuffix.contains("Field(") || v.updateSuffix.contains("Field("))) +
         ("stdlibImports" -> schemaStdlib)
@@ -474,22 +474,31 @@ object EmitPython:
 
   private def schemaInputField(
       f: ProfiledField,
-      reduced: StringRefinements.Reduced,
+      reduced: FieldRefinements.Reduced,
       enumLiteral: Option[String] = None
   ): SchemaFieldView =
     val sensitive = SensitiveFields.isSensitive(f.columnName)
-    val ptype =
+    val primitive = f.domainType.stripSuffix(" | None")
+    val patterns = if sensitive || primitive != "str" then Nil
+    else
+      reduced.patterns.map: p =>
+        val literal = io.circe.Json.fromString(FieldRefinements.fullMatch(p)).noSpaces
+        s"pattern=$literal"
+    val typed =
       if sensitive then "SecretStr"
-      else
-        enumLiteral
-          .map(lit => if f.nullable then s"$lit | None" else lit)
-          .getOrElse(f.validationType)
+      else enumLiteral.getOrElse(f.validationType.stripSuffix(" | None"))
+    // Pydantic merges repeated Field metadata. Separate adapters retain every pattern.
+    val annotated = patterns.drop(1).foldLeft(typed): (t, pattern) =>
+      s"Annotated[$t, AfterValidator(TypeAdapter(Annotated[str, Field($pattern)]).validate_python)]"
+    val ptype = if f.nullable then s"$annotated | None" else annotated
     val args =
-      if sensitive || f.domainType != "str" then Nil
-      else
+      if sensitive then Nil
+      else if primitive == "str" then
         reduced.minLen.map(n => s"min_length=$n").toList ++
-          reduced.maxLen.map(n => s"max_length=$n").toList ++
-          StringRefinements.combinedPattern(reduced.patterns).map(p => s"pattern=r\"$p\"").toList
+          reduced.maxLen.map(n => s"max_length=$n").toList ++ patterns.headOption
+      else if Set("int", "float", "Decimal")(primitive) then
+        reduced.numeric.map(b => s"${b.comparison.python}=${b.literal}")
+      else Nil
     val fieldSuffix =
       if args.isEmpty then if f.nullable then " = None" else ""
       else if f.nullable then s" = Field(default=None, ${args.mkString(", ")})"
@@ -498,9 +507,6 @@ object EmitPython:
       if args.isEmpty then " = None"
       else s" = Field(default=None, ${args.mkString(", ")})"
     SchemaFieldView(f.columnName, ptype, f.domainType, f.nullable, fieldSuffix, updateSuffix)
-
-  private def schemaReadField(f: ProfiledField): SchemaFieldView =
-    SchemaFieldView(f.columnName, f.validationType, f.domainType, f.nullable, "", "")
 
   private def modelInitField(f: ProfiledField): ModelInitFieldView =
     val accessor =
@@ -632,8 +638,8 @@ object EmitPython:
             val byName = endpoint.bodyParams.map(p => p.name -> p.typeExpr).toMap
             val views = fields.map { f =>
               val reduced = byName.get(f.fieldName) match
-                case Some(t) => StringRefinements.reduceField(t, None, kernelCtx.ir)
-                case None    => StringRefinements.Reduced(None, None, Nil)
+                case Some(t) => FieldRefinements.reduceField(t, None, kernelCtx.ir)
+                case None    => FieldRefinements.empty
               val enumLit = byName
                 .get(f.fieldName)
                 .flatMap(t => KernelTypes.resolve(kernelCtx.ir, t))
@@ -1039,6 +1045,8 @@ object EmitPython:
     for field <- entity.fields do mergeStdlibImport(stdlibByModule, field.domainType)
     val allViews = customRequestSchemas.flatMap(_.fields) ::: entityFieldViews
     for view <- allViews do mergeStdlibImport(stdlibByModule, view.domainType)
+    if allViews.exists(_.validationType.startsWith("Annotated[")) then
+      stdlibByModule.getOrElseUpdate("typing", mutable.Set.empty) += "Annotated"
     if hasEnumAliases then
       val existing = stdlibByModule.getOrElseUpdate("typing", mutable.Set.empty)
       existing += "Literal"

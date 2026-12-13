@@ -7,6 +7,7 @@ import vowfox.codegen.Pagination
 import vowfox.codegen.ScalarOpView
 import vowfox.codegen.ScalarOps
 import vowfox.codegen.ScalarStateFieldView
+import vowfox.convention.FieldRefinements
 import vowfox.convention.ParamSpec
 import vowfox.ir.Naming
 import vowfox.ir.PrettyPrint
@@ -58,7 +59,7 @@ private[openapi] object SchemaObjectAdapter:
         exclusiveMaximum = lifted.h.map(decimalToDouble),
         minItems = lifted.i.map(asInt),
         maxItems = lifted.j.map(asInt),
-        pattern = lifted.k,
+        pattern = lifted.k.map(FieldRefinements.fullMatch),
         enum_ = lifted.l,
         items = lifted.m.map(fromLifted),
         ref = lifted.n,
