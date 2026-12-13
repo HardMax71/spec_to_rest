@@ -39,6 +39,7 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/runtime/lending.spec"
       - "modules/testgen/src/test/scala/vowfox/testgen/NativeCoverageTest.scala"
+      - "fixtures/runtime/transition_test.go"
 
 permissions:
   contents: read
