@@ -61,10 +61,11 @@ object FieldRefinements:
     val rules = atoms.map: atom =>
       val (raw, skips) = walkStringConstraint(atom)
       raw match
-        case StringConstraint(mn, mx, pats, _, _) =>
-          val patterns = pats ++ skips.flatMap(inlineMatchesPredicate(_, ir))
-          val known = mn.isDefined || mx.isDefined || patterns.nonEmpty ||
-            numericBounds(applyAtomOpenApi(atom, emptyOpenApiBounds)).nonEmpty
+        case StringConstraint(_, _, pats, _, _) =>
+          val patterns   = pats ++ skips.flatMap(inlineMatchesPredicate(_, ir))
+          val atomBounds = applyAtomOpenApi(atom, emptyOpenApiBounds)
+          val known = minLengthOf(atomBounds).isDefined || maxLengthOf(atomBounds).isDefined ||
+            patterns.nonEmpty || numericBounds(atomBounds).nonEmpty
           (patterns, Option.unless(known)(atom))
     Reduced(
       minLengthOf(bounds),

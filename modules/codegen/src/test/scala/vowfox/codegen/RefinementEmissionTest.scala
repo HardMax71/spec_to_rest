@@ -1,6 +1,7 @@
 package vowfox.codegen
 
 import munit.CatsEffectSuite
+import vowfox.codegen.openapi.OpenApi
 import vowfox.codegen.testutil.SpecFixtures
 import vowfox.profile.Annotate
 
@@ -43,9 +44,14 @@ class RefinementEmissionTest extends CatsEffectSuite:
       SpecFixtures.buildFromSource("day-bounds", library).map: ir =>
         val profiled = Annotate.buildProfiledService(ir, s"$framework-$database")
         val files    = Emit.emitProject(profiled).map(f => f.path -> f.content).toMap
-        val api      = files("openapi.yaml")
-        assert(api.contains("maximum: 30.0") && api.contains("exclusiveMinimum: 0.0"), api)
-        assert(api.contains("^(?:[A-Z]+)$"), api)
+        val schemas  = OpenApi.buildOpenApiDocument(profiled).components.schemas
+        List("LoanCreate", "LoanRead", "LoanUpdate").foreach: model =>
+          val fields    = schemas(model).properties.getOrElse(fail(s"$model properties missing"))
+          val extension = fields("extension")
+          assertEquals(extension.maximum, Some(30.0))
+          assertEquals(extension.exclusiveMinimum, Some(0.0))
+          assert(extension.`type`.exists(_.contains("null")))
+          assertEquals(fields("code").pattern, Some("^(?:[A-Z]+)$"))
         val schema = files(validator)
         val checks = framework match
           case "go-chi" => List(
@@ -54,8 +60,9 @@ class RefinementEmissionTest extends CatsEffectSuite:
               "*b.Extension <= 0",
               "RuneCountInString(*b.Code)"
             )
-          case "ts-express" => List(".int().lte(30).gt(0).nullable()", "Array.from(s).length >= 2")
-          case _            => List("extension: int | None = Field(default=None, le=30, gt=0)", "min_length=2")
+          case "ts-express" =>
+            List(".int().lte(30).gt(0).nullable().default(null)", "Array.from(s).length >= 2")
+          case _ => List("extension: int | None = Field(default=None, le=30, gt=0)", "min_length=2")
         checks.foreach(token => assert(schema.contains(token), schema))
         val ddl = files(migration)
         List("days > 0", "days <= 30", "extension > 0", "extension <= 30", "length(code) >= 2")
@@ -79,3 +86,14 @@ class RefinementEmissionTest extends CatsEffectSuite:
       val warnings = RefinementDiagnostics.warnings(profile)
       List("Book.title", "GetBook.id", "GetBook.copies").foreach: name =>
         assert(warnings.exists(_.contains(name)), warnings.mkString("\n"))
+
+  test("a second pattern adds a separate Pydantic validator and a schema warning"):
+    val source =
+      library.replace("code: Option[Code]\n", "code: Option[Code] where value matches /A.*/\n")
+    SpecFixtures.buildFromSource("two-patterns", source).map: ir =>
+      val profile = Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      val files   = Emit.emitProject(profile).map(f => f.path -> f.content).toMap
+      val schema  = files("app/schemas/loan.py")
+      assert(schema.contains("AfterValidator(TypeAdapter("), schema)
+      assert(schema.contains("^(?:A.*)$") && schema.contains("^(?:[A-Z]+)$"), schema)
+      assert(RefinementDiagnostics.warnings(profile).exists(_.contains("several patterns")))

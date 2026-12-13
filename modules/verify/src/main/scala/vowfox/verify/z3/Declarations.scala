@@ -110,13 +110,20 @@ private[z3] trait Declarations:
     val ref = Z3Expr.App(funcName, Nil)
     valueRefinement(ctx, prmType(param), ref).foreach(ctx.assertions += _)
 
-  private def valueRefinement(ctx: TranslateCtx, t: type_expr, ref: Z3Expr): Option[Z3Expr] =
+  private def valueRefinement(
+      ctx: TranslateCtx,
+      t: type_expr,
+      ref: Z3Expr,
+      inlineWhere: Option[expr] = None
+  ): Option[Z3Expr] =
     t match
       case OptionTypeF(inner, _) =>
-        valueRefinement(ctx, inner, Z3Expr.OptGet(ref)).map: check =>
+        valueRefinement(ctx, inner, Z3Expr.OptGet(ref), inlineWhere).map: check =>
           val absent = Z3Expr.Cmp(CmpOp.Eq, ref, Z3Expr.OptNone(sortForType(ctx, inner)))
           Z3Expr.Or(List(absent, check))
-      case _ => refinementConstraintFor(ctx, t).map(translateRefinement(ctx, _, ref))
+      case _ =>
+        val rules = refinementConstraintFor(ctx, t).toList ++ inlineWhere
+        rules.map(translateRefinement(ctx, _, ref)).reduceOption((a, b) => Z3Expr.And(List(a, b)))
 
   private[z3] def declareEnum(ctx: TranslateCtx, e: enum_decl): Unit =
     val sort = Z3Sort.Uninterp(enmName(e))
@@ -217,22 +224,16 @@ private[z3] trait Declarations:
     val selfRef = Z3Expr.Var(varName, info.sort)
 
     for f <- entFields(e) do
-      val fName                  = fldName(f)
-      val fType                  = fldType(f)
-      val fConstraint            = fldDefault(f)
-      val (fieldSort, fieldFunc) = info.fields(fName)
-      val fieldRead: Z3Expr      = Z3Expr.App(fieldFunc, List(selfRef))
-      val bodies                 = mutable.ArrayBuffer.empty[Z3Expr]
-      valueRefinement(ctx, fType, fieldRead).foreach(bodies += _)
-      fConstraint.foreach(c => bodies += translateRefinement(ctx, c, fieldRead))
-      if bodies.nonEmpty then
-        val body = if bodies.length == 1 then bodies.head else Z3Expr.And(bodies.toList)
+      val fName       = fldName(f)
+      val fType       = fldType(f)
+      val fConstraint = fldDefault(f)
+      val fieldRead   = Z3Expr.App(info.fields(fName)._2, List(selfRef))
+      valueRefinement(ctx, fType, fieldRead, fConstraint).foreach: body =>
         ctx.assertions += Z3Expr.Quantifier(
           QKind.ForAll,
           List(Z3Binding(varName, info.sort)),
           body
         )
-      val _ = fieldSort
 
     for inv <- entInvariants(e) do
       val env = mutable.Map.empty[String, Z3Expr]

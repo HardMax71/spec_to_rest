@@ -4,7 +4,7 @@ from {{this.module}} import {{join this.names ", "}}
 {{#if stdlibImports.length}}
 
 {{/if}}
-from pydantic import BaseModel, ConfigDict{{#if needsField}}, Field{{/if}}{{#if needsSecretStr}}, SecretStr{{/if}}
+from pydantic import {{#if needsPatternAdapter}}AfterValidator, {{/if}}BaseModel, ConfigDict{{#if needsField}}, Field{{/if}}{{#if needsSecretStr}}, SecretStr{{/if}}{{#if needsPatternAdapter}}, TypeAdapter{{/if}}
 {{#each enumLiteralAliases}}
 
 {{this}}

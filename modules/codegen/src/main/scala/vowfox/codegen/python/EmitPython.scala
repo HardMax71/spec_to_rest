@@ -295,6 +295,8 @@ object EmitPython:
         ("readFields"           -> readFieldViews) +
         ("customRequestSchemas" -> customRequestSchemas) +
         ("needsSecretStr"       -> needsSecretStr) +
+        ("needsPatternAdapter" -> (nonIdFieldViews ++ customRequestSchemas.flatMap(_.fields))
+          .exists(_.validationType.startsWith("Annotated["))) +
         ("needsField" -> (nonIdFieldViews ++ customRequestSchemas.flatMap(_.fields))
           .exists(v => v.fieldSuffix.contains("Field(") || v.updateSuffix.contains("Field("))) +
         ("stdlibImports" -> schemaStdlib)
@@ -485,8 +487,9 @@ object EmitPython:
     val typed =
       if sensitive then "SecretStr"
       else enumLiteral.getOrElse(f.validationType.stripSuffix(" | None"))
+    // Pydantic merges repeated Field metadata. Separate adapters retain every pattern.
     val annotated = patterns.drop(1).foldLeft(typed): (t, pattern) =>
-      s"Annotated[$t, Field($pattern)]"
+      s"Annotated[$t, AfterValidator(TypeAdapter(Annotated[str, Field($pattern)]).validate_python)]"
     val ptype = if f.nullable then s"$annotated | None" else annotated
     val args =
       if sensitive then Nil
