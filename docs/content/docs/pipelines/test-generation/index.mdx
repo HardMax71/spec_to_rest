@@ -69,3 +69,27 @@ report per phase under `results/`.
 Before trusting a passing run, read [coverage and skips](/pipelines/test-generation/coverage-and-limits).
 `compile --no-tests` omits conformance generation. Review the admin configuration
 separately, since that flag can leave the admin routes in the service.
+
+## Test a time boundary
+
+Set `VOWFOX_TEST_EPOCH_SECONDS` to the same whole Unix second in the
+generated service and the test runner. For example, use `1735732800` for
+noon UTC on January 1, 2025. Start both processes with the setting.
+A generated assertion that reads `now()` needs the setting so it can
+compare the result with the server's reading.
+
+Run the same hold request at `1735732799`, then `1735732800`, then
+`1735732800` again, then `1735732798`. A strict noon cutoff should
+accept, reject, reject and accept if no other state changed. Reset the
+fixture between attempts. Restart external processes with each new
+value. In an isolated in-process test, change the environment between
+calls and restore it afterwards. Avoid parallel tests that mutate the
+same environment variable. A fixed timestamp cannot tell you which concurrent
+request came first. If the contract requires ordering, enforce it separately.
+
+Leave the variable unset in production. It freezes time for all
+clock-dependent kernel calls in the process. The Go kernel exposes a
+parameterless clock function, so its wrapper serializes calls that
+share that clock. Python and TypeScript keep the sample local to each
+asynchronous call. Custom handlers need to honor the same setting for
+these tests to apply.
