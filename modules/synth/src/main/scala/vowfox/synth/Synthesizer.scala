@@ -19,7 +19,7 @@ final case class SynthResult(
     body: String,
     fullCandidate: String,
     usage: TokenUsage,
-    costUsd: Double,
+    costUsd: Option[Double],
     cached: Boolean,
     model: String
 )
@@ -45,17 +45,18 @@ final class Synthesizer(
       req: SynthRequest,
       entry: CacheEntry
   ): IO[Either[SynthError, SynthResult]] =
-    val cost = Pricing.costOrZero(entry.usage, entry.model)
+    val cost  = Some(0.0)
+    val usage = TokenUsage(0, 0)
     val rec =
       CallRecord(
         classificationOperationName(req.classification),
         entry.model,
-        entry.usage,
+        usage,
         cost,
         cached = true
       )
     tracker.record(rec).as(
-      Right(SynthResult(entry.body, entry.candidate, entry.usage, cost, cached = true, entry.model))
+      Right(SynthResult(entry.body, entry.candidate, usage, cost, cached = true, entry.model))
     )
 
   private def runUncached(req: SynthRequest, key: CacheKey): IO[Either[SynthError, SynthResult]] =
@@ -67,7 +68,7 @@ final class Synthesizer(
           classificationOperationName(req.classification),
           req.model,
           TokenUsage(0, 0),
-          costUsd = 0.0,
+          costUsd = None,
           cached = false
         )
         tracker.record(failed).as(Left(ProviderFailure(err)))
@@ -96,7 +97,7 @@ final class Synthesizer(
             persistAndRecord(req, key, resp, block, body)
 
   private def recordFailure(req: SynthRequest, resp: LlmResponse): IO[Unit] =
-    val cost = Pricing.costOrZero(resp.usage, resp.model)
+    val cost = Pricing.cost(resp.usage, resp.model)
     tracker.record(
       CallRecord(
         classificationOperationName(req.classification),
@@ -114,7 +115,7 @@ final class Synthesizer(
       block: String,
       body: String
   ): IO[Either[SynthError, SynthResult]] =
-    val cost  = Pricing.costOrZero(resp.usage, resp.model)
+    val cost  = Pricing.cost(resp.usage, resp.model)
     val entry = CacheEntry(block, body, resp.usage, resp.model, SynthPromptVersion)
     val rec =
       CallRecord(

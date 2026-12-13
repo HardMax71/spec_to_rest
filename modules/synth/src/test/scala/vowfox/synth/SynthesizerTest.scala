@@ -42,7 +42,7 @@ class SynthesizerTest extends CatsEffectSuite:
           case Right(r) =>
             assert(r.body.contains("st.count := st.count + 1"))
             assertEquals(r.usage, TokenUsage(100, 200))
-            assert(r.costUsd > 0.0)
+            assert(r.costUsd.exists(_ > 0.0))
             assertEquals(r.cached, false)
             assertEquals(summary.operations, 1)
             assertEquals(summary.cachedHits, 0)
@@ -73,6 +73,8 @@ class SynthesizerTest extends CatsEffectSuite:
             case Left(err) => fail(s"expected cached Right, got $err")
             case Right(r2) =>
               assertEquals(r2.cached, true)
+              assertEquals(r2.usage, TokenUsage(0, 0))
+              assertEquals(r2.costUsd, Some(0.0))
               assertEquals(calls.length, 1, "second call must hit cache")
               assertEquals(summary.operations, 2)
               assertEquals(summary.cachedHits, 1)
@@ -125,3 +127,13 @@ class SynthesizerTest extends CatsEffectSuite:
         yield result match
           case Left(_: DiffCheckFailure) => ()
           case other                     => fail(s"expected DiffCheckFailure, got $other")
+
+  test("uncapped synthesis reports unknown pricing separately from a free cache hit"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      for
+        provider <- MockProvider.succeeding(mockResponseValid, model = "unlisted")
+        tracker  <- Tracker.empty
+        synth     = new Synthesizer(provider, None, tracker)
+        result   <- synth.synthesize(SynthRequest(c, h, skel, "unlisted"))
+        _        <- tracker.summary.map(_.unpricedCalls).assertEquals(1)
+      yield assertEquals(result.toOption.map(_.costUsd), Some(None))
