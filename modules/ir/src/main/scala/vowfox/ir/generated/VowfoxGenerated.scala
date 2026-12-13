@@ -16742,12 +16742,16 @@ object VowfoxGenerated {
   def literalIsEmpty(s: String): Boolean =
     nulla[BigInt](Str_Literal.asciisOfLiteral(s))
 
-  def trustPreservation(enums: List[String], op: operation_decl, ivd: invariant_decl): trust_level =
-    foldTrust(
-      enums,
-      invariantBody(ivd) ::
-        operationRequires(op) ++ operationEnsures(op)
-    )
+  def preservationAssumptions(op: operation_decl, ir: service_ir): List[expr] =
+    invariantBodies(ir) ++ (operationRequires(op) ++ operationEnsures(op))
+
+  def trustPreservation(
+      enums: List[String],
+      op: operation_decl,
+      ivd: invariant_decl,
+      ir: service_ir
+  ): trust_level =
+    foldTrust(enums, invariantBody(ivd) :: preservationAssumptions(op, ir))
 
   def lowerFreshOutputs(
       samplable: List[String],
@@ -17930,9 +17934,12 @@ object VowfoxGenerated {
       case false => VtZ3()
     }
 
-  def classifyPreservationVerifier(op: operation_decl, ivd: invariant_decl): verifier_tool =
-    foldVerifier(invariantBody(ivd) ::
-      operationRequires(op) ++ operationEnsures(op))
+  def classifyPreservationVerifier(
+      op: operation_decl,
+      ivd: invariant_decl,
+      ir: service_ir
+  ): verifier_tool =
+    foldVerifier(invariantBody(ivd) :: preservationAssumptions(op, ir))
 
   def capsSupportsCheckOnAutoIncrement(x0: dialect_caps): Boolean = x0 match {
     case DialectCaps(uu, uv, c, uw, ux, uy) => c

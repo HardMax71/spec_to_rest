@@ -5,6 +5,63 @@ import vowfox.verify.testutil.SpecFixtures
 
 class ConsistencyTest extends CatsEffectSuite:
 
+  test("a powerset in a sibling invariant routes preservation to Alloy"):
+    val source =
+      """service Members {
+        |  entity Reader { }
+        |  state { readers: Set[Reader] }
+        |  invariant identity: all r in readers | r = r
+        |  invariant includesSelf: some group in ^readers | group = readers
+        |  operation Keep {
+        |    requires: true
+        |    ensures: readers' = readers
+        |  }
+        |}""".stripMargin
+    for
+      ir     <- SpecFixtures.buildFromSource("preservation-powerset", source)
+      report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
+    yield
+      val check =
+        report.checks.find(_.id == "Keep.preserves.identity").getOrElse(fail("missing check"))
+      assertEquals(check.tool, VerifierTool.Alloy)
+      assertEquals(check.trust, TrustLevel.BestEffort)
+      assertEquals(check.status, CheckOutcome.Sat)
+
+  List(
+    ("an inlineable predicate", "withinLimit(count)", TrustLevel.Sound, CheckOutcome.Sat),
+    (
+      "an unsupported comprehension",
+      """#{ b in books | b.tag = "rare" } < 5""",
+      TrustLevel.BestEffort,
+      CheckOutcome.Skipped
+    )
+  ).foreach: (label, condition, trust, status) =>
+    test(s"preservation trust includes a second invariant with $label"):
+      val source =
+        s"""service Shelf {
+          |  entity Book { tag: String }
+          |  state {
+          |    books: Seq[Book]
+          |    count: Int
+          |  }
+          |  predicate withinLimit(n: Int) = n < 5
+          |  invariant size: count >= 0
+          |  invariant limit: $condition
+          |  operation Keep {
+          |    requires: true
+          |    ensures: count' = count
+          |  }
+          |}""".stripMargin
+      for
+        ir     <- SpecFixtures.buildFromSource("preservation-trust", source)
+        report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
+      yield
+        val check =
+          report.checks.find(_.id == "Keep.preserves.size").getOrElse(fail("missing check"))
+        assertEquals(check.tool, VerifierTool.Z3)
+        assertEquals(check.trust, trust)
+        assertEquals(check.status, status)
+
   test("url_shortener passes all consistency checks"):
     for
       ir     <- SpecFixtures.loadIR("url_shortener")

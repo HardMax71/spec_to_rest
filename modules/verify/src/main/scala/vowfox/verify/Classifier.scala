@@ -29,8 +29,8 @@ object Classifier:
   def classifyEnabled(op: operation_decl, ir: service_ir): VerifierTool =
     VerifierTool.fromLifted(VowfoxGenerated.classifyEnabledVerifier(op, ir))
 
-  def classifyPreservation(op: operation_decl, inv: invariant_decl): VerifierTool =
-    VerifierTool.fromLifted(VowfoxGenerated.classifyPreservationVerifier(op, inv))
+  def classifyPreservation(op: operation_decl, inv: invariant_decl, ir: service_ir): VerifierTool =
+    VerifierTool.fromLifted(VowfoxGenerated.classifyPreservationVerifier(op, inv, ir))
 
   def classifyTemporal(@annotation.unused t: temporal_decl): VerifierTool =
     VerifierTool.fromLifted(VowfoxGenerated.classifyTemporalVerifier)

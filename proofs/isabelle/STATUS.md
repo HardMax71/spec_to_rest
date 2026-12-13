@@ -8,6 +8,19 @@ file locations and coverage statements in historical entries describe the stage 
 Later entries can supersede earlier ones. In particular, `DirectSound.thy` now states the
 conditional expression agreement theorem, and the evaluators stay in Isabelle.
 
+## Preservation checks
+
+[VerifierDispatch.thy](Vowfox/codegen/VerifierDispatch.thy) collects every initial invariant,
+requirement and postcondition in `preservationAssumptions`. Solver selection and trust also consider
+the target invariant. The generated Scala functions use this same list.
+
+[PreservationQuery.thy](Vowfox/soundness/PreservationQuery.thy) proves
+`translated_preservation_counterexample` for this bundle under successful Boolean evaluation, direct
+translation, well-formed enums and reserved built-ins. The corollary
+`preservation_from_no_counterexample` requires the correlated states and environment to occur in the
+searched models. How the backend encodes a transition, adds frame conditions and obtains the solver
+result remains outside this proof.
+
 ## Status meanings
 
 | Label        | Meaning                                                                     |

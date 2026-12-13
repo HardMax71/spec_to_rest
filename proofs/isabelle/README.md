@@ -13,8 +13,10 @@ value. [DirectTotality.thy](Vowfox/soundness/DirectTotality.thy) proves that a t
 under `wf_z3`. See [DirectPreservation.thy](Vowfox/soundness/DirectPreservation.thy) for the typing
 assumptions.
 
-Theorems about expressions leave other steps to review. These include parsing, the choice of
-assumptions for each query, the solver interface and generated applications. The
+[PreservationQuery.thy](Vowfox/soundness/PreservationQuery.thy) uses the same assumptions as
+[verifier dispatch](Vowfox/codegen/VerifierDispatch.thy) to relate a formal counterexample query to
+the final invariant. Applying its corollary requires coverage of the modeled transition. Review
+parsing, state encoding, frames, solver behavior and generated applications separately. The
 [code generator](Vowfox/codegen/Codegen.thy) exports datatypes, translation and selected compiler
 functions to Scala. The source and target evaluators are used inside Isabelle.
 

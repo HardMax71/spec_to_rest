@@ -266,8 +266,8 @@ object Consistency:
     case CheckPlan.Op(ir, op, CheckKind.Enabled) =>
       TrustLevel.fromLifted(trustEnabled(enums, op, ir))
     case CheckPlan.Op(_, _, _) => TrustLevel.BestEffort
-    case CheckPlan.Preservation(_, op, inv) =>
-      TrustLevel.fromLifted(trustPreservation(enums, op, inv.decl))
+    case CheckPlan.Preservation(ir, op, inv) =>
+      TrustLevel.fromLifted(trustPreservation(enums, op, inv.decl, ir))
     case CheckPlan.Temporal(_, _) => TrustLevel.BestEffort
 
   private def dumpZ3(
@@ -446,7 +446,7 @@ object Consistency:
   ): IO[CheckResult] =
     val id          = s"${operName(op)}.preserves.${inv.name}"
     val sourceSpans = preservationSpans(op, inv.decl)
-    val tool        = Classifier.classifyPreservation(op, inv.decl)
+    val tool        = Classifier.classifyPreservation(op, inv.decl, ir)
     val meta = CheckMeta(
       id,
       CheckKind.Preservation,

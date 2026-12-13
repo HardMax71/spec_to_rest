@@ -48,6 +48,12 @@ cannot justify adding one. Keep the membership condition explicit when a count
 matters. The relation patterns live in
 `modules/verify/src/main/scala/vowfox/verify/z3/RelationFrames.scala`.
 
+A state field declared as `books: Seq[Book]` is a different case. Try
+the invariant `#books >= 0`. The formal translator can produce a term for
+the count, but the Z3 encoder expects a state relation here. The check is
+skipped with a translation diagnostic. This is why a `sound` trust label
+alone cannot tell you whether the solver ran.
+
 ## Values and sets
 
 Integral and time values use integers. Fractional values use reals. Booleans
@@ -68,6 +74,13 @@ The classifier chooses a solver for each check. Ordinary first-order checks go
 to Z3. Powerset expressions can route a check to [Alloy](https://alloytools.org/).
 Temporal declarations also go to Alloy. A Z3 timeout does not trigger a retry
 with a different solver.
+
+A preservation check assumes every invariant before the operation. If one
+rule uses a powerset, it can send every preservation check for the service
+to Alloy. For Z3, a rule outside the supported translation can cause the
+other preservation checks to be skipped, even for simple target invariants.
+The [proof guide](/design/isabelle-proofs/session-layout#from-a-rule-to-a-counterexample)
+explains why the other rules matter.
 
 The current temporal queries examine individual states within the Alloy scope.
 
