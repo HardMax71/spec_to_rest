@@ -261,6 +261,7 @@ class SpecImportsTest extends CatsEffectSuite:
     withFiles(
       "model.spec" -> """service Model {
         |  type Delay = Duration
+        |  predicate ordered() = all i: Int | i <= i
         |  entity Task { id: UUID name: String active: Bool size: Int cost: Float at: DateTime delay: Duration }
         |  function echo(x: Duration): Duration = x
         |}""".stripMargin,

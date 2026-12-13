@@ -75,7 +75,9 @@ private object Exports:
     def parameters(params: List[param_decl]): List[Problem] =
       params.flatMap(p => referenced(prmType(p), prmSpan(p)))
 
-    val scope = (visible ++ Builtins.names ++ Preamble.predicates.map(prdName)).toList
+    val scope = (visible ++ Builtins.names ++ Builtins.primitiveTypes ++ Preamble.predicates.map(
+      prdName
+    )).toList
     def check(body: expr, locals: List[String]): List[Problem] =
       val references = walkUndefinedExpr(body, locals ++ scope).map: (name, span) =>
         Problem("import", s"Shared declaration cannot capture '$name' from service scope", span)

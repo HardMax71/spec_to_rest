@@ -30,7 +30,7 @@ final private[lint] class ExpressionTypes(
     expect(e, actual, expected, context)
 
   private def expect(e: expr, actual: ValueType, expected: ValueType, context: String): Unit =
-    if expected.join(actual).isEmpty then
+    if !expected.accepts(actual) then
       report(s"$context expects ${expected.show}, found ${actual.show}", spanOf(e))
 
   private def infer(e: expr, scope: TypeScope): ValueType =
@@ -137,6 +137,7 @@ final private[lint] class ExpressionTypes(
           case Some(_)                                                        => error(e, s"ambiguous enum variant '$name', qualify it with the enum name")
           case _ if types.fields.contains(name) || types.enums.contains(name) => SetOf(Named(name))
           case _ if types.aliases.contains(name)                              => SetOf(types.aliases(name))
+          case _ if Builtins.primitiveTypes(name)                             => error(e, s"'$name' is a type, not a value")
           case _ if types.signatures.contains(name) || Builtins.names(name) =>
             error(e, s"'$name' requires a call")
           case _ => Unknown // L02 reports unbound names.
@@ -154,9 +155,9 @@ final private[lint] class ExpressionTypes(
       infer(x, scope.copy(present = stable))
 
   private def typeDomain(e: expr): ValueType = e match
-    case IdentifierF(n, _) if types.fields.contains(n) || types.enums.contains(n) => Named(n)
-    case IdentifierF(n, _) if types.aliases.contains(n)                           => types.aliases(n)
-    case _                                                                        => error(e, "expected a type after ':'")
+    case IdentifierF(n, _) =>
+      types.domain(n).getOrElse(error(e, s"expected a type after ':', found '$n'"))
+    case _ => error(e, "expected a type after ':'")
 
   private def element(domain: expr, scope: TypeScope): ValueType =
     val t = infer(domain, scope)

@@ -36,7 +36,7 @@ object IrIndex:
     val index = of(ir)
     irStateFieldNames(ir).toSet ++ index.entityNames ++ index.enumNames ++
       index.enums.flatMap(enmVariants) ++ index.aliasNames ++ svcPredicates(ir).map(prdName) ++
-      svcFunctions(ir).map(fncName) ++ Builtins.names
+      svcFunctions(ir).map(fncName) ++ Builtins.names ++ Builtins.primitiveTypes
 
   private def build(ir: service_ir): IrIndex =
     val entities = svcEntities(ir)

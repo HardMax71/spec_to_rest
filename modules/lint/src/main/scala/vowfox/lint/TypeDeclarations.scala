@@ -22,19 +22,24 @@ final private[lint] class TypeDeclarations(
   private val index    = ir.idx
   private val resolved = mutable.Map.empty[String, ValueType]
 
+  def domain(name: String): Option[ValueType] =
+    if index.aliasNames(name) then resolved.get(name)
+    else if name == "Boolean" then Some(Truth)
+    else if Builtins.primitiveTypes(name) || index.entityNames(name) || index.enumNames(name) then
+      Some(Named(name))
+    else None
+
   private def resolve(t: type_expr, trail: Set[String] = Set.empty): ValueType = t match
     case NamedTypeF(n, sp) if trail(n) =>
       report(s"cyclic type alias '$n'", sp)
       Unknown
     case NamedTypeF(n, sp) =>
       index.aliasByName.get(n) match
-        case Some(a)                => resolved.getOrElseUpdate(n, resolve(talType(a), trail + n))
-        case None if n == "Boolean" => Truth
-        case None if Builtins.primitiveTypes(n) || index.entityNames(n) || index.enumNames(n) =>
-          Named(n)
+        case Some(a) => resolved.getOrElseUpdate(n, resolve(talType(a), trail + n))
         case None =>
-          report(s"unknown type '$n'", sp)
-          Unknown
+          domain(n).getOrElse:
+            report(s"unknown type '$n'", sp)
+            Unknown
     case SeqTypeF(el, _)    => SeqOf(resolve(el, trail))
     case SetTypeF(el, _)    => SetOf(resolve(el, trail))
     case OptionTypeF(el, _) => Optional(resolve(el, trail))
@@ -53,7 +58,10 @@ final private[lint] class TypeDeclarations(
     index.aliases.map(a => talName(a) -> resolve(NamedTypeF(talName(a), talSpan(a)))).toMap
   val states = irStateFields(ir).map(s => stfName(s) -> resolve(stfType(s))).toMap
   val fields = index.entities.map: e =>
-    entName(e) -> entFields(e).map(f => fldName(f) -> resolve(fldType(f))).toMap
+    val members = entFields(e).map: f =>
+      if fldName(f) == "self" then report("'self' is reserved for the current entity", fldSpan(f))
+      fldName(f) -> resolve(fldType(f))
+    entName(e) -> members.toMap
   .toMap
 
   val enums    = index.enums.map(e => enmName(e) -> enmVariants(e)).toMap
@@ -68,4 +76,4 @@ final private[lint] class TypeDeclarations(
     case _        => None
 
   def entityScope(name: String): TypeScope =
-    TypeScope(fields.getOrElse(name, Map.empty).updated("self", Named(name)))
+    TypeScope(Map("self" -> Named(name)) ++ fields.getOrElse(name, Map.empty))

@@ -29,6 +29,22 @@ class TranslatorSetOpsTest extends CatsEffectSuite:
        |    $inv
        |}""".stripMargin
 
+  test("type quantifiers use primitive sorts and retain alias guards"):
+    val source =
+      """service Shelf {
+        |  type CopyId = Int where value > 0
+        |  invariant ordered: all i: Int | i <= i
+        |  invariant positive: all k: CopyId | k >= 1
+        |  invariant flags: some b: Boolean | b
+        |  invariant keys: all id: UUID | id = id
+        |}""".stripMargin
+    smtOf(source).map: out =>
+      assert(out.contains("(i Int)"), out)
+      assert(out.contains("(k Int)"), out)
+      assert(out.contains("(=> (< 0 k)"), out)
+      assert(out.contains("(b Bool)"), out)
+      assert(out.contains("(id UUID)"), out)
+
   test("`id in {0, 1, 2}` lowers to a disjunction of equalities"):
     smtOf(
       specWithInvariant(

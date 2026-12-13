@@ -4,7 +4,6 @@ import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.lint.ValueType.Integer
 import vowfox.lint.ValueType.Interval
 import vowfox.lint.ValueType.MapOf
-import vowfox.lint.ValueType.Real
 import vowfox.lint.ValueType.SeqOf
 import vowfox.lint.ValueType.SetOf
 import vowfox.lint.ValueType.Text
@@ -34,14 +33,14 @@ private[lint] object OperatorTypes:
     op match
       case BAnd() | BOr() | BImplies() | BIff() => Option.when(l == Truth && r == Truth)(Truth)
       case BEq() | BNeq() =>
-        Option.when(left.join(right).isDefined || (l.numeric && r.numeric))(Truth)
+        left.join(right).map(_ => Truth)
       case BLt() | BGt() | BLe() | BGe() =>
         Option.when((l.ordered && l == r) || (l.numeric && r.numeric))(Truth)
       case BIn() | BNotIn()                  => element(r).flatMap(_.join(left)).map(_ => Truth)
       case BSubset()                         => l.join(r).collect { case SetOf(_) => Truth }
       case BUnion() | BIntersect() | BDiff() => l.join(r).collect { case t @ SetOf(_) => t }
       case _ if l.numeric && r.numeric =>
-        Some(if l == Real || r == Real then Real else if l == Integer then r else l)
+        l.join(r)
       case BAdd() => (l, r) match
           case (Timestamp, Interval) | (Interval, Timestamp)    => Some(Timestamp)
           case (Text, Text) | (Interval, Interval)              => Some(l)

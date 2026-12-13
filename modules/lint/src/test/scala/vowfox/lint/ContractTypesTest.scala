@@ -36,6 +36,9 @@ class ContractTypesTest extends CatsEffectSuite:
       assert(errors.last.message.contains("Bool and Int"))
 
   List(
+    ("entity Book { self: Int where value > 0 }", "'self' is reserved"),
+    ("function bad(): Int = 0.7", "expects Int"),
+    ("function bad(): Seq[Int] = [1, 0.5]", "expects Seq[Int]"),
     ("type Missing = Seq[Unknown]", "unknown type 'Unknown'"),
     ("type First = Option[Second] type Second = First", "cyclic type alias"),
     ("type Count = Int where value + 1", "type refinement"),
@@ -76,6 +79,8 @@ class ContractTypesTest extends CatsEffectSuite:
       assert(error.message.contains(message), errors)
 
   List(
+    ("positive(1.5)", "expects Int"),
+    ("all i: Int | i", "quantifier body"),
     ("positive(true)", "argument 'n'"),
     ("twice(1, 2) = 2", "expects 1"),
     ("now(1) = now()", "expects 0"),
@@ -112,6 +117,17 @@ class ContractTypesTest extends CatsEffectSuite:
   ).foreach: (expr, message) =>
     test(s"type error in $expr"):
       invalid(s"fact bad: $expr", message)
+
+  test("primitive domains and mixed numeric branches, arguments and collections"):
+    val source =
+      """service Fees {
+        |  function amount(x: Float): Float = x
+        |  function fee(free: Bool): Float = if free then 0 else 0.5
+        |  function fees(): Seq[Float] = [0.5, 1, amount(2)]
+        |  fact valid: all i: Int, b: Boolean | b implies i + fee(b) >= i
+        |}""".stripMargin
+    SpecFixtures.buildFromSource("fees", source).map: ir =>
+      assertEquals(Lint.run(ir), Nil)
 
   test("resolve aliases, dependent binders, field updates and collection types"):
     val source =
