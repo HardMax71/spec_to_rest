@@ -38,7 +38,7 @@ class OpenAIProviderTest extends CatsEffectSuite:
         provider.complete(LlmRequest("test", "test", "gpt-4o-mini", 10, 0.0))
           .map(result => (result, calls.get()))
 
-  test("a completion without usage leaves the reservation unconfirmed"):
+  test("a completion without token usage returns a provider error"):
     val reply =
       """{"id":"local","created":1,"model":"gpt-4o-mini","object":"chat.completion","choices":[]}"""
     respond(200, reply).map: (result, calls) =>

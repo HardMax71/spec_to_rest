@@ -12,6 +12,9 @@ final case class CallRecord(
     estimate: Option[RequestEstimate] = None,
     unconfirmed: Boolean = false
 ):
+  def chargedUsd: Option[Double] =
+    if unconfirmed then estimate.map(_.costUsd) else costUsd
+
   def chargedUsage: TokenUsage =
     if unconfirmed then estimate.fold(usage)(_.usage) else usage
 
@@ -61,15 +64,15 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
           )
           (rs :+ pending, Right(rs.size))
 
-  private[synth] def settle(index: Int, response: LlmResponse, cost: Double): IO[Unit] =
+  private[synth] def settle(index: Int, response: LlmResponse, cost: Option[Double]): IO[Unit] =
     records.update: rs =>
       rs.updated(
         index,
         rs(index).copy(
           model = response.model,
           usage = response.usage,
-          costUsd = Some(cost),
-          unconfirmed = false
+          costUsd = cost,
+          unconfirmed = cost.isEmpty
         )
       )
 
@@ -81,10 +84,10 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
         operations = rs.size,
         inputTokens = rs.map(_.usage.inputTokens.toLong).sum,
         outputTokens = rs.map(_.usage.outputTokens.toLong).sum,
-        totalUsd = rs.flatMap(_.costUsd).sum,
+        totalUsd = rs.flatMap(_.chargedUsd).sum,
         cachedHits = rs.count(_.cached),
         estimatedUsd = rs.flatMap(_.estimate).map(_.costUsd).sum,
-        unconfirmedUsd = rs.filter(_.unconfirmed).flatMap(_.costUsd).sum,
+        unconfirmedUsd = rs.filter(_.unconfirmed).flatMap(_.chargedUsd).sum,
         unpricedCalls = rs.count(_.costUsd.isEmpty)
       )
 

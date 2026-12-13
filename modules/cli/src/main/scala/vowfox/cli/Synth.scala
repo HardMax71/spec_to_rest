@@ -438,7 +438,7 @@ object Synth:
     IO.blocking {
       err.println(
         f"[synth-verify] tokens in=${s.inputTokens}tok out=${s.outputTokens}tok " +
-          f"preflight=$$${s.estimatedUsd}%.4f usageCost=$$${s.totalUsd - s.unconfirmedUsd}%.4f unconfirmed=$$${s.unconfirmedUsd}%.4f calls=${s.operations - s.cachedHits} cachedHits=${s.cachedHits}"
+          f"preflight=$$${s.estimatedUsd}%.4f usageCost=$$${s.totalUsd - s.unconfirmedUsd}%.4f unconfirmed=$$${s.unconfirmedUsd}%.4f calls=${s.operations - s.cachedHits} cachedHits=${s.cachedHits} unpricedCalls=${s.unpricedCalls}"
       )
     }
 

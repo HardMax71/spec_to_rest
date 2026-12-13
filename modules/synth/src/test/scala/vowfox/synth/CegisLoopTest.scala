@@ -472,3 +472,23 @@ class CegisLoopTest extends CatsEffectSuite:
               s"expected a token/cost cap, got $kind"
             )
           case other => fail(s"expected BudgetExhausted, got $other")
+
+  test("an unpriced response keeps reported tokens and the reservation separate"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      for
+        provider <-
+          MockProvider.of(List(Right(llmResp(validBody).copy(model = "unexpected-model"))))
+        verifier <- MockDafnyVerifier.of(Nil)
+        tracker  <- Tracker.empty
+        loop      = new CegisLoop(provider, verifier, None, tracker, CegisBudget.Default)
+        outcome  <- loop.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
+        summary  <- tracker.summary
+      yield
+        assertEquals(summary.inputTokens, 100L)
+        assertEquals(summary.outputTokens, 200L)
+        assertEquals(summary.unpricedCalls, 1)
+        assert(summary.unconfirmedUsd > 0)
+        assertEquals(summary.totalUsd, summary.unconfirmedUsd)
+        outcome match
+          case CegisOutcome.Aborted(AbortReason.UnpricedModel("unexpected-model"), _, _) => ()
+          case other                                                                     => fail(s"expected unpriced model, got $other")

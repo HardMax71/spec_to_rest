@@ -130,10 +130,11 @@ final class CegisLoop(
               if resp.usage.inputTokens < 0 || resp.usage.outputTokens < 0 then
                 unconfirmed(AbortReason.InvalidRequestBound)
               else
-                Pricing.cost(resp.usage, resp.model) match
-                  case None => unconfirmed(AbortReason.UnpricedModel(resp.model))
-                  case Some(cost) =>
-                    tracker.settle(index, resp, cost) *> afterLlm(req, key, i, history, resp, cost)
+                val price = Pricing.cost(resp.usage, resp.model)
+                tracker.settle(index, resp, price) *> (price match
+                  case None       => unconfirmed(AbortReason.UnpricedModel(resp.model))
+                  case Some(cost) => afterLlm(req, key, i, history, resp, cost)
+                )
 
   private def reserve(
       request: LlmRequest,
