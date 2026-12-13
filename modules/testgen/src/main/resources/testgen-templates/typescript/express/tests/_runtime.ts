@@ -171,10 +171,13 @@ export function _sha256Hex(x: Anything): string {
 }
 
 export function _operationEpoch(): number {
-  const raw = process.env.VOWFOX_TEST_EPOCH_SECONDS ?? "";
+  const raw = process.env.VOWFOX_TEST_EPOCH_SECONDS;
+  if (raw === undefined) {
+    throw new Error("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server");
+  }
   const epoch = Number(raw);
   if (!/^[+-]?[0-9]+$/.test(raw) || !Number.isSafeInteger(epoch)) {
-    throw new Error("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server");
+    throw new Error("Invalid VOWFOX_TEST_EPOCH_SECONDS, expected whole Unix seconds");
   }
   return epoch;
 }

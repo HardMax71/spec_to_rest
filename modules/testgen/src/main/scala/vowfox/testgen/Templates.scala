@@ -22,9 +22,11 @@ object Templates:
        |
        |
        |def _operation_epoch():
-       |    raw = os.getenv("VOWFOX_TEST_EPOCH_SECONDS", "")
-       |    if not re.fullmatch(r"[+-]?[0-9]+", raw) or abs(int(raw)) > 9007199254740991:
+       |    raw = os.getenv("VOWFOX_TEST_EPOCH_SECONDS")
+       |    if raw is None:
        |        raise ValueError("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server")
+       |    if not re.fullmatch(r"[+-]?[0-9]+", raw) or abs(int(raw)) > 9007199254740991:
+       |        raise ValueError("Invalid VOWFOX_TEST_EPOCH_SECONDS, expected whole Unix seconds")
        |    return int(raw)
        |
        |

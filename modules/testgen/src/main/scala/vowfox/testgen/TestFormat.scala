@@ -15,6 +15,10 @@ private[testgen] object TestFormat:
   def prettyOneLine(e: expr): String =
     PrettyPrint.expr(e).replace("\n", " ").replace("\r", " ").trim
 
+  def pythonPredicates(blocks: List[String]): String =
+    val clock = if blocks.exists(_.contains("_operation_epoch()")) then ", _operation_epoch" else ""
+    s"from tests.predicates import is_valid_email, is_valid_uri$clock"
+
   def escapeDocstring(s: String): String =
     s.replace("\\", "\\\\").replace("\"\"\"", "\\\"\\\"\\\"")
 

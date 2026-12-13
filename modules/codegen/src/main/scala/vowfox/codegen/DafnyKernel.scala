@@ -52,6 +52,7 @@ import (
 	"os"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	_dafny "$importBase/dafny"
@@ -61,7 +62,7 @@ import (
 // guards and body in one critical section so they share a timestamp.
 var operationClock struct {
 	sync.Mutex
-	epoch int64
+	epoch atomic.Pointer[int64]
 }
 
 func BeginOperationClock() func() {
@@ -74,12 +75,19 @@ func BeginOperationClock() func() {
 		epoch = value
 	}
 	operationClock.Lock()
-	operationClock.epoch = epoch
-	return operationClock.Unlock
+	operationClock.epoch.Store(&epoch)
+	return func() {
+		operationClock.epoch.Store(nil)
+		operationClock.Unlock()
+	}
 }
 
 func m_vowfox_externs_now() _dafny.Int {
-	return _dafny.IntOfInt64(operationClock.epoch)
+	epoch := operationClock.epoch.Load()
+	if epoch == nil {
+		panic("now() outside an operation")
+	}
+	return _dafny.IntOfInt64(*epoch)
 }
 
 func m_vowfox_externs_days(n _dafny.Int) _dafny.Int {

@@ -29,7 +29,7 @@ class OperationClockTest extends CatsEffectSuite:
       "@with_operation_time"
     )
   ).foreach: (target, path, file, call, scope) =>
-    test(s"$target samples once before the kernel guard and candidate retries"):
+    test(s"$target scopes the Shorten guard and body to one sample"):
       SpecFixtures.loadIR("url_shortener").map: ir =>
         val base     = Annotate.buildProfiledService(ir, s"$target-postgres")
         val profiled = Annotate.attachDafnyMethods(base, Map("Shorten" -> "Shorten"))
@@ -38,7 +38,25 @@ class OperationClockTest extends CatsEffectSuite:
         val files = Emit.emitProject(profiled, EmitOptions(dafnyKernel = Some(kernel)))
         val service =
           files.find(_.content.contains("RequiresShorten(")).getOrElse(fail("no service"))
-        val start = service.content.indexOf(scope)
-        assert(start >= 0 && start < service.content.indexOf("RequiresShorten("), service.content)
-        assertEquals(service.content.indexOf(scope, start + 1), -1)
+        val lines  = service.content.linesIterator.toList
+        val guard  = lines.indexWhere(_.contains("RequiresShorten("))
+        val marker = lines.indexWhere(_.contains(scope))
+        assert(marker >= 0 && marker < guard, service.content)
+        val method = target match
+          case "go-chi" =>
+            assertEquals(lines(marker).trim, scope)
+            assert(
+              lines(marker - 1).startsWith("func (s *") && lines(marker - 1).contains(" Shorten(")
+            )
+            lines.slice(marker + 1, guard).forall(!_.startsWith("func "))
+          case "python-fastapi" =>
+            assertEquals(lines(marker).trim, scope)
+            assert(lines(marker + 1).trim.startsWith("async def shorten("))
+            lines.slice(marker + 2, guard).forall(!_.trim.startsWith("async def "))
+          case _ =>
+            assert(lines(marker).startsWith("export const shorten = async "))
+            assert(lines(marker).endsWith(scope))
+            lines.slice(marker + 1, guard).forall(!_.startsWith("export const "))
+        assert(method, service.content)
+        assertEquals(lines.count(_.contains(scope)), 1)
         assert(!kernel.copy(files = Map("_externs.py" -> DafnyKernel.PythonExternShim)).usesClock)

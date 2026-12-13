@@ -689,9 +689,13 @@ func _abs(x any) any {
 }
 
 func _now() any {
-	epoch, err := strconv.ParseInt(os.Getenv("VOWFOX_TEST_EPOCH_SECONDS"), 10, 64)
-	if err != nil || epoch > 9007199254740991 || epoch < -9007199254740991 {
+	raw, ok := os.LookupEnv("VOWFOX_TEST_EPOCH_SECONDS")
+	if !ok {
 		panic("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server")
+	}
+	epoch, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || epoch > 9007199254740991 || epoch < -9007199254740991 {
+		panic("Invalid VOWFOX_TEST_EPOCH_SECONDS, expected whole Unix seconds")
 	}
 	return epoch
 }

@@ -84,7 +84,8 @@ accept, reject, reject and accept if no other state changed. Reset the
 fixture between attempts. Restart external processes with each new
 value. In an isolated in-process test, change the environment between
 calls and restore it afterwards. Avoid parallel tests that mutate the
-same environment variable.
+same environment variable. A fixed timestamp cannot tell you which concurrent
+request came first. If the contract requires ordering, enforce it separately.
 
 Leave the variable unset in production. It freezes time for all
 clock-dependent kernel calls in the process. The Go kernel exposes a

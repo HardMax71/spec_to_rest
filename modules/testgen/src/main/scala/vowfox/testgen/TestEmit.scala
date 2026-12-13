@@ -157,10 +157,10 @@ object TestEmit:
 
   private def renderStrategiesFile(specs: List[StrategySpec]): String =
     val baseHeader =
-      """|\"\"\"Auto-generated Hypothesis strategies. Do not edit by hand.\"\"\"
+      s"""|\"\"\"Auto-generated Hypothesis strategies. Do not edit by hand.\"\"\"
          |from hypothesis import strategies as st
          |
-         |from tests.predicates import is_valid_email, is_valid_uri, _operation_epoch
+         |${TestFormat.pythonPredicates(specs.map(_.body))}
          |""".stripMargin.replace("\\\"", "\"")
 
     val userImports = specs.flatMap(_.imports).distinct
@@ -224,7 +224,7 @@ object TestEmit:
          |from hypothesis import strategies as st
          |
          |from tests.conftest import client, request_without_redirects, state_snapshot
-         |from tests.predicates import is_valid_email, is_valid_uri, _operation_epoch
+         |${TestFormat.pythonPredicates(tests.map(_.body))}
          |from tests.redaction import redact
          |
          |_INT_KEYED_STATE = frozenset({$intKeyedLiteral})
