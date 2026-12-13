@@ -1,5 +1,6 @@
 package vowfox.testgen
 
+import vowfox.codegen.AdminModel
 import vowfox.codegen.SensitiveFields
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
@@ -59,13 +60,11 @@ object Strategies:
       ir: ServiceIRFull,
       b: StrategyBackend = PythonHypothesisStrategy
   ): List[StrategySpec] =
-    val overrides     = strategyOverrides(ir)
-    val ix            = ir.idx
-    val aliasSpecs    = ix.aliases.map(a => specForAlias(a, ir, overrides, b))
-    val enumSpecs     = ix.enums.map(e => specForEnum(e, overrides, b))
-    val transEntities = transitionEntityNames(ir)
-    val entitySpecs =
-      ix.entities.filter(e => transEntities.contains(entName(e))).map(e => specForEntity(e, ir, b))
+    val overrides   = strategyOverrides(ir)
+    val ix          = ir.idx
+    val aliasSpecs  = ix.aliases.map(a => specForAlias(a, ir, overrides, b))
+    val enumSpecs   = ix.enums.map(e => specForEnum(e, overrides, b))
+    val entitySpecs = AdminModel.seedTargets(ir).map(e => specForEntity(e, ir, b))
     aliasSpecs ++ enumSpecs ++ entitySpecs
 
   def transitionEntityNames(ir: ServiceIRFull): Set[String] =
@@ -224,7 +223,7 @@ object Strategies:
           skipped = skipped
         )
 
-  private def specForEntity(
+  private[testgen] def specForEntity(
       entity: entity_decl,
       ir: ServiceIRFull,
       b: StrategyBackend

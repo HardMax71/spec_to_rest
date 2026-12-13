@@ -114,12 +114,9 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
         startWorkSkips.exists(_.reason.contains("covered by transition tests (M5.9)")),
         s"expected updated skip text on StartWork.ensures; got=$startWorkSkips"
       )
-      val getTodoSkips = out.skips.filter: s =>
-        s.operation == "GetTodo" && s.kind == "ensures"
-      assert(
-        getTodoSkips.exists(_.reason.contains("covered by stateful tests")),
-        s"non-transition op should reference stateful-tests coverage; got=$getTodoSkips"
-      )
+      val lookup = out.tests.find(_.name == "test_get_todo_ensures_0")
+      assert(lookup.exists(_.body.contains("/admin/seed/todo")), out.skips.toString)
+      assert(!out.skips.exists(s => s.operation == "GetTodo" && s.kind.startsWith("ensures")))
 
   // ---------- M5.9 PR #154 review fixes ----------
 
