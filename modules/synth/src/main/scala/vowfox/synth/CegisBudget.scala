@@ -6,7 +6,23 @@ final case class CegisBudget(
     maxOutputTokens: Long = 50_000L,
     maxCostUsd: Double = 1.00,
     repeatedErrorThreshold: Int = 3
-) derives CanEqual
+) derives CanEqual:
+  private[synth] def check(
+      estimate: RequestEstimate,
+      spentInput: Long,
+      spentOutput: Long,
+      spentUsd: BigDecimal
+  ): Option[AbortReason] =
+    if !maxCostUsd.isFinite || maxCostUsd < 0 then Some(AbortReason.InvalidRequestBound)
+    else if spentInput + estimate.usage.inputTokens > maxInputTokens then
+      Some(AbortReason.BudgetExhausted(BudgetKind.InputTokens))
+    else if spentOutput + estimate.usage.outputTokens > maxOutputTokens then
+      Some(AbortReason.BudgetExhausted(BudgetKind.OutputTokens))
+    else if spentUsd + BigDecimal(estimate.costUsd) > BigDecimal(maxCostUsd) then
+      Some(AbortReason.BudgetExhausted(BudgetKind.Cost))
+    else None
+
+final case class RequestEstimate(usage: TokenUsage, costUsd: Double)
 
 object CegisBudget:
   val Default: CegisBudget = CegisBudget()
@@ -18,6 +34,12 @@ sealed trait AbortReason derives CanEqual:
   def message: String
 
 object AbortReason:
+
+  final case class UnpricedModel(model: String) extends AbortReason:
+    def message: String = s"no local price for '$model', cannot enforce the cost cap"
+
+  case object InvalidRequestBound extends AbortReason:
+    def message: String = "the request needs a finite cost cap and a usable token bound"
 
   final case class BudgetExhausted(kind: BudgetKind) extends AbortReason:
     def message: String = s"budget exhausted: $kind"

@@ -93,9 +93,9 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
           // Attempt 2 (ChainOfThought): valid → correctRun.
           provider <- MockProvider.of(
                         List(
-                          Right(llmResp(brokenBody, model = "m")),
-                          Right(llmResp(brokenBody, model = "m")),
-                          Right(llmResp(validBody, model = "m"))
+                          Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
+                          Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
+                          Right(llmResp(validBody, model = "claude-sonnet-4-6"))
                         )
                       )
           verifier <- MockDafnyVerifier.of(
@@ -118,10 +118,10 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                        PromptStrategy.ZeroShot,
                        PromptStrategy.ChainOfThought
                      ),
-                     modelLadder = List("m")
+                     modelLadder = List("claude-sonnet-4-6")
                    )
                  )
-          out <- orch.run(SynthRequest(c, h, skel, "m"))
+          out <- orch.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
         yield out match
           case v: FallbackOutcome.Verified =>
             assertEquals(v.finalStrategy, PromptStrategy.ChainOfThought)
@@ -135,11 +135,11 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
           provider <- MockProvider.of(
                         List(
                           // m1 ZeroShot: 1 broken iter → abort (budget=1)
-                          Right(llmResp(brokenBody, model = "m1")),
+                          Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
                           // m1 ChainOfThought: 1 broken
-                          Right(llmResp(brokenBody, model = "m1")),
+                          Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
                           // m2 ZeroShot: valid
-                          Right(llmResp(validBody, model = "m2"))
+                          Right(llmResp(validBody, model = "claude-opus-4-6"))
                         )
                       )
           verifier <- MockDafnyVerifier.of(
@@ -162,13 +162,13 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                        PromptStrategy.ZeroShot,
                        PromptStrategy.ChainOfThought
                      ),
-                     modelLadder = List("m1", "m2")
+                     modelLadder = List("claude-sonnet-4-6", "claude-opus-4-6")
                    )
                  )
-          out <- orch.run(SynthRequest(c, h, skel, "m1"))
+          out <- orch.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
         yield out match
           case v: FallbackOutcome.Verified =>
-            assertEquals(v.finalModel, "m2")
+            assertEquals(v.finalModel, "claude-opus-4-6")
             assertEquals(v.finalStrategy, PromptStrategy.ZeroShot)
             assertEquals(v.attempts.length, 3)
           case other => fail(s"expected Verified after model escalation, got $other")
@@ -180,8 +180,8 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
           for
             provider <- MockProvider.of(
                           List(
-                            Right(llmResp(brokenBody, model = "m1")),
-                            Right(llmResp(brokenBody, model = "m1"))
+                            Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
+                            Right(llmResp(brokenBody, model = "claude-sonnet-4-6"))
                           )
                         )
             verifier <- MockDafnyVerifier.of(
@@ -204,12 +204,12 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                          PromptStrategy.ZeroShot,
                          PromptStrategy.ChainOfThought
                        ),
-                       modelLadder = List("m1")
+                       modelLadder = List("claude-sonnet-4-6")
                      )
                    )
-            req        = SynthRequest(c, h, skel, "m1", temperature = 1.0)
+            req        = SynthRequest(c, h, skel, "claude-sonnet-4-6", temperature = 1.0)
             out       <- orch.run(req)
-            persisted <- skelCache.lookup(Cache.keyFor(h, "m1", 1.0))
+            persisted <- skelCache.lookup(Cache.keyFor(h, "claude-sonnet-4-6", 1.0))
           yield
             out match
               case s: FallbackOutcome.SkeletonOnly =>
@@ -227,7 +227,6 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
     Fixtures.loadHeader("safe_counter", "Increment").flatMap:
       case (c, h, skel) =>
         for
-          // Each call costs ~$0.001 with 1000/2000 tokens at sonnet pricing ($3/$15 per 1M)
           // = 1000*3/1e6 + 2000*15/1e6 = 0.003 + 0.030 = 0.033 per call
           provider <- MockProvider.of(
                         List(
@@ -267,7 +266,7 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                    tracker,
                    perAttempt.copy(maxIterations = 1),
                    FallbackBudget.Default.copy(
-                     // After 2 attempts at $0.033 each = $0.066, cap of $0.05 should stop us.
+                     // Only the first call fits. A second would cost at least $0.03072 in reserved output.
                      sharedCostCapUsd = 0.05,
                      promptStrategies = List(
                        PromptStrategy.ZeroShot,
@@ -281,18 +280,16 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
           providerCalls <- provider.calls
         yield out match
           case s: FallbackOutcome.SkeletonOnly =>
-            assert(
-              s.attempts.length < 3,
-              s"should stop before exhausting plan, attempts=${s.attempts.length}"
-            )
-            assertEquals(providerCalls.length, s.attempts.length)
+            assertEquals(providerCalls.length, 1)
+            assertEquals(s.attempts.map(_.costUsd).sum, 0.033)
+            assert(s.reason.contains("Cost"), s.reason)
           case other => fail(s"expected SkeletonOnly after budget cap, got $other")
 
   test("when no modelLadder provided, falls back to req.model"):
     Fixtures.loadHeader("safe_counter", "Increment").flatMap:
       case (c, h, skel) =>
         for
-          provider <- MockProvider.of(List(Right(llmResp(validBody, model = "from-req"))))
+          provider <- MockProvider.of(List(Right(llmResp(validBody, model = "gpt-4o-mini"))))
           verifier <-
             MockDafnyVerifier.of(List(Right(correctRun(classificationOperationName(c)))))
           tracker <- Tracker.empty
@@ -308,10 +305,10 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                      promptStrategies = List(PromptStrategy.ZeroShot)
                    )
                  )
-          out <- orch.run(SynthRequest(c, h, skel, "from-req"))
+          out <- orch.run(SynthRequest(c, h, skel, "gpt-4o-mini"))
         yield out match
           case v: FallbackOutcome.Verified =>
-            assertEquals(v.finalModel, "from-req")
+            assertEquals(v.finalModel, "gpt-4o-mini")
           case other => fail(s"expected Verified, got $other")
 
   test(
@@ -359,3 +356,61 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
             case other => fail(s"expected cross-family Verified, got $other")
           assertEquals(anthropicHit.map(_.model), List("claude-sonnet-4-6"))
           assertEquals(openaiHit.map(_.model), List("gpt-5"))
+
+  test("a provider failure retains its reservation across model switches and operations"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      val req    = SynthRequest(c, h, skel, "claude-sonnet-4-6")
+      val prompt = PromptBuilder.initial(c, h, skel, PromptStrategy.ZeroShot)
+      val estimate = Pricing.estimate(LlmRequest(
+        prompt.system,
+        prompt.user,
+        req.model,
+        req.maxTokens,
+        req.temperature
+      )).getOrElse(fail("missing price"))
+      val shared = FallbackBudget(
+        promptStrategies = List(PromptStrategy.ZeroShot),
+        modelLadder = List(req.model, "claude-opus-4-6"),
+        sharedCostCapUsd = estimate.costUsd
+      )
+      for
+        provider <- MockProvider.failing("connection lost after sending the request")
+        verifier <- MockDafnyVerifier.of(Nil)
+        tracker  <- Tracker.empty
+        orch      = new FallbackOrchestrator(provider, verifier, None, None, tracker, perAttempt, shared)
+        _        <- orch.run(req)
+        _        <- orch.run(req)
+        _        <- provider.calls.map(_.map(_.model)).assertEquals(List(req.model))
+        summary  <- tracker.summary
+      yield
+        assertEquals(summary.unconfirmedUsd, estimate.costUsd)
+        assertEquals(summary.inputTokens, 0L)
+        assertEquals(summary.outputTokens, 0L)
+
+  test("a more expensive model must fit the remaining budget before escalation"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      val req = SynthRequest(c, h, skel, "gpt-4o-mini")
+      val shared = FallbackBudget(
+        promptStrategies = List(PromptStrategy.ZeroShot),
+        modelLadder = List(req.model, "claude-opus-4-6"),
+        sharedCostCapUsd = 0.01
+      )
+      for
+        provider <- MockProvider.of(List(Right(llmResp(brokenBody, model = req.model))))
+        verifier <- MockDafnyVerifier.of(List(Right(failingRun(h.name))))
+        tracker  <- Tracker.empty
+        orch = new FallbackOrchestrator(
+                 provider,
+                 verifier,
+                 None,
+                 None,
+                 tracker,
+                 perAttempt.copy(maxIterations = 1),
+                 shared
+               )
+        result <- orch.run(req)
+        _      <- provider.calls.map(_.map(_.model)).assertEquals(List(req.model))
+      yield result.attempts.last.cegisOutcome match
+        case CegisOutcome.Aborted(AbortReason.BudgetExhausted(BudgetKind.Cost), _, history) =>
+          assertEquals(history, CegisHistory.empty)
+        case other => fail(s"expected the upgrade to exceed the budget, got $other")

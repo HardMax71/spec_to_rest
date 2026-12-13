@@ -360,7 +360,7 @@ object Synth:
                 modelLadder = ladder,
                 sharedCostCapUsd = opts.maxCostUsd,
                 sharedInputTokenCap = CegisBudget.Default.maxInputTokens * planSize,
-                sharedOutputTokenCap = opts.maxOutputTokens * planSize
+                sharedOutputTokenCap = opts.maxOutputTokens
               )
               val orch = new FallbackOrchestrator(
                 provider,
@@ -439,7 +439,7 @@ object Synth:
     IO.blocking {
       err.println(
         f"[synth-verify] tokens in=${s.inputTokens}tok out=${s.outputTokens}tok " +
-          f"cost=$$${s.totalUsd}%.4f calls=${s.operations} cachedHits=${s.cachedHits}"
+          f"preflight=$$${s.estimatedUsd}%.4f usageCost=$$${s.totalUsd - s.unconfirmedUsd}%.4f unconfirmed=$$${s.unconfirmedUsd}%.4f calls=${s.operations - s.cachedHits} cachedHits=${s.cachedHits}"
       )
     }
 
@@ -541,7 +541,7 @@ object Synth:
           modelLadder = ladder,
           sharedCostCapUsd = opts.maxCostUsd,
           sharedInputTokenCap = CegisBudget.Default.maxInputTokens * fbPlanSize,
-          sharedOutputTokenCap = opts.maxOutputTokens * fbPlanSize
+          sharedOutputTokenCap = opts.maxOutputTokens
         )
         val orch = new FallbackOrchestrator(
           provider,
@@ -554,7 +554,8 @@ object Synth:
           opts.dafnyTimeoutSec,
           opts.hintsEnabled
         )
-        runOrchestrationLoop(specFile, classifications, dafny, orch, opts, err, log)
+        runOrchestrationLoop(specFile, classifications, dafny, orch, opts, err, log).flatTap: _ =>
+          tracker.summary.flatMap(emitSummary(_, err))
 
   private def runOrchestrationLoop(
       specFile: String,

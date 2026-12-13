@@ -340,15 +340,18 @@ object Main
         if n > 0 then cats.data.Validated.valid(n)
         else cats.data.Validated.invalidNel(s"--max-iter must be > 0 (got $n)")
     val maxCost = Opts
-      .option[Double]("cost-cap-usd", "abort if cumulative LLM cost exceeds this many USD")
+      .option[Double](
+        "cost-cap-usd",
+        "maximum estimated USD for the command, checked before each provider request"
+      )
       .withDefault(1.00)
       .mapValidated: x =>
-        if x > 0.0 then cats.data.Validated.valid(x)
-        else cats.data.Validated.invalidNel(s"--cost-cap-usd must be > 0 (got $x)")
+        if x.isFinite && x > 0.0 then cats.data.Validated.valid(x)
+        else cats.data.Validated.invalidNel(s"--cost-cap-usd must be finite and > 0 (got $x)")
     val maxOutputTokens = Opts
       .option[Long](
         "max-output-tokens",
-        "abort if cumulative LLM output tokens for the op exceed this"
+        "maximum output token budget for the command, including retries"
       )
       .withDefault(50_000L)
       .mapValidated: n =>

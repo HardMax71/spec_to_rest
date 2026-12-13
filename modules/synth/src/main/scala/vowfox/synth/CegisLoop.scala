@@ -42,7 +42,8 @@ final class CegisLoop(
     tracker: Tracker,
     budget: CegisBudget,
     dafnyTimeoutSec: Int = 60,
-    withHints: Boolean = false
+    withHints: Boolean = false,
+    sharedBudget: Option[CegisBudget] = None
 ):
 
   def run(req: SynthRequest): IO[CegisOutcome] =
@@ -87,47 +88,77 @@ final class CegisLoop(
       history: CegisHistory,
       prevError: Option[VerifierError]
   ): IO[CegisOutcome] =
-    budgetCheck(history, i) match
-      case Some(reason) => IO.pure(CegisOutcome.Aborted(reason, history.lastBody, history))
-      case None =>
-        val prompt = i match
-          case 1 =>
-            PromptBuilder.initial(req.classification, req.header, req.skeleton, req.strategy)
-          case _ =>
-            (history.lastBody, prevError) match
-              case (Some(prev), Some(err)) =>
-                PromptBuilder.repair(
-                  req.classification,
-                  req.header,
-                  req.skeleton,
-                  prev,
-                  err,
-                  withHints
-                )
-              case _ =>
-                PromptBuilder.initial(req.classification, req.header, req.skeleton, req.strategy)
-        val llmReq = LlmRequest(
-          system = prompt.system,
-          userMessage = prompt.user,
-          model = req.model,
-          maxTokens = req.maxTokens,
-          temperature = req.temperature
-        )
-        provider.complete(llmReq).flatMap:
-          case Left(err)   => abort(AbortReason.ProviderFailed(err, i), history)
-          case Right(resp) => afterLlm(req, key, i, history, resp)
+    if i > budget.maxIterations then
+      abort(AbortReason.BudgetExhausted(BudgetKind.MaxIterations), history)
+    else
+      val prompt = i match
+        case 1 =>
+          PromptBuilder.initial(req.classification, req.header, req.skeleton, req.strategy)
+        case _ =>
+          (history.lastBody, prevError) match
+            case (Some(prev), Some(err)) =>
+              PromptBuilder.repair(
+                req.classification,
+                req.header,
+                req.skeleton,
+                prev,
+                err,
+                withHints
+              )
+            case _ =>
+              PromptBuilder.initial(req.classification, req.header, req.skeleton, req.strategy)
+      val llmReq = LlmRequest(
+        system = prompt.system,
+        userMessage = prompt.user,
+        model = req.model,
+        maxTokens = req.maxTokens,
+        temperature = req.temperature
+      )
+      val name = req.header.name
+      reserve(llmReq, name, history).flatMap:
+        case Left(reason) => abort(reason, history)
+        case Right(index) =>
+          def unconfirmed(reason: AbortReason) = abort(reason, history)
+
+          provider.complete(llmReq).flatMap:
+            case Left(err) => unconfirmed(AbortReason.ProviderFailed(err, i))
+            case Right(resp) =>
+              if resp.usage.inputTokens < 0 || resp.usage.outputTokens < 0 then
+                unconfirmed(AbortReason.InvalidRequestBound)
+              else
+                Pricing.cost(resp.usage, resp.model) match
+                  case None => unconfirmed(AbortReason.UnpricedModel(resp.model))
+                  case Some(cost) =>
+                    tracker.settle(index, resp, cost) *> afterLlm(req, key, i, history, resp, cost)
+
+  private def reserve(
+      request: LlmRequest,
+      name: String,
+      history: CegisHistory
+  ): IO[Either[AbortReason, Int]] =
+    Pricing.estimate(request) match
+      case Left(reason) => IO.pure(Left(reason))
+      case Right(estimate) =>
+        val prior = history.records
+        budget.check(
+          estimate,
+          prior.map(_.usage.inputTokens.toLong).sum,
+          prior.map(_.usage.outputTokens.toLong).sum,
+          prior.map(r => BigDecimal(r.costUsd)).sum
+        ) match
+          case Some(reason) => IO.pure(Left(reason))
+          case None =>
+            tracker.reserve(name, request.model, estimate, sharedBudget)
 
   private def afterLlm(
       req: SynthRequest,
       key: CacheKey,
       i: Int,
       history: CegisHistory,
-      resp: LlmResponse
+      resp: LlmResponse,
+      cost: Double
   ): IO[CegisOutcome] =
-    val cost     = Pricing.costOrZero(resp.usage, resp.model)
-    val opName   = classificationOperationName(req.classification)
-    val callRec  = CallRecord(opName, resp.model, resp.usage, cost, cached = false)
-    val recorded = tracker.record(callRec)
+    val opName = classificationOperationName(req.classification)
     val parsed =
       for
         block <- ResponseParser.extractCodeBlock(resp.text)
@@ -135,11 +166,11 @@ final class CegisLoop(
       yield (block, body)
     parsed match
       case Left(perr) =>
-        recorded *> malformedRetry(req, key, i, history, resp, cost, perr.message)
+        malformedRetry(req, key, i, history, resp, cost, perr.message)
       case Right((block, body)) =>
         DiffChecker.check(req.header, block) match
           case Left(diff) =>
-            recorded *> malformedRetry(
+            malformedRetry(
               req,
               key,
               i,
@@ -149,7 +180,7 @@ final class CegisLoop(
               s"${diff.message}\n${diff.diff}".strip
             )
           case Right(()) =>
-            recorded *> verifyAndContinue(req, key, i, history, resp, block, body, cost)
+            verifyAndContinue(req, key, i, history, resp, block, body, cost)
 
   // A malformed or contract-editing response is a counterexample like any
   // verifier failure: feed it back instead of aborting the run, and let the
@@ -200,11 +231,17 @@ final class CegisLoop(
       ResponseParser.helperSection(block, classificationOperationName(req.classification))
     ) match
       case Left(failure) =>
-        abort(AbortReason.SpliceFailed(failure.message, i), history)
+        abort(
+          AbortReason.SpliceFailed(failure.message, i),
+          history.add(IterationRecord(i, body, block, Nil, resp.usage, cost))
+        )
       case Right(fullDfy) =>
         verifier.verify(fullDfy, dafnyTimeoutSec).flatMap:
           case Left(backendErr) =>
-            abort(AbortReason.VerifierBackendFailure(backendErr, i), history)
+            abort(
+              AbortReason.VerifierBackendFailure(backendErr, i),
+              history.add(IterationRecord(i, body, fullDfy, Nil, resp.usage, cost))
+            )
           case Right(run) =>
             val errors      = run.implementationErrors(req.skeleton, Set(req.header.name))
             val record      = IterationRecord(i, body, fullDfy, errors, resp.usage, cost)
@@ -237,21 +274,6 @@ final class CegisLoop(
 
   private def abort(reason: AbortReason, history: CegisHistory): IO[CegisOutcome] =
     IO.pure(CegisOutcome.Aborted(reason, history.lastBody, history))
-
-  private def budgetCheck(history: CegisHistory, nextIteration: Int): Option[AbortReason] =
-    if nextIteration > budget.maxIterations then
-      Some(AbortReason.BudgetExhausted(BudgetKind.MaxIterations))
-    else
-      val totalIn  = history.records.map(_.usage.inputTokens.toLong).sum
-      val totalOut = history.records.map(_.usage.outputTokens.toLong).sum
-      val totalUsd = history.records.map(_.costUsd).sum
-      if totalIn >= budget.maxInputTokens then
-        Some(AbortReason.BudgetExhausted(BudgetKind.InputTokens))
-      else if totalOut >= budget.maxOutputTokens then
-        Some(AbortReason.BudgetExhausted(BudgetKind.OutputTokens))
-      else if totalUsd >= budget.maxCostUsd then
-        Some(AbortReason.BudgetExhausted(BudgetKind.Cost))
-      else None
 
   private def repeatedErrorCheck(
       history: CegisHistory,

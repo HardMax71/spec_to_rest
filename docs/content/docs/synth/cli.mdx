@@ -49,18 +49,36 @@ the cache key.
 | --- | ---: | --- |
 | `--max-tokens` | 16,384 | Output requested for one model call |
 | `--max-iter` | 8 | Iterations of a verification loop |
-| `--max-output-tokens` | 50,000 | Output budget across iterations |
+| `--max-output-tokens` | 50,000 | Output budget across the command |
 | `--cost-cap-usd` | 1.00 | Estimated cost budget in US dollars |
 | `--dafny-timeout` | 60 | Seconds for one Dafny verification |
 
-A loop can also stop after repeated errors or when it reaches the input
-token limit. Fallback can start additional loops. Review each operation in
-the batch report before adding retries.
+Before each provider call, `synth verify` and `synth verify-all` check whether
+the remaining budget can cover the prompt and the full `--max-tokens` reply.
+If the estimate is too high, try a smaller reply limit. A verified cache hit
+still works when no budget remains.
 
-The cost check uses a local [price table](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/vowfox/synth/Pricing.scala)
-and reported token usage. A completed call can take the estimate over the
-limit. An unknown price can count as zero. Use provider-side spending
-controls for a hard limit.
+For example, suppose a repair has `$0.02` left. A model priced at `$15` per
+million output tokens would cost about `$0.03` for 2,048 output tokens alone.
+The client declines that request before sending the prompt. Switching
+strategies, changing models or moving to the next operation in the same
+batch does not reset the cost cap.
+
+The client reserves one input token per UTF-8 byte in the two text messages
+plus 1,024 tokens for message framing. It looks up the model in a local
+[price table](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/vowfox/synth/Pricing.scala)
+and declines unpriced models. The summary distinguishes three numbers.
+
+- `preflight` sums the estimates made before sending requests. Each reply
+  releases the unused part, so the sum can exceed the cap.
+- `usageCost` prices the token counts reported by the provider.
+- `unconfirmed` keeps the full estimate for requests with no usable usage
+  report, including lost responses.
+
+These limits apply to the client's estimate. Tokenization, provider rates and
+account terms can change. Check [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+or [OpenAI pricing](https://developers.openai.com/api/docs/pricing/) and set
+provider-side spending controls for a hard billing limit.
 
 ## Keep experiments separate
 
