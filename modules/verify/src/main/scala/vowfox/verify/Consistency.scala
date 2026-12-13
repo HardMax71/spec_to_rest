@@ -35,10 +35,18 @@ enum CheckOutcome derives CanEqual:
   case Sat, Unsat, Unknown, Skipped
 
 object CheckOutcome:
-  def fromStatus(s: CheckStatus): CheckOutcome = s match
-    case CheckStatus.Sat     => Sat
-    case CheckStatus.Unsat   => Unsat
-    case CheckStatus.Unknown => Unknown
+  def fromStatus(s: CheckStatus): CheckOutcome =
+    interpret(s, counterexample = false)
+
+  private[verify] def interpret(s: CheckStatus, counterexample: Boolean): CheckOutcome =
+    val raw = s match
+      case CheckStatus.Sat     => Some(true)
+      case CheckStatus.Unsat   => Some(false)
+      case CheckStatus.Unknown => None
+    checkVerdict(counterexample, raw) match
+      case Some(true)  => Sat
+      case Some(false) => Unsat
+      case None        => Unknown
 
   def token(o: CheckOutcome): String = o match
     case Sat     => "sat"
@@ -869,10 +877,8 @@ object Consistency:
     for e <- operEnsures(op) do spanOf(e).foreach(out += _)
     out.result()
 
-  private def invertStatus(status: CheckStatus): CheckOutcome = status match
-    case CheckStatus.Unsat   => CheckOutcome.Sat
-    case CheckStatus.Sat     => CheckOutcome.Unsat
-    case CheckStatus.Unknown => CheckOutcome.Unknown
+  private def invertStatus(status: CheckStatus): CheckOutcome =
+    CheckOutcome.interpret(status, counterexample = true)
 
   private def soundnessSkipped(
       ir: service_ir,

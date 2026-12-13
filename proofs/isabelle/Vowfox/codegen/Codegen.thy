@@ -370,6 +370,8 @@ export_code
     trustRequires
     trustEnabled
     trustPreservation
+    preservationPlan
+    checkVerdict
     verifyEnumNames
     parseConventionValue
     synthConventionValue

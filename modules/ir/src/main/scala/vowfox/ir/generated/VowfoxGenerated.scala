@@ -1008,6 +1008,14 @@ object VowfoxGenerated {
       f: A
   ) extends dfs_state_ext[A]
 
+  sealed abstract class preservation_clause
+  final case class PreFacts(a: List[fact_decl])     extends preservation_clause
+  final case class PostFacts(a: List[fact_decl])    extends preservation_clause
+  final case class PreInvariants(a: List[expr])     extends preservation_clause
+  final case class Preconditions(a: List[expr])     extends preservation_clause
+  final case class StepWithFrame(a: operation_decl) extends preservation_clause
+  final case class NegatedPost(a: invariant_decl)   extends preservation_clause
+
   sealed abstract class convention_ir_diagnostic
   final case class PartialIndexFieldMissing(a: String, b: String) extends convention_ir_diagnostic
   final case class TestStrategyFieldMissing(a: String, b: String, c: String)
@@ -13773,6 +13781,13 @@ object VowfoxGenerated {
     case (uu, (t, uv)) :: rest => t :: targetsOf(rest)
   }
 
+  def checkVerdict(counterexample: Boolean, x1: Option[Boolean]): Option[Boolean] =
+    (counterexample, x1) match {
+      case (counterexample, None) => None
+      case (counterexample, Some(sat)) =>
+        Some[Boolean](!equal_bool(sat, counterexample))
+    }
+
   def enumDeclName(x0: enum_decl): String = x0 match {
     case EnumDeclFull(n, uu, uv) => n
   }
@@ -16178,6 +16193,20 @@ object VowfoxGenerated {
   def operationEnsures(x0: operation_decl): List[expr] = x0 match {
     case OperationDeclFull(uu, uv, uw, ux, ensures, uy, uz) => ensures
   }
+
+  def preservationPlan(
+      op: operation_decl,
+      ivd: invariant_decl,
+      ir: service_ir
+  ): List[preservation_clause] =
+    List(
+      PreFacts(svcFacts(ir)),
+      PostFacts(svcFacts(ir)),
+      PreInvariants(invariantBodies(ir)),
+      Preconditions(operationRequires(op)),
+      StepWithFrame(op),
+      NegatedPost(ivd)
+    )
 
   def classifyAlloyIdentifier(
       name: String,
