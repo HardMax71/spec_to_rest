@@ -653,6 +653,45 @@ class CliSmokeTest extends CatsEffectSuite:
     assertEquals(ColorMode.parse("never").toOption, Some(ColorMode.Off))
     assert(ColorMode.parse("rainbow").isLeft)
 
+  test("regeneration plans and removes only unmodified, obsolete relation checks"):
+    tempOutPath.use: out =>
+      import java.nio.file.Files
+      val spec   = out.resolveSibling("library.spec")
+      val checks = out.resolve("checks/relations.sql")
+      val opts =
+        CompileOptions("go-chi-sqlite", out.toString, ignoreVerify = true, withTests = false)
+      def source(mult: String) = IO.blocking:
+        Files.writeString(
+          spec,
+          s"""service Library {
+                                 |  entity Reader { id: Int }
+                                 |  entity Book { id: Int }
+                                 |  state { picks: Reader -> $mult Book }
+                                 |}""".stripMargin
+        )
+      for
+        _        <- source("some")
+        _        <- Compile.run(spec.toString, opts, log).assertEquals(ExitStatus.Ok)
+        original <- IO.blocking(Files.readString(checks))
+        _        <- source("set")
+        _        <- Compile.run(spec.toString, opts.copy(dryRun = true), log).assertEquals(ExitStatus.Ok)
+        _ <- IO.blocking:
+               assertEquals(Files.readString(checks), original)
+               assert(Plan.classify(Nil, out).exists(_.action == FileAction.Delete))
+               Files.write(checks, Array(0xff.toByte))
+               assertEquals(Plan.staleChecks(Nil, out), None)
+               Files.writeString(checks, original + "-- edited\n")
+               assertEquals(Plan.staleChecks(Nil, out), None)
+               Files.writeString(checks, original)
+        _   <- Compile.run(spec.toString, opts, log).assertEquals(ExitStatus.Ok)
+        _   <- IO.blocking(assert(!Files.exists(checks)))
+        diff = DiffOptions(opts.target, opts.outDir, ignoreVerify = true, withTests = false)
+        _   <- Diff.run(spec.toString, diff, log).assertEquals(ExitStatus.Ok)
+        _   <- IO.blocking(Files.writeString(checks, original))
+        _   <- Diff.run(spec.toString, diff, log).assertEquals(ExitStatus.Violations)
+        _   <- IO.blocking(assertEquals(Files.readString(checks), original))
+      yield ()
+
   test("Plan.classify treats missing outRoot files as Create"):
     tempOutPath.use: outDir =>
       IO.blocking {

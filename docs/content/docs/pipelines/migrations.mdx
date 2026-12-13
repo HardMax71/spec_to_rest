@@ -86,3 +86,45 @@ For a new required field, decide how to populate existing rows before
 enforcing `NOT NULL`. A staged change can start with an optional column like
 `note`. Test rollback with representative data. Recreating a column cannot
 recover the notes removed by a downgrade.
+
+## Relation constraints
+
+For `picks: Reader -> some Book`, the migration creates `rel_picks`. A row
+links one reader to one book. Foreign keys on `source_id` and `target_id`
+require both rows to exist. Enable foreign keys on every SQLite connection.
+
+| Declaration | Unique key | Can a reader have no picks? | Deleting a referenced book |
+| --- | --- | --- | --- |
+| `one` | Reader | No | Blocked |
+| `lone` | Reader | Yes | Removes the link |
+| `some` | Reader and book together | No | Blocked |
+| `set` | Reader and book together | Yes | Removes the link |
+
+Deleting the reader removes their links. With `some`, you must unlink a
+referenced book before deleting it, even if the reader already has another
+book. For `one`, change the target of the existing row when replacing a book.
+
+### Before committing
+
+Generated entity handlers leave link maintenance to the application. For
+`one` and `some`, create a reader and its first pick in one transaction.
+Run the queries in `checks/relations.sql` on that connection after changing
+readers or links. Each result must be empty. Roll back if a reader lacks a
+pick. The same check catches moving or deleting a reader's last pick.
+Serialize writers for the same reader or use serializable transactions with
+retries so two concurrent removals cannot each rely on the other pick.
+
+A scalar key such as `CopyId` has no source table to reference. Check the
+key type, domain and number of values in the operation. For collection
+fields, validate the entire replacement value, including element types,
+set uniqueness and membership in any referenced registry. Check deletions
+against those collections as well. A JSON column cannot enforce those rules.
+
+### Upgrading an existing relation
+
+Backfill links from earlier foreign keys or junction tables before dropping
+them. When narrowing to a single target, resolve duplicate sources before
+adding the unique index. When making targets mandatory, supply missing
+targets and run the generated checks before switching writers. Inspect
+foreign key changes in the migration. On SQLite a change to the deletion
+policy needs a table rebuild. Rehearse the copy and rollback on a snapshot.
