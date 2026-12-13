@@ -413,10 +413,7 @@ private[z3] trait RelationFrames:
     emitUnmentionedFieldFrames(ctx, info, fieldUpdateKeyExprs)
     if analysis.removedKeys.nonEmpty && analysis.fieldUpdatedKeys.isEmpty then
       val guards = operRequires(op) ++ operEnsures(op)
-      val allIn = analysis.removedKeys.forall(k =>
-        hasMembershipSideCond(guards, k, stateName, BIn())
-      )
-      if allIn then
+      guardedKeyCount(guards, analysis.removedKeys, stateName, BIn()).foreach: count =>
         val preCardName  = ctx.cardinalityNameFor(stateName, StateMode.Pre)
         val postCardName = ctx.cardinalityNameFor(stateName, StateMode.Post)
         if ctx.funcs.contains(preCardName) || ctx.funcs.contains(postCardName) then
@@ -427,7 +424,7 @@ private[z3] trait RelationFrames:
             Z3Expr.App(postCardName, Nil),
             Z3Expr.Arith(
               ArithOp.Sub,
-              List(Z3Expr.App(preCardName, Nil), Z3Expr.IntLit(BigInt(analysis.removedKeys.length)))
+              List(Z3Expr.App(preCardName, Nil), Z3Expr.IntLit(BigInt(count)))
             )
           )
     else if analysis.removedKeys.isEmpty && analysis.fieldUpdatedKeys.nonEmpty then
@@ -558,9 +555,7 @@ private[z3] trait RelationFrames:
       if !referencesPreRelation(left, relName) then None
       else
         extractInsertKeys(right).flatMap: keys =>
-          if keys.forall(k => hasMembershipSideCond(guards, k, relName, BNotIn())) then
-            Some(keys.length)
-          else None
+          guardedKeyCount(guards, keys, relName, BNotIn())
     case _ => None
 
   private[z3] def deleteDeltaWithSideCond(
@@ -572,13 +567,27 @@ private[z3] trait RelationFrames:
       if !referencesPreRelation(left, relName) then None
       else
         extractKeySet(right).flatMap: keys =>
-          if keys.forall(k => hasMembershipSideCond(guards, k, relName, BIn())) then
-            Some(keys.length)
-          else None
+          guardedKeyCount(guards, keys, relName, BIn())
     case _ => None
 
   private[z3] def extractInsertKeys(expr: expr): Option[List[expr]] =
     extractMapEntries(expr).map(_.map(_.key)).orElse(extractKeySet(expr))
+
+  private def guardedKeyCount(
+      guards: List[expr],
+      keys: List[expr],
+      relName: String,
+      op: bin_op
+  ): Option[Int] =
+    // Two different inputs may denote the same key. Membership alone cannot prove distinctness.
+    val distinct = keys.map(stripSpans).distinct
+    val knownCount = distinct.size <= 1 || distinct.forall {
+      case IntLitF(_, _) => true
+      case _             => false
+    }
+    Option.when(knownCount && distinct.forall(k => hasMembershipSideCond(guards, k, relName, op)))(
+      distinct.size
+    )
 
   private[z3] def hasMembershipSideCond(
       guards: List[expr],
@@ -601,7 +610,7 @@ private[z3] trait RelationFrames:
     case _ => false
 
   private[z3] def exprStructurallyEqual(a: expr, b: expr): Boolean =
-    a == b
+    stripSpans(a) == stripSpans(b)
 
   final private[z3] case class PrimedRelEq(rhs: expr)
 
