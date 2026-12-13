@@ -607,7 +607,7 @@ object Paths:
       case _: Replace | _: PartialUpdate => true
       case _                             => false
     if isGetOrDelete then None
-    else if op.endpoint.bodyParams.isEmpty then None
+    else if op.endpoint.bodyParams.isEmpty && !(op.idempotencyKey && isCreate) then None
     else if isCreate || isKindCreate then
       Some(componentBody(entity.createSchemaName))
     else if isKindReplaceOrPartialUpdate then

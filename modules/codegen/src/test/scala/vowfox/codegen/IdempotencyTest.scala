@@ -25,6 +25,11 @@ class IdempotencyTest extends CatsEffectSuite:
         val migration = files("alembic/versions/001_initial_schema.py")
         assert(migration.contains("vowfox_idempotency"), migration)
         assert(migration.contains("scope_hash"))
+        assert(migration.contains("idx_vowfox_idempotency_expires_at"))
+        val replay = files("app/idempotency.py")
+        assert(replay.contains("scope = _digest([issuer, subject, operation, key])"))
+        assert(replay.contains("if previous != payload:"))
+        assert(replay.contains("HTTPException(status_code=409"))
         val router = files("app/routers/loans.py")
         assertEquals(router.linesIterator.count(_.contains("await run_once(")), 2)
         assert(!files("app/services/loan.py").contains("self._session.commit()"))
@@ -53,8 +58,16 @@ class IdempotencyTest extends CatsEffectSuite:
     yield
       List("go-chi-sqlite", "ts-express-postgres", "python-fastapi-mysql").foreach: target =>
         assert(IdempotencySupport.unsupported(Annotate.buildProfiledService(ir, target)).isDefined)
-      val profiled = Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
-      val public   = profiled.copy(operations = profiled.operations.map(_.copy(requiresAuth = Nil)))
+      val profiled  = Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      val overrides = List((PUT(), 201), (POST(), 409), (POST(), 204))
+      overrides.foreach: (method, status) =>
+        val invalidRequest = profiled.copy(operations =
+          profiled.operations.filter(_.operationName == "CreateLoan").map(op =>
+            op.copy(endpoint = op.endpoint.copy(method = method, successStatus = status))
+          )
+        )
+        assert(IdempotencySupport.unsupported(invalidRequest).isDefined)
+      val public = profiled.copy(operations = profiled.operations.map(_.copy(requiresAuth = Nil)))
       assert(IdempotencySupport.unsupported(public).exists(_.contains("JWT")))
       val incompatible = Annotate.buildProfiledService(explicit, "python-fastapi-postgres")
       assert(

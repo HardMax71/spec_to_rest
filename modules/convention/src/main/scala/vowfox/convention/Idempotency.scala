@@ -24,5 +24,5 @@ object Idempotency:
       "scope_hash",
       Nil,
       Nil,
-      Nil
+      List(IndexSpec("idx_vowfox_idempotency_expires_at", List("expires_at"), false, None))
     )
