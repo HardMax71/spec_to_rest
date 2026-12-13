@@ -21,22 +21,31 @@ Whether it solves more of this project's difficult cases is an empirical questio
 
 ## What the studies measure
 
-[DafnyCOMP](https://proceedings.iclr.cc/paper_files/paper/2026/file/c04d37be05ba74419d2d5705972a9d64-Paper-Conference.pdf)
-examines reasoning across multiple functions. The ICLR 2026 paper separates independent
-sampling from turns with verifier feedback. The chain results illustrate how hard it
-can be to supply sufficient contracts for callers. Use the paper's protocol when
-comparing figures. The [preprint](https://arxiv.org/abs/2509.23061) and conference
-version report different experiments.
+The decision record mislabels one result. In the [September 2025
+preprint, section 4.3](https://arxiv.org/pdf/2509.23061v1#page=7),
+**3.69% is the mean verified rate at Pass@8**. The paper reports an average
+gain of 0.8 percentage points from four samples to eight. Calling 3.69%
+Pass@1 or multiplying 7% by the number of operations in a service gives
+a misleading forecast.
 
-[Re:Form](https://arxiv.org/abs/2507.16331) studies training with formal reasoning
-signals. Changing the training procedure and giving an existing model another prompt
-are two different interventions.
+The [ICLR 2026 paper, tables 1 and 2](https://proceedings.iclr.cc/paper_files/paper/2026/file/c04d37be05ba74419d2d5705972a9d64-Paper-Conference.pdf#page=7)
+uses a revised protocol. On 300 chains, the best verified rate with eight
+independent samples was 2%. For three selected models, turn three of
+verifier-guided repair reached 3.00% to 9.67%. The first turn counts toward
+the three. Each later turn receives the previous answer and its errors.
+Neither table tests a choice between two repairs for the same failed operation.
 
-[DafnyPro](https://arxiv.org/abs/2601.05385) works on verification annotations for
-programs with existing logic. It studies a guard against changes to that logic,
-removal of unnecessary annotations and reusable hints. In our experiment the candidate
-body can change. Keeping the contract fixed is essential to knowing whether the new
-body solves the original task.
+Two other results in the decision record answer different questions.
+
+- [Re:Form v4, figure 8](https://arxiv.org/pdf/2507.16331v4#page=13)
+  reports 14.0% Pass@1 on 300 out-of-domain programs for a 14B model
+  after reinforcement learning. The supervised baseline scored 8.3%.
+  The intervention changes the model weights.
+- [DafnyPro v1, section 4](https://arxiv.org/pdf/2601.05385v1#page=4)
+  adds annotations to existing programs. The headline 16 percentage
+  points concern a system with several changes, including pruning and
+  hints. We cannot assign that entire gain to hints or extrapolate it
+  to generating an operation body.
 
 ## The denominator that matters
 
@@ -54,17 +63,62 @@ flowchart TD
   D --> E["Compare paired outcomes and cost"]
 ```
 
-## A fair comparison
+## What we could reproduce
 
-Freeze the spec, surrounding declarations, model version, verifier and remaining
-budget at the point of failure. Give both branches the same failed attempt. Charge
-the decomposition branch for designing helper contracts, generating the helpers and
-checking the caller. Reject a solution that assumes an unproved helper.
+The [archived cache](https://github.com/HardMax71/vowfox/tree/a4acb2f791e6251ade89969ff2885e5454bd0cec/fixtures/synth-cache)
+contains 30 verified entries and one fallback skeleton. Entries can refer to
+different versions of one operation. The skeleton records six attempts on
+`CreateDraftOrder`, ending with a repeated postcondition violation. It
+preserves the original contract and invariants, but omits the last rejected
+body, full diagnostic and remaining budget. **Zero failures qualify for
+an exact replay.** The rescue rate and its uncertainty remain unknown.
 
-Report four counts. Both methods succeeded, hints alone succeeded, decomposition
-alone succeeded, or neither succeeded. Publish the failed obligations and cost per
-additional success. Repeat enough times to distinguish a useful gain from sampling
-noise. Include the number of cases that never reached this experiment.
+We can still test whether the same obligation admits both proof shapes.
+We took the declarations and original method header from that skeleton,
+stopping before its placeholder. The [two handwritten repairs](https://github.com/HardMax71/vowfox/tree/35528f8819715d23df5c0436ed74354a8b4b7ffc/fixtures/research/decomposition)
+use the same constructor values and updates. One inserts the order directly.
+The other proves `MakeDraft` and `StoreDraft` separately and uses their
+contracts to prove `CreateDraftOrder`.
+
+Each arm had one candidate, one local Dafny 4.11.0 invocation, one core,
+a 30-second limit per verification task and a 35-second wall-clock limit.
+Neither used a model, retries or paid tokens.
+
+| Handwritten candidate | Verified scopes | Errors | Solver resource count, whole file | Elapsed |
+| --- | ---: | ---: | ---: | ---: |
+| Inline | 10 | 0 | 4,624,071 | 4.37 s |
+| Split | 13 | 0 | 4,634,605 | 4.27 s |
+
+Both passed on the only available contract. Neither won a pair.
+The split proof reduced the parent's own solver work, but the helpers
+accounted for most of the difference. One timing sample cannot establish
+a speed advantage. This check measures feasibility and excludes the human
+effort to design the helpers. **Keep the current fallback order.**
+
+## How to compare repairs
+
+Freeze the spec, declarations, model version, verifier, prompt and remaining
+budget at the first qualifying failure. Save the failed candidate and
+diagnostic together. Count excluded failures by reason, including timeouts
+and missing records. Start each arm from that same checkpoint.
+
+1. Continue the existing repair loop with category hints on one method.
+2. In the other arm, propose named helpers with contracts, verify each
+   implementation, then check the caller against the untouched parent
+   contract. Reject missing or unproved methods, weakened conditions,
+   assumptions and timeouts.
+
+Give each arm the same limits on requests, tokens, estimated cost and
+elapsed time. Charge planning, retries, helper proofs and the final check
+to that arm. Keep caches separate. Repeat with matched seeds where the
+provider permits, and treat repeats on one operation as one group.
+
+Report both wins, inline-only wins, split-only wins and joint failures.
+Divide split-only wins minus inline-only wins by the number of eligible
+pairs. Resample whole operations for a paired 95% interval. Publish failures,
+total spend and added cost per extra verification when the gain is positive.
+Revisit the decision when the interval supports a positive gain on held-out
+operations under the agreed budget.
 
 For the library, keep the same two independent checks on the final result. Can Ann
 jump the queue? Did the loan for copy 8 survive? A smaller method is useful only if
