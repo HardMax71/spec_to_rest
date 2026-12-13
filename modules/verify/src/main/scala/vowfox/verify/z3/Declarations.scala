@@ -13,6 +13,10 @@ import scala.collection.mutable
 private[z3] trait Declarations:
   this: ExpressionEncoder & Z3EncodingSupport =>
   private[z3] def declareBase(ctx: TranslateCtx, ir: service_ir): Unit =
+    declareSchema(ctx, ir)
+    emitServiceFacts(ctx, ir)
+
+  private[z3] def declareSchema(ctx: TranslateCtx, ir: service_ir): Unit =
     svcPredicates(ir).foreach(p => ctx.predicateNames += prdName(p))
     for e <- svcEnums(ir) do declareEnum(ctx, e)
     for t <- svcTypeAliases(ir) do declareTypeAlias(ctx, t)
@@ -20,11 +24,13 @@ private[z3] trait Declarations:
     svcState(ir).foreach(s => declareState(ctx, s))
     for t <- svcTypeAliases(ir) do emitTypeAliasConstraint(ctx, t)
     for e <- svcEntities(ir) do emitEntityAssertions(ctx, e)
-    emitServiceFacts(ctx, ir)
 
   private[z3] def emitServiceFacts(ctx: TranslateCtx, ir: service_ir): Unit =
+    emitFacts(ctx, ir, svcFacts(ir))
+
+  private[z3] def emitFacts(ctx: TranslateCtx, ir: service_ir, facts: List[fact_decl]): Unit =
     // A fact cannot see the operation's inputs, even if a parameter shadows a state field.
-    for fact <- svcFacts(ir) do
+    for fact <- facts do
       val body = fctBody(fact)
       ctx.factSpan = fctSpan(fact)
       ServiceFacts.stateError(ir, body).foreach(msg => fail(ctx, msg))

@@ -47,11 +47,65 @@ states as a separate assumption for the postconditions. For a pair of states
 that satisfies this relation, the translated query holds exactly when the
 final invariant is false.
 
-That last step depends on which states the search covers. To rule out a loan
-to Cy, the searched models must include the corresponding transition. The
-proof leaves the mapping of pre-state and post-state variables, extra frame
-constraints, query serialization and the solver's answer to be checked
-separately. A skipped check or a timeout gives no such guarantee.
+The Scala verifier runs the exported `preservationPlan`. It asserts facts in
+both states, all initial invariants and the preconditions. It then encodes
+the operation with its frame and negates just the selected final invariant.
+Only the preconditions and transition see the operation's inputs. A parameter
+called `readers` cannot change what `readers` means in an invariant.
+`plan_iff_counterexample` proves that interpreting these clauses gives the
+counterexample condition above. The exported `checkVerdict` converts the raw
+solver answer into a result for the check.
+
+For `preservation_from_reported_pass`, consider an arbitrary legal borrowing
+step. Its two states and parameter values must occur in the model space.
+If the step violated membership, the corresponding encoded query would have
+a solution. A sound UNSAT response therefore rules out that violation.
+A skipped check or an undecided solver response cannot supply this premise.
+
+## Trust ledger
+
+A witness search needs a model that corresponds to a real example. To use
+an UNSAT answer in a counterexample search, every real violation must have a
+corresponding model. The two directions place different demands on the bridge.
+For example, adding an extra constraint can hide a violation. Dropping a
+constraint can create an impossible witness.
+
+| Check | Backend | What a pass should establish |
+| --- | --- | --- |
+| Global | Z3 or Alloy | A state satisfies all facts and invariants. |
+| Requires | Z3 or Alloy | Some state and inputs satisfy the facts and preconditions. |
+| Enabled | Z3 or Alloy | Such a witness also satisfies the initial invariants. |
+| Feasibility | Z3 or Alloy | At least one admissible call has outputs and a successor satisfying the contract and frame. |
+| Realizability | Z3 | For every admissible initial state and input pair, at least one legal result exists. |
+| Preservation | Z3 or Alloy | No admissible transition violates the chosen final invariant. |
+| Temporal `always` | Alloy | Every state in scope satisfying the facts and invariants satisfies the predicate. |
+| Temporal `eventually` | Alloy | Some state in scope satisfies the facts, invariants and predicate. |
+
+Alloy claims are limited to the configured scope. For `verify`, the exported
+verdict function handles both polarities. SAT passes a witness search and
+UNSAT passes a counterexample search. The report's `sat` outcome means the
+check passed after that conversion. A reported `unknown` remains undecided.
+
+Only Z3 preservation has the conditional whole-check theorem above. Extending
+it to the other rows still requires a proof of each query's construction,
+including the quantifier order for realizability. These dependencies remain
+outside the theorem even for preservation.
+
+- The parser and type checker must identify the intended declarations. Import
+  resolution, inlining and other rewrites must preserve the contract and scopes.
+- The handwritten bridge must represent each legal state and input. Sorts,
+  refinements, primed names, unchanged fields and relation cardinality must
+  agree with the source semantics. The proof assumes the two-state relation.
+- Serialization and the solver must preserve the query and its verdict.
+  The theorem assumes sound UNSAT answers. A witness also needs correct
+  model decoding. The Alloy translation and bounded search need separate proofs.
+- Generated handlers, storage and transactions must implement the specified
+  transition. Passing a specification check supplies no implementation proof.
+
+CI [compares a fresh extraction](/design/isabelle-proofs/building-and-extending)
+with the checked-in Scala. `PreservationPlanTest` checks the emitted assertions,
+including a parameter that shares a state field's name, and exercises SAT,
+UNSAT and unknown in both directions.
 
 ## Find the right session
 

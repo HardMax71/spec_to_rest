@@ -15,11 +15,13 @@ assumptions.
 
 [PreservationQuery.thy](Vowfox/soundness/PreservationQuery.thy) uses
 [verifier dispatch](Vowfox/codegen/VerifierDispatch.thy) and an explicit relation between the two
-models for postconditions. Its corollary requires the search to cover the transition and to find no
-counterexample in any searched model. Review parsing, state encoding, frames, solver behavior and
-generated applications separately. The [code generator](Vowfox/codegen/Codegen.thy) exports
-datatypes, translation and selected compiler functions to Scala. The source and target evaluators
-are used inside Isabelle.
+models for postconditions. `plan_iff_counterexample` connects the executable clause list to this
+query. `preservation_from_reported_pass` combines it with the exported verdict function under
+explicit model coverage, bridge and solver assumptions. See the
+[trust ledger](../../docs/content/docs/design/isabelle-proofs/session-layout.mdx#trust-ledger) for
+the remaining obligations. The [code generator](Vowfox/codegen/Codegen.thy) exports datatypes,
+translation and selected compiler functions to Scala. The source and target evaluators are used
+inside Isabelle.
 
 ## Build
 
