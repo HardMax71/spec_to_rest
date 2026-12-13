@@ -19,6 +19,7 @@ A method override changes the request method and leaves the classification intac
 | --- | --- | --- |
 | M10 | A transition rule names this operation after `via`. | `POST` |
 | M5 | A postcondition has the form `key not in relation'`. | `DELETE` |
+| M6 (Scala) | The operation inserts a new child in a single existing parent’s collection. | `POST` |
 | M1 | A state field changes and the engine detects an insertion without an existing-key requirement on that relation. | `POST` |
 | M7 | No detected changes and more than three `Option` inputs. | `GET` |
 | M2 | Any other read. | `GET` |
@@ -26,7 +27,6 @@ A method override changes the request method and leaves the classification intac
 | M3 | For a remaining update, the first recognized `with` assigns at least as many fields as the target entity declares. | `PUT` |
 | M4 | Other updates, including cases where either field count is unavailable. | `PATCH` |
 
-M6 (`CreateChild`) is reserved. Specify nested paths with `http_path`.
 M8 (`SideEffect`) is the final `POST` fallback in the decision tree.
 The preceding branches cover the current combinations of signals. Two keys
 or two affected entities alone won't select M8.
@@ -38,7 +38,7 @@ look for an addition containing `pre(s)` on the right of `s' = ...`. For the fir
 such field, a requirement of the form `k in s` suppresses the creation signal
 for that relation. This is a match on the relation name. It doesn't prove that the
 two keys are equal. Likewise, the `with` count doesn't prove that a client replaces
-every field. [Classify.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/Classify.thy) defines the decision order.
+every field. [Classify.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/Classify.thy) defines the general decision order. The Scala classifier recognizes nested creation before applying the ordinary insertion and update rules.
 
 ### Synthesis strategy
 
@@ -88,17 +88,39 @@ the type predicates and the method header. A generated predicate with a body of
 or regex constraint. Inspect both the [worked translation](/examples/borrow.dfy) and
 [its limits](/synth/realizability).
 
+### Nested creation
+
+The [order example](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/ecommerce.spec)
+adds a line item and adjusts inventory. Which entity owns the new item?
+The postcondition gives the answer. It adds a newly constructed `LineItem`
+to the order's existing `items` set and writes the order back under the
+same key. M6 derives `POST /orders/{order_id}/items`. The client sends
+`sku` and `quantity` in the body. The route supplies `order_id`.
+
+The classifier looks for a required existing key, a single-entry map
+update at that key, and a `with` assignment that adds a singleton containing
+a new entity built with the parent key. It follows local names and an
+output bound to the updated parent. Moving an existing item between
+collections does not establish creation. If several collections qualify,
+the compiler keeps the ordinary classification. It warns unless you select
+a route with `http_path`. A conflicting method and path is an error, even if
+the placeholder names differ.
+
+This rule selects the endpoint. The implementation still needs to satisfy
+the other updates, including inventory changes.
+
 ### Paths and status codes
 
 [Path.scala](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/vowfox/convention/Path.scala) uses the entity's pluralized path segment when
 an entity is available. The operation name in kebab case is the fallback.
-The classifier first searches the primed state fields in declaration order
+Outside M6, the classifier first searches the primed state fields in declaration order
 for an entity, including explicitly preserved fields. With a state block,
 it can also use an operation output to find the entity.
 
 | Classification | Path pattern |
 | --- | --- |
 | Create | `/loans` |
+| Create child | `/orders/{order_id}/items` |
 | Read, filtered read, update or delete | `/loans/{copy}` with an ID input, otherwise `/loans` |
 | Batch mutation | `/loans/batch` |
 | Transition | `/loans/{copy}/renew` or `/loans/renew` without an ID |
@@ -210,7 +232,7 @@ returns an array, ordered by ID, with `limit` and `offset` defaulting to 50 and
 The two alias-keyed state relations do not add foreign keys.
 
 The [order fixture](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/ecommerce.spec)
-sets the nested item routes and `POST /orders/{order_id}/payments` explicitly.
+sets the item routes and `POST /orders/{order_id}/payments` explicitly. Removing the three `AddLineItem` overrides leaves its route and status unchanged.
 Its PostgreSQL migration has five entity tables and `service_state`. The
 `orders.items` column is `JSONB` even though `line_items` has its own table.
 The [payment guard](/spec-language#transitions-and-time) compares the incoming

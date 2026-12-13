@@ -17,8 +17,9 @@ lives in the [changelog](https://github.com/HardMax71/vowfox/blob/main/CHANGELOG
 [An editor service](https://github.com/HardMax71/vowfox/issues/580) would bring
 [diagnostics](/spec-language#structural-lints) and navigation to a working file.
 [Relation closure](/spec-language#relation-closure) supports bounded verification.
-Generated services still need a runtime implementation. Another open question is
-[a consistent clock](https://github.com/HardMax71/vowfox/issues/565).
+Generated services still need a runtime implementation. The
+[operation clock](/spec-language#operation-time) keeps a single call consistent.
+Ordering across calls remains an application concern.
 
 ## Verification capabilities
 
@@ -43,7 +44,7 @@ distinguishes a completed run from one with skipped or undecided checks.
 
 | If you need | Follow |
 | --- | --- |
-| Borrow and return routes with explicit parent resources | [Nested creation](https://github.com/HardMax71/vowfox/issues/570) |
+| Borrow and return routes with explicit parent resources | [Nested creation](/design/convention-engine#nested-creation) |
 | The same refusal across frameworks | [Precondition failures](https://github.com/HardMax71/vowfox/issues/575) |
 | A clear inventory of missing service bodies | [Operation coverage](https://github.com/HardMax71/vowfox/issues/576) |
 | Consistent checks from input to persistence | [Refinement coverage](/spec-language#refinement-coverage) and [relation constraints](/pipelines/migrations#relation-constraints) |

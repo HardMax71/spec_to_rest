@@ -165,6 +165,7 @@ object EmitTs:
       stateReady = irStateFields(profiled.ir).isEmpty || bridgePlan.isRight,
       hasState = bridgePlan.toOption.exists(_.hasState),
       hasInv = irStateFields(profiled.ir).nonEmpty,
+      usesClock = opts.dafnyKernel.exists(_.usesClock),
       ir = profiled.ir
     )
 
@@ -306,7 +307,10 @@ object EmitTs:
         s"$pkg/adapter.ts",
         engine.renderAny(
           templates.dafnyAdapter,
-          Map("configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl))
+          Map(
+            "configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl),
+            "usesClock"         -> kernel.usesClock
+          )
         )
       )
       // tsc does not copy the non-TS `.cjs` kernel into `dist/`, so `npm start` (which runs the
@@ -671,7 +675,8 @@ object EmitTs:
           "someOrNone",
           "stringFromDafny",
           "stringToDafny",
-          "valueOrNull"
+          "valueOrNull",
+          "withOperationTime"
         ).filter(n => fns.contains(n + "(") || fns.contains(n + "."))
         val lines = List.newBuilder[String]
         if fns.contains("HttpError(") then
@@ -799,6 +804,7 @@ object EmitTs:
       stateReady: Boolean,
       hasState: Boolean,
       hasInv: Boolean,
+      usesClock: Boolean,
       ir: ServiceIRFull
   )
 
@@ -1224,7 +1230,10 @@ object EmitTs:
                 s"    throw new HttpError($guardStatus, '$guardDetail');",
                 "  }"
               )
-        val header = s"export const $handlerName = async ($sig): Promise<$returnType> => {"
+        val signature = s"export const $handlerName = async ($sig): Promise<$returnType> =>"
+        val (header, end) = if kernelCtx.usesClock then
+          (s"$signature withOperationTime(async () => {", "});")
+        else (s"$signature {", "};")
         val fn =
           if kernelCtx.hasState then
             val steps =
@@ -1237,10 +1246,10 @@ object EmitTs:
             (header ::
               "  return prisma.$transaction(async (tx) => {" ::
               steps.map("    " + _) :::
-              List("  });", "};")).mkString("\n")
+              List("  });", end)).mkString("\n")
           else
             (header :: "  const state = makeState();" ::
-              invCheck ::: guardCheck ::: bodyLines ::: List("};")).mkString("\n")
+              invCheck ::: guardCheck ::: bodyLines ::: List(end)).mkString("\n")
         val routeArgs =
           (endpoint.pathParams.map(p => toCamelCase(p.name)) ++
             endpoint.queryParams.map(p =>

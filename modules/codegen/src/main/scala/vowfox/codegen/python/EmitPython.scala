@@ -147,6 +147,7 @@ final private case class ServiceTemplateImports(
     schemas: List[String],
     needsModelImport: Boolean,
     needsDafnyKernel: Boolean,
+    usesClock: Boolean,
     needsStateBridge: Boolean,
     needsAny: Boolean,
     adapterImports: List[String],
@@ -239,9 +240,10 @@ object EmitPython:
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
       entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
 
-      val imports        = collectEntityImports(entity, dialect)
-      val routerImports  = collectRouterImports(entity, entityOps)
-      val serviceImports = collectServiceImports(entity, entityOps)
+      val imports       = collectEntityImports(entity, dialect)
+      val routerImports = collectRouterImports(entity, entityOps)
+      val serviceImports =
+        collectServiceImports(entity, entityOps, opts.dafnyKernel.exists(_.usesClock))
 
       val entitySnake = Naming.toSnakeCase(entity.entityName)
       val routerSnake = Naming.toSnakeCase(Naming.pluralize(entity.entityName))
@@ -1134,7 +1136,8 @@ object EmitPython:
 
   private def collectServiceImports(
       entity: ProfiledEntity,
-      operations: List[EnrichedOperation]
+      operations: List[EnrichedOperation],
+      usesClock: Boolean
   ): ServiceTemplateImports =
     var needsSelect      = false
     var needsSaDelete    = false
@@ -1186,6 +1189,7 @@ object EmitPython:
       schemas = schemaSet.toList.sorted,
       needsModelImport = needsModelImport,
       needsDafnyKernel = needsDafnyKernel,
+      usesClock = usesClock && needsDafnyKernel,
       needsStateBridge = kernelOps.exists(_.kernelHasState),
       needsAny =
         kernelOps.exists(o => o.serviceReturnAnnotation.contains("Any") || o.kernelHasState),

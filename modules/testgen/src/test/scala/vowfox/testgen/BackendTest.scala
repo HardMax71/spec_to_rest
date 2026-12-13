@@ -243,12 +243,12 @@ class BackendTest extends CatsEffectSuite:
     val hrs2  = CallF(IdentifierF("hours", None), List(i1(2)), None)
     val secs9 = CallF(IdentifierF("seconds", None), List(i1(9)), None)
     val days1 = CallF(IdentifierF("days", None), List(i1(1)), None)
-    assertEquals(pyText(now, c), "datetime.datetime.now(datetime.timezone.utc).timestamp()")
+    assertEquals(pyText(now, c), "_operation_epoch()")
     assertEquals(pyText(mins5, c), "datetime.timedelta(minutes=5).total_seconds()")
     assertEquals(pyText(hrs2, c), "datetime.timedelta(hours=2).total_seconds()")
     assertEquals(pyText(secs9, c), "datetime.timedelta(seconds=9).total_seconds()")
     assertEquals(pyText(days1, c), "datetime.timedelta(days=1).total_seconds()")
-    assertEquals(tsText(now, c), "(Date.now() / 1000)")
+    assertEquals(tsText(now, c), "_operationEpoch()")
     assertEquals(tsText(mins5, c), "((5) * 60)")
     assertEquals(tsText(hrs2, c), "((2) * 3600)")
     assertEquals(tsText(secs9, c), "(9)")
@@ -265,9 +265,9 @@ class BackendTest extends CatsEffectSuite:
     // Python: float - float; TS: number - number. Both well-typed.
     assertEquals(
       pyText(sub, c),
-      "((datetime.datetime.now(datetime.timezone.utc).timestamp()) - (datetime.timedelta(minutes=15).total_seconds()))"
+      "((_operation_epoch()) - (datetime.timedelta(minutes=15).total_seconds()))"
     )
-    assertEquals(tsText(sub, c), "(((Date.now() / 1000)) - (((15) * 60)))")
+    assertEquals(tsText(sub, c), "((_operationEpoch()) - (((15) * 60)))")
 
   // ---- TsVitestHarness: TS scaffold + the _runtime.ts contract ----
 
