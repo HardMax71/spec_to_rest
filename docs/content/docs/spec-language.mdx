@@ -133,9 +133,9 @@ a possibly absent key. Quantifiers include `all`, `some`, `no` and `exists`. A b
 can use membership or a type name. Separate the body with `|`. Use `=` for equality,
 `!=` for inequality and `and`, `or`, `not`, `implies` and `iff` for logical expressions.
 
-A service invariant must hold before and after a valid step. A `fact` declaration
-and a transition's `when` guard need separate review. Neither should be assumed to
-constrain every verification query. See [verification limits](/roadmap#verification-capabilities).
+A service invariant must hold before and after a valid step. A transition's
+`when` guard applies to the operation named by its edge. See
+[verification limits](/roadmap#verification-capabilities) for the scope of service facts.
 
 ### Functions and predicates
 
@@ -153,7 +153,7 @@ backend, particularly format predicates in [Dafny](/synth/realizability).
 
 A transition names the entity and the enum field that records its status.
 In the [order example](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/ecommerce.spec),
-a payment may move a placed order to `PAID` only if the amount covers the exact total.
+a payment may move a placed order to `PAID` only if the amount equals the total.
 
 ```spec
 transition Payment {
@@ -174,9 +174,9 @@ for that operation. For each edge, the current status and its guard must both
 match. The resulting row must still exist and have a destination allowed by
 a matching edge. A guard on a paid order therefore cannot prevent cancellation
 of a draft through a different edge. Ambiguous row bindings and references
-to the post-state in a guard produce diagnostics.
+to either `pre(...)` or the post-state in a guard produce diagnostics.
 
-Run `verify --dump-vc checks` to see these conditions in the solver inputs.
+Run `vowfox verify --dump-vc checks fixtures/spec/ecommerce.spec` to see these conditions in the solver inputs.
 For example, changing the guard on `Reopen` in the
 [to-do service](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/todo_list.spec)
 to `when false` makes its requirements unsatisfiable.

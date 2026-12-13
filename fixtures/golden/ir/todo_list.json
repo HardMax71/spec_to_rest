@@ -4137,40 +4137,40 @@
             },
             "updates" : [
               {
-                "name" : "status",
+                "name" : "completed_at",
                 "value" : {
-                  "kind" : "Identifier",
-                  "name" : "IN_PROGRESS",
+                  "kind" : "NoneLit",
                   "span" : {
                     "startLine" : 176,
-                    "startCol" : 17,
+                    "startCol" : 23,
                     "endLine" : 176,
-                    "endCol" : 28
+                    "endCol" : 27
                   }
                 },
                 "span" : {
                   "startLine" : 176,
                   "startCol" : 8,
                   "endLine" : 176,
-                  "endCol" : 28
+                  "endCol" : 27
                 }
               },
               {
-                "name" : "completed_at",
+                "name" : "status",
                 "value" : {
-                  "kind" : "NoneLit",
+                  "kind" : "Identifier",
+                  "name" : "IN_PROGRESS",
                   "span" : {
                     "startLine" : 177,
-                    "startCol" : 23,
+                    "startCol" : 17,
                     "endLine" : 177,
-                    "endCol" : 27
+                    "endCol" : 28
                   }
                 },
                 "span" : {
                   "startLine" : 177,
                   "startCol" : 8,
                   "endLine" : 177,
-                  "endCol" : 27
+                  "endCol" : 28
                 }
               }
             ],

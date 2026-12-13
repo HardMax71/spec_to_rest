@@ -173,8 +173,8 @@ service TodoList {
 
     ensures:
       todo = pre(todos)[id] with {
-        status = IN_PROGRESS,
-        completed_at = none
+        completed_at = none,
+        status = IN_PROGRESS
       }
       todos' = pre(todos) + {id -> todo}
   }

@@ -3,6 +3,7 @@ package vowfox.testgen
 import vowfox.codegen.AdminModel
 import vowfox.ir.HttpMethods
 import vowfox.ir.Naming
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledOperation
@@ -20,7 +21,7 @@ private[testgen] object StateMachineTests:
       profiled: ProfiledService,
       ir: ServiceIRFull
   ): TransitionEmissionResult =
-    svcTransitions(ir).foldLeft(
+    TransitionContracts.grouped(ir).foldLeft(
       TransitionEmissionResult(Nil, Set.empty)
     ): (acc, td) =>
       val per = transitionTestsForTd(td, profiled, ir)
@@ -252,8 +253,8 @@ private[testgen] object StateMachineTests:
                 .getOrElse(Naming.toSnakeCase(trnEntity(td)) + "s")
               val graphEncumbered =
                 graphEncumberedStatuses(td, ir, stateField, statusValues)
-              val positives = possible.map: rule =>
-                if possible.count(r => trlFrom(r) == trlFrom(rule)) > 1 then
+              val positives = possible.distinctBy(r => (trlFrom(r), trlTo(r))).map: rule =>
+                if possible.exists(r => trlFrom(r) == trlFrom(rule) && trlTo(r) != trlTo(rule)) then
                   Left(TestSkip(
                     viaName,
                     s"transition[${trlFrom(rule)}]",

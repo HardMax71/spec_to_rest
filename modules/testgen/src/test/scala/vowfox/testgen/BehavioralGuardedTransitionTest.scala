@@ -21,6 +21,7 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
          |    entity: Counter
          |    field: phase
          |    LOW -> HIGH via Promote when a > b
+         |    LOW -> HIGH via Promote when a > b + 1
          |  }
          |  operation Promote {
          |    input: id: Int

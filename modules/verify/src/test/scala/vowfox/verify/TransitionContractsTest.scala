@@ -45,6 +45,22 @@ class TransitionContractsTest extends CatsEffectSuite:
     SpecFixtures.buildFromSource("orders", spec(payment, "true")).map: ir =>
       assert(TransitionContracts.lower(ir).left.exists(_.message.contains("membership")))
 
+  test("direct verification fails on an invalid transition binding"):
+    for
+      ir     <- SpecFixtures.buildFromSource("orders", spec(payment, "true"))
+      result <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default).attempt
+    yield assert(result.left.exists(_.getMessage.contains("membership")))
+
+  test("separate declarations for the same field are alternative edges"):
+    val edges = payment + "\n } transition Other { entity: Order field: status HELD -> PAID via Pay"
+    for
+      ir <- SpecFixtures.buildFromSource(
+              "orders",
+              spec(edges, "id in orders and orders[id].status = HELD")
+            )
+      report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
+    yield assert(report.ok, report.toString)
+
   test("multiple destinations stay paired with the right source and guard"):
     val edges = payment + "\n HELD -> OPEN via Pay when amount > 0"
     SpecFixtures.buildFromSource("orders", spec(edges)).map: ir =>

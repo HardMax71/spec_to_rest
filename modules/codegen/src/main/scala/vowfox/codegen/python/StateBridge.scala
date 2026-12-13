@@ -1,10 +1,9 @@
 package vowfox.codegen.python
 
 import vowfox.codegen.HydrationScope
+import vowfox.codegen.HydrationScope.StepShape
 import vowfox.codegen.StatePlan
 import vowfox.ir.Naming
-import vowfox.ir.generated.VowfoxGenerated.svcOperations
-import vowfox.profile.ProfiledEntity
 import vowfox.profile.ProfiledField
 import vowfox.profile.ProfiledService
 
@@ -29,22 +28,6 @@ object StateBridge:
   export vowfox.codegen.StatePlan.Plan
 
   def dafnyName(specName: String): String = specName.replace("_", "__")
-
-  // One guarded load block per (relation, shape): all Input sources of a
-  // relation batch into a single keys descriptor, so they collapse here.
-  private enum StepShape derives CanEqual:
-    case FullLoad
-    case InputKeys
-    case FieldOf(src: String, field: String)
-    case Dependent(src: String, coll: String, elem: String)
-    case ValueCol(src: String, column: String)
-
-  private def stepShape(source: Option[HydrationScope.KeySource]): StepShape = source match
-    case None                                                     => StepShape.FullLoad
-    case Some(HydrationScope.KeySource.Input(_))                  => StepShape.InputKeys
-    case Some(HydrationScope.KeySource.FieldOfRows(src, f))       => StepShape.FieldOf(src, f)
-    case Some(HydrationScope.KeySource.DependentField(src, c, e)) => StepShape.Dependent(src, c, e)
-    case Some(HydrationScope.KeySource.ValueColumn(src, col))     => StepShape.ValueCol(src, col)
 
   // Renders `<prefix>{e1, e2, ...}` on one line when it fits the generated
   // project's 100-column ruff limit, one entry per line otherwise.
@@ -195,23 +178,8 @@ object StateBridge:
     // Element entities of Set[Entity] fields, paired with the relations that
     // embed them: hydration joins their rows in by id, persistence upserts
     // them from the post-state sets.
-    val nestedByName: Map[String, ProfiledEntity] =
-      (for
-        r <- planned.relations
-        f <- r.entity.fields
-        en <- kindFor(profiled, r.entity.entityName, f).toList.collect {
-                case Kind.EntitySetOf(en) => en
-              }
-        ne <- vowfox.codegen.EmitShared.nestedEntity(profiled, en)
-      yield ne.entityName -> ne).toMap
-    val nestedEntities = nestedByName.values.toList.sortBy(_.entityName)
-    def nestedFieldsOf(e: ProfiledEntity): List[(ProfiledField, ProfiledEntity)] =
-      e.fields.flatMap(f =>
-        kindFor(profiled, e.entityName, f)
-          .collect { case Kind.EntitySetOf(en) => en }
-          .flatMap(nestedByName.get)
-          .map(f -> _)
-      )
+    val nested = new StatePlan.NestedRows(profiled, planned)
+    import nested.{nestedByName, nestedEntities, nestedFieldsOf, nestedRefs, ownerRels}
 
     val entityImports =
       ((planned.relations.map(_.entity) ++ nestedEntities)
@@ -227,47 +195,19 @@ object StateBridge:
       .exists(_.fields.exists(f => baseType(f.domainType) == "datetime"))
 
     val seqRelations = planned.relations.filter(_.isSeq)
-    val seqNames     = seqRelations.map(_.stateField).toSet
     val relByField   = planned.relations.map(r => r.stateField -> r).toMap
     val hydrateDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => s"\"$f\": [(\"full\",)]")
     val persistDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => s"\"$f\": (\"full\",)")
 
-    // The fields a relation's hydrate block actually converts: a value
-    // projection reads only its value column, everything else the whole row.
-    def hydratedFields(r: StatePlan.RelationPlan): List[ProfiledField] =
-      r.valueField.map(List(_)).getOrElse(r.entity.fields)
-    def nestedRefs(r: StatePlan.RelationPlan): List[(ProfiledField, ProfiledEntity)] =
-      hydratedFields(r).flatMap(f =>
-        kindFor(profiled, r.entity.entityName, f)
-          .collect { case Kind.EntitySetOf(en) => en }
-          .flatMap(nestedByName.get)
-          .map(f -> _)
-      )
     def relRows(r: StatePlan.RelationPlan): String = s"${r.stateField}_rows"
     def pyKey(key: ProfiledField): String =
       if baseType(key.domainType) == "str" then "str" else "int"
     def fit(single: String, wrapped: => List[String]): List[String] =
       if single.length <= 100 then List(single) else wrapped
 
-    // The static load schedule: the union of every operation's wave-ordered
-    // plan, plus a full load per relation so the scope=None default (and any
-    // degraded plan) can hydrate everything. Each (relation, shape) step runs
-    // once, at the latest wave any operation gives it. Moving a derived step
-    // later only grows its source's accumulated rows, and the one inversion
-    // the maximum can create (the two halves of a certified cycle swapping)
-    // re-keys rows the bilateral certificate already pins to hydrated ones.
-    val unionSteps =
-      (svcOperations(profiled.ir)
-        .flatMap(op => HydrationScope.loadPlan(HydrationScope.analyze(op, profiled.ir)))
-        .map(st => (st.relation, stepShape(st.source), st.wave))
-        ::: planned.relations.map(r => (r.stateField, StepShape.FullLoad, 1)))
-        .filter((rel, _, _) => relByField.contains(rel) && !seqNames(rel))
-        .groupBy((rel, shape, _) => (rel, shape))
-        .toList
-        .map { case ((rel, shape), sts) => (rel, shape, sts.map(_._3).max) }
-        .sortBy((rel, shape, wave) => (wave, rel, shape.toString))
+    val schedule = HydrationScope.bridgeSchedule(profiled.ir, planned, ownerRels)
 
     def loadInto(r: StatePlan.RelationPlan, key: ProfiledField, pad: String): List[String] =
       val rel = r.stateField
@@ -394,12 +334,6 @@ object StateBridge:
 
     val keyedRelations =
       planned.relations.filterNot(_.isSeq).flatMap(r => r.keyField.map(r -> _))
-    val ownerRels =
-      planned.relations.filter(r => nestedRefs(r).nonEmpty).map(_.stateField).toSet
-    val lastStepIdx: Map[String, Int] =
-      unionSteps.zipWithIndex.groupMapReduce(_._1._1)(_._2)(math.max)
-    val lastOwnerIdx =
-      unionSteps.zipWithIndex.collect { case ((rel, _, _), i) if ownerRels(rel) => i }.maxOption
 
     val hydrateLines = List.newBuilder[String]
     hydrateLines += "    hydrated: dict[str, Any] = {}"
@@ -436,17 +370,17 @@ object StateBridge:
         hydrateLines += s"    _${snake}_by_id = {int(r.id): r for r in ${snake}_rows}"
     // With no keyed owner in the schedule the nested ids all come from the
     // seq loads above, so the nested selects run here.
-    if lastOwnerIdx.isEmpty then nestedLoadLines()
-    for ((rel, shape, _), idx) <- unionSteps.zipWithIndex do
+    if schedule.lastOwnerIdx.isEmpty then nestedLoadLines()
+    for ((rel, shape, _), idx) <- schedule.steps.zipWithIndex do
       val r = relByField(rel)
       r.keyField.foreach(key => hydrateLines ++= stepLines(r, key, shape))
       // The id union across a nested owner's accumulated rows keys the
       // nested selects, so it collects after the owner's last load step.
-      if ownerRels(rel) && lastStepIdx.get(rel).contains(idx) then
+      if ownerRels(rel) && schedule.lastStepIdx.get(rel).contains(idx) then
         for (f, ne) <- nestedRefs(r) do
           val ids = s"_${Naming.toSnakeCase(ne.entityName)}_ids"
           hydrateLines += s"    $ids.update(int(_x) for _r in ${rel}_acc.values() for _x in _r.${f.columnName})"
-      if lastOwnerIdx.contains(idx) then nestedLoadLines()
+      if schedule.lastOwnerIdx.contains(idx) then nestedLoadLines()
     // Each relation's Dafny value constructs once, after its last scheduled
     // step, from whatever the steps accumulated; the hydrated record keeps
     // the actually-loaded pks so persist can confine its delete scans.

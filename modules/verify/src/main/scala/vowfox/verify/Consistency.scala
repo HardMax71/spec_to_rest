@@ -146,19 +146,9 @@ object Consistency:
       dump: Option[DumpSink] = None
   ): IO[ConsistencyReport] =
     TransitionContracts.lower(ir0) match
-      case Left(e) =>
-        val skipped = skippedCheck(
-          s"${e.operation}.enabled",
-          CheckKind.Enabled,
-          VerifierTool.Z3,
-          Some(e.operation),
-          None,
-          e.span.toList,
-          DiagnosticCategory.TranslatorLimitation,
-          e.message,
-          TrustLevel.BestEffort
-        )
-        IO.pure(ConsistencyReport(List(skipped)))
+      // Invalid transition bindings are input errors. The CLI reports them with
+      // source locations before it calls this API. Direct callers must fail too.
+      case Left(e)        => IO.raiseError(new IllegalArgumentException(e.message))
       case Right(lowered) => checkContracts(lowered, config, dump)
 
   private def checkContracts(

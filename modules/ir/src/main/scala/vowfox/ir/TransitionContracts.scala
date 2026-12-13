@@ -8,11 +8,28 @@ object TransitionContracts:
   final case class Error(operation: String, message: String, span: Option[span_t])
   private type Result = Either[Error, ServiceIRFull]
 
+  def rowRelations(ir: service_ir, entity: String): List[String] =
+    irStateFields(ir).collect:
+      case sf if stfType(sf) match
+            case RelationTypeF(_, _: MultLone | _: MultOne, NamedTypeF(n, _), _) => n == entity
+            case MapTypeF(_, NamedTypeF(n, _), _)                                => n == entity
+            case _                                                               => false
+          => stfName(sf)
+
+  // A second declaration on the same status field contributes more alternatives.
+  // Keep the original order for generated tests and verifiable method signatures.
+  def grouped(ir: service_ir): List[transition_decl] =
+    val declarations            = svcTransitions(ir)
+    def key(t: transition_decl) = (trnEntity(t), trnField(t))
+    val byField                 = declarations.groupBy(key)
+    declarations.distinctBy(key).map:
+      case td: TransitionDeclFull => td.copy(d = byField(key(td)).flatMap(trnRules))
+
   def lower(source: service_ir): Either[Error, ServiceIRFull] = boundary[Result]:
     val ir = source match
       case s: ServiceIRFull => s
     val operations = svcOperations(ir).map(op => operName(op) -> op).toMap
-    val lowered = svcTransitions(ir).foldLeft(operations): (ops, td) =>
+    val lowered = grouped(ir).foldLeft(operations): (ops, td) =>
       trnRules(td).groupBy(trlVia).foldLeft(ops):
         case (acc, (via, rules)) =>
           val span = rules.headOption.flatMap(trlSpan)
@@ -39,13 +56,8 @@ object TransitionContracts:
     val statuses = fields.find(f => fldName(f) == field)
       .flatMap(f => enumValuesForField(f, svcEnums(ir), svcTypeAliases(ir)))
       .getOrElse(fail(s"$entity.$field must be an enum"))
-    val relations = irStateFields(ir).collect:
-      case sf if stfType(sf) match
-            case RelationTypeF(_, _: MultLone | _: MultOne, NamedTypeF(n, _), _) => n == entity
-            case MapTypeF(_, NamedTypeF(n, _), _)                                => n == entity
-            case _                                                               => false
-          => stfName(sf)
-    val inputs = operInputs(op).map(prmName)
+    val relations = rowRelations(ir, entity)
+    val inputs    = operInputs(op).map(prmName)
     if inputs.contains("self") then fail("'self' is reserved for the current entity")
     val requirements = flattenAndAll(operRequires(op))
     val candidates =

@@ -194,7 +194,7 @@ method Reopen(st: ServiceState, id: int) returns (todo: Todo)
   requires st.todos[id].status == DONE
   requires st.todos[id].completed_at != None
   requires st.todos[id].updated_at > st.todos[id].completed_at.value
-  ensures (id in old(st.todos) && todo == old(st.todos)[id].(status := IN_PROGRESS, completed_at := None))
+  ensures (id in old(st.todos) && todo == old(st.todos)[id].(completed_at := None, status := IN_PROGRESS))
   ensures st.todos == old(st.todos)[id := todo]
   ensures id in st.todos
   ensures (id in st.todos && st.todos[id].status == IN_PROGRESS)

@@ -135,20 +135,23 @@ object Compile:
           val outRoot          = Paths.get(opts.outDir)
           val previousSnapshot = SnapshotIO.readSnapshot(outRoot, log)
           val existingRevs     = Revision.discover(outRoot, opts.target)
+          val routed           = Set.newBuilder[String]
           val emitOpts = EmitOptions(
             dafnyKernel = maybeKernel.map(_.kernel),
             previousSnapshot = previousSnapshot,
-            existingRevisions = existingRevs
+            existingRevisions = existingRevs,
+            onKernelRoute = name => { routed += name; () }
           )
+          val baseFiles   = Emit.emitProject(profiled, emitOpts)
+          val implemented = routed.result()
           val unbound = profiled.operations.flatMap: op =>
             op.kind match
-              case _: Transition if op.dafnyMethod.isEmpty => Some(op.operationName)
-              case _                                       => None
+              case _: Transition if !implemented(op.operationName) => Some(op.operationName)
+              case _                                               => None
           if unbound.nonEmpty then
             log.warn(
-              s"Transition handlers without a verified method remain unimplemented: ${unbound.mkString(", ")}. Use --with-synthesis with verified bodies."
+              s"Transition handlers without a verified route remain unimplemented: ${unbound.mkString(", ")}. Check --with-synthesis, verified bodies and target support."
             )
-          val baseFiles = Emit.emitProject(profiled, emitOpts)
           warnOnDialectDegradations(profiled, log)
           previousSnapshot.foreach: prev =>
             val ops = SchemaDiff.compute(prev, profiled.schema)

@@ -10,22 +10,21 @@ try {
     create: { id: 1n, nextId: 3n },
   });
   for (const id of [1n, 2n]) {
-    await prisma.todo.create({
-      data: {
-        id,
-        title: "Read",
-        priority: "LOW",
-        tags: [],
-        status: "DONE",
-        created_at: done,
-        updated_at: new Date(done.getTime() + (Number(id) - 1) * 1000),
-        completed_at: done,
-      },
-    });
+    const data = {
+      title: "Read",
+      priority: "LOW" as const,
+      tags: [],
+      status: "DONE" as const,
+      created_at: done,
+      updated_at: new Date(done.getTime() + (Number(id) - 1) * 1000),
+      completed_at: done,
+    };
+    await prisma.todo.upsert({ where: { id }, create: { id, ...data }, update: data });
   }
   await assert.rejects(reopen(1), { status: 409 });
   await reopen(2);
   const rows = await prisma.todo.findMany({
+    where: { id: { in: [1n, 2n] } },
     orderBy: { id: "asc" },
     select: { status: true, completed_at: true },
   });
