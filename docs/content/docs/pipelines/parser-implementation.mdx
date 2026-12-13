@@ -21,6 +21,15 @@ collects syntax errors. [Builder.scala](https://github.com/HardMax71/vowfox/blob
 turns the generated contexts into IR. Parse success says the input fits the grammar.
 Checking names and contracts needs the surrounding service model.
 
+For a file on disk, [SpecLoader.scala](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/main/scala/vowfox/parser/SpecLoader.scala)
+visits [imports](/spec-language#sharing-declarations-across-files) before building
+the importing service. It tracks the current path to diagnose cycles and remembers
+completed files for the duration of one load. The builder flattens inheritance
+and adds the preamble once, after merging declarations. Two spans can have the
+same coordinates in different files, so the loader tracks the file associated
+with each span separately. In verification JSON, a span from a dependency has
+a `file` field. Other spans use the report's `specFile`.
+
 ## Operation clauses
 
 <RailroadDiagram name="operation-decl" alt="An operation contains zero or more input, output, requires, ensures or requires_auth clauses." />

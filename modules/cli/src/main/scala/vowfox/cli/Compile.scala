@@ -79,12 +79,12 @@ object Compile:
     downgradeNotice *> warnIfStrictWithoutTests *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: CompileOptions, log: Logger): IO[ExitStatus] =
-    Check.withValidatedIR(specFile, log): (ir, _) =>
+    Check.withValidatedIR(specFile, log): (ir, _, files) =>
       val gate =
         if opts.ignoreVerify then
           IO.delay(log.warn("proceeding without verification (--ignore-verify)"))
             .as(ExitStatus.Ok)
-        else Verify.runGate(specFile, ir, VerificationConfig.Default, log)
+        else Verify.runGate(specFile, ir, VerificationConfig.Default, log, files)
       gate.flatMap:
         case ok if ok == ExitStatus.Ok =>
           val strictGate =

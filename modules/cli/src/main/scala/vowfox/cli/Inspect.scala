@@ -8,6 +8,7 @@ import vowfox.convention.Classify
 import vowfox.dafny.DafnyMethodHeader
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.Serialize.given
+import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.synth.PromptBuilder
 
@@ -37,8 +38,8 @@ object Inspect:
       out: PrintStream = System.out,
       operation: Option[String] = None
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log): ir =>
-      renderIR(ir, format, operation) match
+    Check.withParsedIR(specFile, log): (ir, files) =>
+      renderIR(ir, format, operation, files) match
         case Right(text) => IO.blocking(out.println(text)).as(ExitStatus.Ok)
         case Left(msg) =>
           IO.delay(log.error(s"$specFile: $msg")).as(ExitStatus.Translator)
@@ -46,7 +47,8 @@ object Inspect:
   private def renderIR(
       ir: ServiceIRFull,
       format: InspectFormat,
-      operation: Option[String]
+      operation: Option[String],
+      files: SourceFiles
   ): Either[String, String] =
     val classifications = Classify.classifyOperations(ir)
     format match
@@ -78,8 +80,9 @@ object Inspect:
           .left
           .map { err =>
             val loc = err.span.fold("") {
-              case SpanT(line, col, _, _) =>
-                s" at $line:$col"
+              case span @ SpanT(line, col, _, _) =>
+                val prefix = files.fileFor(span).fold("")(_ + ":")
+                s" at $prefix$line:$col"
             }
             s"Dafny generation failed$loc: ${err.message}"
           }

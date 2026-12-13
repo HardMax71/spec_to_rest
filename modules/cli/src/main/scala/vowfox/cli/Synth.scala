@@ -99,7 +99,7 @@ object Synth:
       out: PrintStream = System.out,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runWithIR(specFile, ir, opts, log, out, err))
+    Check.withParsedIR(specFile, log)((ir, _) => runWithIR(specFile, ir, opts, log, out, err))
 
   private def isDirectEmit(s: synthesis_strategy): Boolean = s match
     case _: DirectEmit => true
@@ -220,7 +220,7 @@ object Synth:
       log: Logger,
       out: PrintStream = System.out
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runAcceptWithIR(specFile, ir, opts, log, out))
+    Check.withParsedIR(specFile, log)((ir, _) => runAcceptWithIR(specFile, ir, opts, log, out))
 
   private def runAcceptWithIR(
       specFile: String,
@@ -306,7 +306,7 @@ object Synth:
       out: PrintStream = System.out,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runVerifyWithIR(specFile, ir, opts, log, out, err))
+    Check.withParsedIR(specFile, log)((ir, _) => runVerifyWithIR(specFile, ir, opts, log, out, err))
 
   private def runVerifyWithIR(
       specFile: String,
@@ -471,7 +471,7 @@ object Synth:
       log: Logger,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runVerifyAllWithIR(specFile, ir, opts, log, err))
+    Check.withParsedIR(specFile, log)((ir, _) => runVerifyAllWithIR(specFile, ir, opts, log, err))
 
   private def runVerifyAllWithIR(
       specFile: String,
