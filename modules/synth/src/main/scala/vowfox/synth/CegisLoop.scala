@@ -9,7 +9,8 @@ final case class IterationRecord(
     fullCandidate: String,
     errors: List[VerifierError],
     usage: TokenUsage,
-    costUsd: Double
+    costUsd: Double,
+    localCheck: Boolean = false
 ) derives CanEqual
 
 final case class CegisHistory(
@@ -20,7 +21,7 @@ final case class CegisHistory(
   def add(r: IterationRecord): CegisHistory =
     copy(records = records :+ r)
   def lastBody: Option[String] =
-    records.lastOption.map(_.body)
+    records.reverseIterator.find(r => !r.localCheck || r.errors.isEmpty).map(_.body)
 
 object CegisHistory:
   val empty: CegisHistory = CegisHistory(Nil)
@@ -292,20 +293,32 @@ final class CegisLoop(
       iterate(req, key, previous.iteration + 1, history, previous.errors.headOption)
     else
       val step = previous.iteration + 1
+      def record(errors: List[VerifierError]): CegisHistory =
+        val local = IterationRecord(
+          step,
+          edit.body,
+          edit.source,
+          errors,
+          TokenUsage(0, 0),
+          0.0,
+          localCheck = true
+        )
+        history.add(local).copy(localization = Some(edit.site.copy(verified = errors.isEmpty)))
       verifier.verify(edit.source, dafnyTimeoutSec).flatMap:
-        case Right(result) if result.implementationErrors(req.skeleton, Set(name)).isEmpty =>
-          val local = IterationRecord(step, edit.body, edit.source, Nil, TokenUsage(0, 0), 0.0)
-          val evidence =
-            history.add(local).copy(localization = Some(edit.site.copy(verified = true)))
-          cacheStore(key, edit.block, edit.body, response).as(CegisOutcome.Verified(
-            edit.body,
-            edit.source,
-            step,
-            evidence
-          ))
-        case _ =>
-          val failed = history.copy(localization = Some(edit.site))
-          iterate(req, key, step + 1, failed, previous.errors.headOption)
+        case Left(message) =>
+          val failure = AbortReason.VerifierBackendFailure(message, step)
+          abort(failure, record(List(VerifierError("verification_failure", message))))
+        case Right(result) =>
+          val errors   = result.implementationErrors(req.skeleton, Set(name))
+          val evidence = record(errors)
+          if errors.isEmpty then
+            cacheStore(key, edit.block, edit.body, response).as(CegisOutcome.Verified(
+              edit.body,
+              edit.source,
+              step,
+              evidence
+            ))
+          else iterate(req, key, step + 1, evidence, previous.errors.headOption)
 
   private def cacheStore(
       key: CacheKey,
@@ -330,7 +343,7 @@ final class CegisLoop(
       currentErrors: List[VerifierError]
   ): Option[AbortReason] =
     currentErrors.headOption.flatMap: head =>
-      val recent = history.records.takeRight(budget.repeatedErrorThreshold)
+      val recent = history.records.filterNot(_.localCheck).takeRight(budget.repeatedErrorThreshold)
       val sameSignature =
         recent.flatMap(_.errors.headOption).count(e => sameError(e, head))
       if sameSignature >= budget.repeatedErrorThreshold then

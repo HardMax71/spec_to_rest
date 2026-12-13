@@ -77,8 +77,9 @@ loop. It checks an entry failure before the loop and a straight-line
 postcondition at the end of the body. An assertion adds a proof obligation.
 It cannot make an incorrect update valid.
 
-This check uses one iteration and no provider tokens. The runner needs a
-further iteration for ordinary repair if the assertion fails. It skips
+This check uses one iteration and no provider tokens. The runner skips the
+check unless it can reserve another iteration for ordinary repair. A verifier
+backend failure stops the attempt. The runner also skips
 ambiguous diagnostics, branches and nested loops. The log shows the clause
 and assertion lines and whether the edited method and its helpers verified.
 Only a verified edit enters the cache.

@@ -493,7 +493,7 @@ class CegisLoopTest extends CatsEffectSuite:
           case CegisOutcome.Aborted(AbortReason.UnpricedModel("unexpected-model"), _, _) => ()
           case other                                                                     => fail(s"expected unpriced model, got $other")
 
-  List("verified", "helper_failed", "ambiguous", "last_iteration").foreach: mode =>
+  List("verified", "helper_failed", "ambiguous", "last_iteration", "backend").foreach: mode =>
     test(s"localized assertions respect the original contract and budget ($mode)"):
       Fixtures.loadHeader("safe_counter", "Increment").flatMap:
         case (c, h, skel) =>
@@ -514,7 +514,9 @@ class CegisLoopTest extends CatsEffectSuite:
             CegisBudget.Default.copy(maxIterations = if mode == "last_iteration" then 2 else 3)
           for
             provider <- MockProvider.of(List.fill(2)(Right(llmResp(validBody))))
-            verifier <- MockDafnyVerifier.of(runs.map(Right(_)))
+            verifier <- MockDafnyVerifier.of(if mode == "backend" then
+                          List(Right(failRun), Left("not available"))
+                        else runs.map(Right(_)))
             tracker  <- Tracker.empty
             loop      = new CegisLoop(provider, verifier, None, tracker, budget, withHints = true)
             result   <- loop.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
@@ -524,9 +526,14 @@ class CegisLoopTest extends CatsEffectSuite:
             val accepted  = mode == "verified"
             val attempted = mode == "helper_failed" || accepted
             assertEquals(checks.size, runs.size)
-            assertEquals(requests.size, if accepted then 1 else 2)
+            assertEquals(requests.size, if accepted || mode == "backend" then 1 else 2)
+            assertEquals(result.history.records.map(_.iteration), (1 to checks.size).toList)
             result match
+              case CegisOutcome.Aborted(AbortReason.VerifierBackendFailure(_, 2), last, _)
+                  if mode == "backend" =>
+                assert(!last.exists(_.contains("assert st.count")))
               case CegisOutcome.Verified(body, program, i, hist) =>
+                assert(mode != "backend")
                 assertEquals(i, runs.size)
                 assertEquals(hist.localization.map(_.verified), Option.when(attempted)(accepted))
                 assertEquals(body.contains("assert st.count == old(st.count) + 1;"), accepted)

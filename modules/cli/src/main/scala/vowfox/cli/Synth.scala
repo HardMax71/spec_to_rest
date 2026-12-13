@@ -441,7 +441,7 @@ object Synth:
 
   private def reportLocalization(outcome: CegisOutcome, err: PrintStream): Unit =
     outcome.history.localization.foreach: site =>
-      val status = if site.verified then "verified" else "rejected, resumed ordinary repair"
+      val status = if site.verified then "verified" else "unverified"
       err.println(
         s"[synth-verify] op=${site.operation} clause=${site.clauseLine} assertion=${site.insertionLine} local proof: $status"
       )

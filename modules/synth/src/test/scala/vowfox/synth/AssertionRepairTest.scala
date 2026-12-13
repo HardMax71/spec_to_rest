@@ -15,12 +15,19 @@ class AssertionRepairTest extends CatsEffectSuite:
       body: String,
       kind: String,
       clause: String,
-      owner: String = "Count"
+      owner: String = "Count",
+      reported: Option[String] = None
   ): Option[AssertionRepair.Proposal] =
     val source = "method Count(n: nat) returns (r: int)\n  ensures r == n\n{\n" +
       body.linesIterator.map("  " + _).mkString("\n") + "\n}\n"
-    val line   = source.linesIterator.indexWhere(_.trim == clause) + 1
-    val error  = VerifierError(kind, "diagnostic", line = Some(line), relatedClause = Some(clause))
+    val line = source.linesIterator.indexWhere(_.trim == clause) + 1
+    assert(line > 0)
+    val error = VerifierError(
+      kind,
+      "diagnostic",
+      line = Some(line),
+      relatedClause = reported.orElse(Some(clause))
+    )
     val record = IterationRecord(1, body, source, List(error), TokenUsage(0, 0), 0.0)
     val result = MockDafnyVerifier.run(List(MockDafnyVerifier.errors(owner, List(error))))
     AssertionRepair.propose("Count", body, record, result)
@@ -50,7 +57,7 @@ class AssertionRepairTest extends CatsEffectSuite:
       propose(loop + "\n" + loop, "loop_invariant_failure", "invariant 0 <= k <= n"),
       None
     )
-    assertEquals(propose("r := n;", category, "ensures false"), None)
+    assertEquals(propose("r := n;", category, clause, reported = Some("ensures false")), None)
 
   test("Dafny locates a failed loop step in a batch containing successful obligations"):
     DafnyCli.resolveBinary(None).flatMap:
