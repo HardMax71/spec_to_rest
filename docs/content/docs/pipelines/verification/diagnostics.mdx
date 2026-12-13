@@ -42,7 +42,7 @@ include unnecessary constraints. Availability depends on the solver and query.
 | `invariant_violation_by_operation` | Check changed and unchanged values in the counterexample. |
 | `solver_timeout` | Inspect the query and try a larger per-check timeout. Treat an unknown answer as unresolved. |
 | `translator_limitation` | Find the unsupported expression and isolate it in a small spec. |
-| `soundness_limitation` | The verifier declined to rely on the translation. Inspect the trust classification. |
+| `soundness_limitation` | Follow the source location to the first rule without a verified translation. A different invariant can be the cause. |
 | `backend_error` | Check the solver environment and the error detail before changing the contract. |
 
 Use `-v` to see successful checks as well. In [the safe

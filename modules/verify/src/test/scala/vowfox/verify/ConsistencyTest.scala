@@ -1,6 +1,7 @@
 package vowfox.verify
 
 import munit.CatsEffectSuite
+import vowfox.ir.generated.VowfoxGenerated.SpanT
 import vowfox.verify.testutil.SpecFixtures
 
 class ConsistencyTest extends CatsEffectSuite:
@@ -61,6 +62,16 @@ class ConsistencyTest extends CatsEffectSuite:
         assertEquals(check.tool, VerifierTool.Z3)
         assertEquals(check.trust, trust)
         assertEquals(check.status, status)
+        if status == CheckOutcome.Skipped then
+          List("global", "Keep.enabled", "Keep.preserves.size", "Keep.preserves.limit").foreach:
+            id =>
+              val diagnostic = report.checks.find(_.id == id).flatMap(_.diagnostic)
+                .getOrElse(fail(s"missing diagnostic for $id"))
+              assertEquals(
+                diagnostic.primarySpan.map { case SpanT(line, _, _, _) => line },
+                Some(BigInt(9))
+              )
+              assert(diagnostic.message.contains("rare"), diagnostic.message)
 
   test("url_shortener passes all consistency checks"):
     for

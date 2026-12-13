@@ -368,7 +368,7 @@ object Consistency:
         CheckOutcome.fromStatus
       )
     else if trust == TrustLevel.BestEffort then
-      IO.pure(soundnessSkipped("global", CheckKind.Global, tool, None, None, sourceSpans))
+      IO.pure(soundnessSkipped(ir, meta, invariantBodies(ir)))
     else
       runZ3Check(
         ir,
@@ -414,7 +414,8 @@ object Consistency:
           IO.pure(Left(VerifyError.AlloyTranslator(s"runOperationCheck: unexpected kind $kind")))
       runAlloyCheck(ir, meta, moduleIO, alloyBackend, config, dump, trust, CheckOutcome.fromStatus)
     else if trust == TrustLevel.BestEffort then
-      IO.pure(soundnessSkipped(id, kind, tool, Some(operName(op)), None, sourceSpans))
+      val assumptions = if kind == CheckKind.Enabled then invariantBodies(ir) else Nil
+      IO.pure(soundnessSkipped(ir, meta, operationRequires(op) ++ assumptions))
     else
       val scriptIO: IO[Either[VerifyError.Translator, Z3Script]] = kind match
         case CheckKind.Requires => Translator.translateOperationRequires(ir, op)
@@ -468,16 +469,8 @@ object Consistency:
         invertStatus
       )
     else if trust == TrustLevel.BestEffort then
-      IO.pure(
-        soundnessSkipped(
-          id,
-          CheckKind.Preservation,
-          tool,
-          Some(operName(op)),
-          Some(inv.name),
-          sourceSpans
-        )
-      )
+      val formulas = invariantBody(inv.decl) :: preservationAssumptions(op, ir)
+      IO.pure(soundnessSkipped(ir, meta, formulas))
     else
       runZ3Check(
         ir,
@@ -812,33 +805,37 @@ object Consistency:
     case CheckStatus.Unknown => CheckOutcome.Unknown
 
   private def soundnessSkipped(
-      id: String,
-      kind: CheckKind,
-      tool: VerifierTool,
-      operationName: Option[String],
-      invariantName: Option[String],
-      sourceSpans: List[span_t]
+      ir: service_ir,
+      meta: CheckMeta,
+      formulas: List[expr]
   ): CheckResult =
-    val message = "outside lower's coverage"
+    // The extracted trust classifier returns a flag. Locate the first unsupported
+    // formula only on skipped checks so successful checks do no extra translation.
+    val enums       = Trust.enumNames(ir)
+    val unsupported = formulas.find(e => Trust.classify(enums, e) == TrustLevel.BestEffort)
+    val location    = unsupported.flatMap(spanOf)
+    val message = unsupported match
+      case Some(e) => s"no verified translation for ${PrettyPrint.expr(e)}"
+      case None    => "a required expression has no verified translation"
     val diagnostic = VerificationDiagnostic(
       level = DiagnosticLevel.Warning,
       category = DiagnosticCategory.SoundnessLimitation,
-      message = s"check '$id' skipped: $message",
-      primarySpan = sourceSpans.headOption,
+      message = s"check '${meta.id}' skipped: $message",
+      primarySpan = location.orElse(meta.sourceSpans.headOption),
       relatedSpans = Nil,
       counterexample = None,
       suggestion = Diagnostic.suggestionFor(DiagnosticCategory.SoundnessLimitation)
     )
     CheckResult(
-      id = id,
-      kind = kind,
-      tool = tool,
-      operationName = operationName,
-      invariantName = invariantName,
+      id = meta.id,
+      kind = meta.kind,
+      tool = VerifierTool.Z3,
+      operationName = meta.operationName,
+      invariantName = meta.invariantName,
       status = CheckOutcome.Skipped,
       durationMs = 0.0,
       detail = Some(s"soundness-limitation: $message"),
-      sourceSpans = sourceSpans,
+      sourceSpans = (meta.sourceSpans ++ location).distinct,
       diagnostic = Some(diagnostic),
       trust = TrustLevel.BestEffort
     )

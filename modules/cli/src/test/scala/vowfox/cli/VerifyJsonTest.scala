@@ -217,7 +217,7 @@ class VerifyJsonTest extends CatsEffectSuite:
         assert(nonEmpty.nonEmpty, s"expected at least one non-empty suggestion; got: $out")
 
   test("a soundness skip makes the report incomplete and exits with the trust limit"):
-    // A Seq-comprehension cardinality is outside lower's coverage, so its checks
+    // A Seq-comprehension cardinality has no direct translation, so its checks
     // are skipped as best-effort soundness limitations. Use a self-contained spec
     // rather than a real fixture — fixtures get lifted into the subset over time
     // (e.g. auth_service is now fully verified), which would silently gut this test.
@@ -260,6 +260,8 @@ class VerifyJsonTest extends CatsEffectSuite:
             s"expected at least one soundness_limitation skip; checks=$checks"
           )
           soundnessSkipped.foreach: c =>
+            val primary = c.hcursor.downField("diagnostic").downField("primarySpan")
+            assertEquals(primary.get[Int]("startLine").toOption, Some(7))
             assertEquals(
               c.hcursor.downField("trust").as[String].toOption,
               Some("best-effort")
