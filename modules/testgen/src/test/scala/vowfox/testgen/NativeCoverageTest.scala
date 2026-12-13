@@ -126,6 +126,9 @@ class NativeCoverageTest extends CatsEffectSuite:
             try
               val _ = exchange.getRequestBody.readAllBytes()
               val (code, body) = exchange.getRequestURI.getPath match
+                case "/redirect" =>
+                  exchange.getResponseHeaders.add("Location", "/elsewhere")
+                  (302, "")
                 case "/admin/reset" =>
                   held.set(false)
                   (204, "")
@@ -153,7 +156,7 @@ class NativeCoverageTest extends CatsEffectSuite:
   private def probe(dir: Path, target: String, faulty: Boolean): IO[Unit] =
     service(faulty).use: url =>
       IO.blocking:
-        val selected = "reserve_transition_ready_to_held"
+        val selected = "reserve_transition_ready_to_held|redirect_response"
         val command = if target == "go-chi" then
           List(
             "go",
@@ -207,6 +210,26 @@ class NativeCoverageTest extends CatsEffectSuite:
                        val path = dir.resolve(f.path)
                        val _    = Files.createDirectories(path.getParent)
                        val _    = Files.writeString(path, f.content)
+                     if target == "go-chi" then
+                       val _ = Files.writeString(
+                         dir.resolve("tests/redirect_test.go"),
+                         """package tests
+                           |import "testing"
+                           |func Test_redirect_response(t *testing.T) {
+                           |  if client.get("/redirect").Status() != 302 { t.Fatal("redirect followed") }
+                           |}
+                           |""".stripMargin
+                       )
+                     else
+                       val _ = Files.writeString(
+                         dir.resolve("tests/redirect.test.ts"),
+                         """import { expect, test } from "vitest";
+                           |import { client } from "./_client";
+                           |test("redirect_response", async () => {
+                           |  expect((await client.get("/redirect")).status).toBe(302);
+                           |});
+                           |""".stripMargin
+                       )
               _ <- probe(dir, target, false)
               _ <- probe(dir, target, true)
             yield ()

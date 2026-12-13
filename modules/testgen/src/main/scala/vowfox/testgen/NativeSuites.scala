@@ -142,7 +142,7 @@ private[testgen] object NativeStateful:
         skips += TestSkip(
           step.name,
           "stateful_rule",
-          if !oneKeyPerEntity then "cannot seed multiple keys for the same transition entity"
+          if !oneKeyPerEntity then "cannot seed multiple keys for the same entity"
           else "cannot seed the required transition rows while preserving all invariants"
         )
       allowed
