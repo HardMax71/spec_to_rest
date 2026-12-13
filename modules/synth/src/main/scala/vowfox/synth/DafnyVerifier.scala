@@ -22,7 +22,28 @@ final case class VerifierRun(
 
   def verifiedFor(name: String): Boolean =
     val scopes = scopesFor(name)
-    scopes.nonEmpty && scopes.forall(m => m.outcome == "Correct" || m.outcome == "Valid")
+    scopes.exists(m => m.name == name || m.name == s"$name (correctness)") &&
+    scopes.forall(_.succeeded)
+
+  def implementationErrors(skeleton: String, required: Set[String]): List[VerifierError] =
+    // An empty generated body can fail its postconditions. Helpers and the
+    // well-formedness of the surrounding contracts still have to verify.
+    val placeholders = skeleton.linesIterator.collect:
+      case line if line.startsWith("method ") => line.stripPrefix("method ").takeWhile(_ != '(')
+    .filterNot(required.contains).map(n => s"$n (correctness)").toSet
+
+    val failed = methods.filterNot(_.succeeded)
+    val errors =
+      failed.filterNot(m => m.outcome == "Errors" && placeholders.contains(m.name)).flatMap: m =>
+        if m.errors.nonEmpty then m.errors
+        else List(VerifierError("verification_failure", s"${m.name}: ${m.outcome}"))
+
+    if errors.nonEmpty then errors
+    else if exitCode != 0 && !(exitCode == 4 && failed.nonEmpty) then
+      List(VerifierError("verification_failure", s"Dafny exited with code $exitCode"))
+    else
+      required.toList.sorted.filterNot(verifiedFor).map: name =>
+        VerifierError("verification_failure", s"missing correctness result for '$name'")
 
   def errorsFor(name: String): List[VerifierError] =
     scopesFor(name).flatMap(_.errors)

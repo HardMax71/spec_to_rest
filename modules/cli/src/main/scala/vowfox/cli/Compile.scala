@@ -24,6 +24,7 @@ import vowfox.profile.LanguageId
 import vowfox.profile.ProfiledService
 import vowfox.profile.TargetKey
 import vowfox.synth.Cache
+import vowfox.synth.CacheOutcome
 import vowfox.synth.DafnyCli
 import vowfox.synth.DafnyTranslateCli
 import vowfox.synth.FileAssembly
@@ -234,46 +235,50 @@ object Compile:
                   IO.delay(log.error(s"$specFile: splice failed: ${failure.message}"))
                     .as(Left(ExitStatus.Translator))
                 case Right(fullDfy) =>
-                  resolveDafnyAndTranslate(specFile, fullDfy, opts, log).map: r =>
-                    r.map: translated =>
-                      val bindings = boundOps
-                        .map: c =>
-                          val n = classificationOperationName(c)
-                          n -> n
-                        .toMap
-                      val (packagePath, files) = kernelTargetLanguage(opts.target) match
-                        case TargetLanguage.Go =>
-                          (DafnyKernel.GoDefaultPackagePath, translated.files)
-                        case TargetLanguage.JavaScript =>
-                          (DafnyKernel.JsDefaultPackagePath, translated.files)
-                        case TargetLanguage.Python =>
-                          val rewritten = DafnyKernel.rewritePythonImports(translated.files)
-                          val withShim =
-                            if rewritten.values.exists(_.contains("_externs import ")) then
-                              rewritten + ("_externs.py" -> DafnyKernel.PythonExternShim)
-                            else rewritten
-                          (DafnyKernel.PythonDefaultPackagePath, withShim)
-                      val kernel = DafnyKernel(
-                        packagePath = packagePath,
-                        files = files,
-                        bindings = bindings.toList
-                          .sortBy(_._1)
-                          .map((n, p) => OperationBinding(n, p))
-                      )
-                      val candidates = dafny.methods
-                        .filter(m => bindings.contains(m.name))
-                        .map: m =>
-                          m.name -> m.candidates.map(c =>
-                            vowfox.profile.CandidateInput(
-                              c.param,
-                              c.output,
-                              c.field,
-                              c.sampleLength,
-                              c.sampleCharset
+                  val required = bodies.collect {
+                    case (name, part) if part.outcome == CacheOutcome.Verified => name
+                  }.toSet
+                  resolveDafnyAndTranslate(specFile, dafny.text, fullDfy, required, opts, log).map:
+                    r =>
+                      r.map: translated =>
+                        val bindings = boundOps
+                          .map: c =>
+                            val n = classificationOperationName(c)
+                            n -> n
+                          .toMap
+                        val (packagePath, files) = kernelTargetLanguage(opts.target) match
+                          case TargetLanguage.Go =>
+                            (DafnyKernel.GoDefaultPackagePath, translated.files)
+                          case TargetLanguage.JavaScript =>
+                            (DafnyKernel.JsDefaultPackagePath, translated.files)
+                          case TargetLanguage.Python =>
+                            val rewritten = DafnyKernel.rewritePythonImports(translated.files)
+                            val withShim =
+                              if rewritten.values.exists(_.contains("_externs import ")) then
+                                rewritten + ("_externs.py" -> DafnyKernel.PythonExternShim)
+                              else rewritten
+                            (DafnyKernel.PythonDefaultPackagePath, withShim)
+                        val kernel = DafnyKernel(
+                          packagePath = packagePath,
+                          files = files,
+                          bindings = bindings.toList
+                            .sortBy(_._1)
+                            .map((n, p) => OperationBinding(n, p))
+                        )
+                        val candidates = dafny.methods
+                          .filter(m => bindings.contains(m.name))
+                          .map: m =>
+                            m.name -> m.candidates.map(c =>
+                              vowfox.profile.CandidateInput(
+                                c.param,
+                                c.output,
+                                c.field,
+                                c.sampleLength,
+                                c.sampleCharset
+                              )
                             )
-                          )
-                        .toMap
-                      Some(KernelBundle(kernel, bindings, candidates))
+                          .toMap
+                        Some(KernelBundle(kernel, bindings, candidates))
 
   private def loadVerifiedBodies(
       specFile: String,
@@ -389,7 +394,7 @@ object Compile:
             case Some(c) => c.lookup(key)
             case None    => IO.pure(None)
           skeletonLookup.flatMap:
-            case Some(entry) =>
+            case Some(entry) if entry.outcome == CacheOutcome.Skeleton =>
               IO.delay(
                 log.warn(
                   s"$specFile: '$opName' falling back to unverified skeleton body " +
@@ -397,7 +402,7 @@ object Compile:
                     "with a Dafny HaltException when invoked"
                 )
               ).as(Right(Some(methodPartOf(entry, opName))))
-            case None => partialOrError
+            case _ => partialOrError
 
   // The verifier checked body and helper declarations spliced together, so the
   // kernel assembly must splice the same pair; the helpers live only in the
@@ -412,7 +417,7 @@ object Compile:
     val helpers =
       if entry.outcome == vowfox.synth.CacheOutcome.Skeleton then ""
       else vowfox.synth.ResponseParser.helperSection(entry.candidate, opName)
-    FileAssembly.MethodPart(entry.body, helpers)
+    FileAssembly.MethodPart(entry.body, helpers, entry.outcome)
 
   private def missingVerifiedBodyError(
       specFile: String,
@@ -429,7 +434,9 @@ object Compile:
 
   private def resolveDafnyAndTranslate(
       specFile: String,
+      skeleton: String,
       fullDfy: String,
+      required: Set[String],
       opts: CompileOptions,
       log: Logger
   ): IO[Either[ExitStatus, TranslatedDafny]] =
@@ -437,13 +444,32 @@ object Compile:
       case Left(msg) =>
         IO.delay(log.error(s"$specFile: $msg")).as(Left(ExitStatus.Backend))
       case Right(binary) =>
-        DafnyTranslateCli.make(binary).use: translator =>
-          val lang = kernelTargetLanguage(opts.target)
-          translator.translate(fullDfy, lang, opts.dafnyTranslateTimeoutSec).map:
-            case Left(err) =>
-              log.error(s"$specFile: dafny translate failed: $err")
-              Left(ExitStatus.Backend)
-            case Right(out) => Right(out)
+        def translate: IO[Either[ExitStatus, TranslatedDafny]] =
+          DafnyTranslateCli.make(binary).use: translator =>
+            val lang = kernelTargetLanguage(opts.target)
+            translator.translate(fullDfy, lang, opts.dafnyTranslateTimeoutSec).map:
+              case Left(err) =>
+                log.error(s"$specFile: dafny translate failed: $err")
+                Left(ExitStatus.Backend)
+              case Right(out) => Right(out)
+
+        if required.isEmpty then translate
+        else
+          // The cache key only locates a candidate. Check the exact assembled
+          // source with the same Dafny executable that will translate it.
+          DafnyCli.make(binary).use: verifier =>
+            verifier.verify(fullDfy, opts.dafnyTranslateTimeoutSec).flatMap:
+              case Left(msg) =>
+                IO.delay(log.error(s"$specFile: dafny verify failed: $msg")).as(
+                  Left(ExitStatus.Backend)
+                )
+              case Right(run) =>
+                run.implementationErrors(skeleton, required) match
+                  case Nil => translate
+                  case error :: _ =>
+                    IO.delay(log.error(
+                      s"$specFile: cached synthesis failed verification (${required.toList.sorted.mkString(", ")}): ${error.diagnostic}. Rerun synthesis with a fresh cache."
+                    )).as(Left(ExitStatus.Violations))
 
   // The Dafny kernel's target language follows the compile target's language
   // through the one slug grammar (TargetKey); the CLI constructs the slug from

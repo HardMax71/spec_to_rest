@@ -260,6 +260,46 @@ class CompileSynthesisTest extends CatsEffectSuite:
             )
           }
 
+  test("compile rechecks an accepted body against the current invariant before writing"):
+    DafnyCli.resolveBinary(None).flatMap:
+      case Left(_) => IO.unit
+      case Right(binary) =>
+        withTempDir: dir =>
+          val spec    = Paths.get("docs/public/examples/library-loans.spec")
+          val body    = dir.resolve("borrow-body.dfy")
+          val changed = dir.resolve("changed.spec")
+          val cache   = Some(dir.resolve("cache").toString)
+          val good = baseOpts(dir.resolve("valid").toString, cache).copy(
+            synthesisPartial = true,
+            dafnyBin = Some(binary)
+          )
+          val bad = good.copy(outDir = dir.resolve("invalid").toString)
+          for
+            _ <- IO.blocking:
+                   Files.writeString(
+                     body,
+                     "loan := Loan(copy, reader);\nst.loans := st.loans[copy := loan];"
+                   )
+                   val source = Files.readString(spec)
+                   Files.writeString(
+                     changed,
+                     source.replace("c in copies and", "c != 7 and c in copies and")
+                   )
+            accept = SynthAcceptOptions(
+                       "Borrow",
+                       body.toString,
+                       good.synthesisModel,
+                       good.synthesisTemperature,
+                       cache,
+                       Some(binary),
+                       60
+                     )
+            _ <- Synth.runAccept(spec.toString, accept, log).assertEquals(ExitStatus.Ok)
+            _ <- Compile.run(spec.toString, good, log).assertEquals(ExitStatus.Ok)
+            _ <- Compile.run(changed.toString, bad, log).assertEquals(ExitStatus.Violations)
+            _ <- IO.blocking(Files.exists(Paths.get(bad.outDir))).assertEquals(false)
+          yield ()
+
   test("--allow-skeletons but no skeletons either → still fails with helpful error"):
     withTempDir: dir =>
       val opts =

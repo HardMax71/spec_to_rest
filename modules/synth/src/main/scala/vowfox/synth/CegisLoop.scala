@@ -57,36 +57,28 @@ final class CegisLoop(
       case None    => IO.pure(None)
 
   private def onCacheHit(req: SynthRequest, entry: CacheEntry): IO[CegisOutcome] =
-    val cost   = Pricing.costOrZero(entry.usage, entry.model)
-    val opName = classificationOperationName(req.classification)
-    val fullDfy =
-      FileAssembly
-        .splice(
-          req.skeleton,
-          opName,
-          entry.body,
-          ResponseParser.helperSection(entry.candidate, opName)
-        )
-        .toOption
-        .getOrElse(entry.candidate)
-    val rec = IterationRecord(0, entry.body, fullDfy, Nil, entry.usage, cost)
-    val call = CallRecord(
-      classificationOperationName(req.classification),
-      entry.model,
-      entry.usage,
-      cost,
-      cached = true
-    )
-    tracker
-      .record(call)
-      .as(
-        CegisOutcome.Verified(
-          body = entry.body,
-          fullCandidate = fullDfy,
-          iterations = 0,
-          history = CegisHistory(List(rec))
-        )
-      )
+    val name = req.header.name
+    if entry.outcome != CacheOutcome.Verified then
+      abort(AbortReason.CachedBodyRejected(name, "unverified cache entry"), CegisHistory.empty)
+    else
+      val helpers = ResponseParser.helperSection(entry.candidate, name)
+      FileAssembly.splice(req.skeleton, name, entry.body, helpers) match
+        case Left(failure) =>
+          abort(AbortReason.SpliceFailed(failure.message, 0), CegisHistory.empty)
+        case Right(source) =>
+          verifier.verify(source, dafnyTimeoutSec).flatMap:
+            case Left(msg) => abort(AbortReason.VerifierBackendFailure(msg, 0), CegisHistory.empty)
+            case Right(run) =>
+              val errors  = run.implementationErrors(req.skeleton, Set(name))
+              val usage   = TokenUsage(0, 0)
+              val record  = IterationRecord(0, entry.body, source, errors, usage, 0.0)
+              val history = CegisHistory(List(record))
+              errors match
+                case error :: _ =>
+                  abort(AbortReason.CachedBodyRejected(name, error.diagnostic), history)
+                case Nil =>
+                  tracker.record(CallRecord(name, entry.model, usage, 0.0, cached = true))
+                    .as(CegisOutcome.Verified(entry.body, source, 0, history))
 
   private def iterate(
       req: SynthRequest,
@@ -214,10 +206,10 @@ final class CegisLoop(
           case Left(backendErr) =>
             abort(AbortReason.VerifierBackendFailure(backendErr, i), history)
           case Right(run) =>
-            val errors      = run.errorsFor(classificationOperationName(req.classification))
+            val errors      = run.implementationErrors(req.skeleton, Set(req.header.name))
             val record      = IterationRecord(i, body, fullDfy, errors, resp.usage, cost)
             val nextHistory = history.add(record)
-            if run.verifiedFor(classificationOperationName(req.classification)) then
+            if errors.isEmpty then
               cacheStore(key, block, body, resp).as(
                 CegisOutcome.Verified(body, fullDfy, i, nextHistory): CegisOutcome
               )

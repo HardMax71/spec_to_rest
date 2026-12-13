@@ -214,11 +214,11 @@ jobs:
           - fixture: ecommerce
             dialect: postgres
             db_url: postgresql://app:app@localhost:5432/app
-            synthesis: "--with-synthesis --synthesis-model claude-fable-5"
+            synthesis: "--with-synthesis --synthesis-model claude-fable-5 --dafny-translate-timeout 300"
           - fixture: ecommerce
             dialect: sqlite
             db_url: file:./app.db
-            synthesis: "--with-synthesis --synthesis-model claude-fable-5"
+            synthesis: "--with-synthesis --synthesis-model claude-fable-5 --dafny-translate-timeout 300"
           - fixture: auth_service
             dialect: postgres
             db_url: postgresql://app:app@localhost:5432/app

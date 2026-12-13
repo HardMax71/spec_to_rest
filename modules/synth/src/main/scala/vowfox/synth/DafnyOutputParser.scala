@@ -5,7 +5,10 @@ import io.circe.parser.parse as circeParse
 object DafnyOutputParser:
 
   final case class MethodResult(name: String, outcome: String, errors: List[VerifierError])
-      derives CanEqual
+      derives CanEqual:
+    def succeeded: Boolean = isSuccess(outcome)
+
+  private def isSuccess(outcome: String): Boolean = outcome == "Correct" || outcome == "Valid"
 
   def parseLog(json: String, source: String): Either[String, List[MethodResult]] =
     circeParse(json).left
@@ -24,7 +27,7 @@ object DafnyOutputParser:
     val name    = c.get[String]("name").getOrElse("<unknown>")
     val outcome = c.get[String]("outcome").getOrElse("Unknown")
     val errors =
-      if outcome == "Correct" || outcome == "Valid" then Nil
+      if isSuccess(outcome) then Nil
       else extractErrors(c, outcome, sourceLines)
     MethodResult(name, outcome, errors)
 
@@ -37,7 +40,7 @@ object DafnyOutputParser:
     val perVc = vcs.flatMap: vc =>
       val vcCur     = vc.hcursor
       val vcOutcome = vcCur.get[String]("outcome").getOrElse(methodOutcome)
-      if vcOutcome == "Correct" || vcOutcome == "Valid" then Nil
+      if isSuccess(vcOutcome) then Nil
       else
         val all = vcCur
           .downField("assertions")
@@ -74,7 +77,7 @@ object DafnyOutputParser:
     val description = a.get[String]("description").getOrElse(vcOutcome)
     val line        = a.get[Int]("line").toOption
     val col         = a.get[Int]("col").toOption
-    val category = if vcOutcome == "Valid" || vcOutcome == "Correct" then "unknown"
+    val category = if isSuccess(vcOutcome) then "unknown"
     else outcomeCategory(vcOutcome).getOrElse(classify(description))
     VerifierError(
       category = category,

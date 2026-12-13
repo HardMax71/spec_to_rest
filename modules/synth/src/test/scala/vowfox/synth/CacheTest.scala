@@ -1,14 +1,12 @@
 package vowfox.synth
 
 import cats.effect.IO
-import cats.effect.kernel.Resource
 import io.circe.parser
 import munit.CatsEffectSuite
 import vowfox.dafny.DafnyMethodHeader
 
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
-import java.nio.file.Path
 
 class CacheTest extends CatsEffectSuite:
 
@@ -28,24 +26,15 @@ class CacheTest extends CatsEffectSuite:
     promptVersion = "v1"
   )
 
-  private def tempDir(prefix: String): Resource[IO, Path] =
-    Resource.make(IO.blocking(Files.createTempDirectory(prefix))): dir =>
-      IO.blocking {
-        import scala.jdk.StreamConverters.*
-        scala.util.Using.resource(Files.walk(dir)): stream =>
-          stream.toScala(List).reverse.foreach: p =>
-            val _ = Files.deleteIfExists(p)
-      }
-
   test("round-trip: store then lookup returns same entry"):
-    tempDir("synth-cache-test").use: temp =>
+    Fixtures.tempDir("synth-cache-test").use: temp =>
       Cache.make(temp).flatMap: cache =>
         val key = Cache.keyFor(header, "claude-sonnet-4-6", 0.0)
         cache.store(key, entry) *>
           cache.lookup(key).map(r => assertEquals(r, Some(entry)))
 
   test("lookup miss returns None"):
-    tempDir("synth-cache-test-miss").use: temp =>
+    Fixtures.tempDir("synth-cache-test-miss").use: temp =>
       Cache.make(temp).flatMap: cache =>
         val key = Cache.keyFor(header, "claude-sonnet-4-6", 0.0)
         cache.lookup(key).map(r => assertEquals(r, None))
@@ -88,7 +77,7 @@ class CacheTest extends CatsEffectSuite:
       case Left(err) => fail(s"legacy decode failed: $err")
 
   test("Skeleton-tagged entry round-trips through cache and is sharded the same way"):
-    tempDir("synth-cache-skeleton").use: temp =>
+    Fixtures.tempDir("synth-cache-skeleton").use: temp =>
       Cache.make(Cache.skeletonsRoot(temp)).flatMap: cache =>
         val key       = Cache.keyFor(header, "claude-opus-4-7", 1.0)
         val skelEntry = entry.copy(outcome = CacheOutcome.Skeleton)
@@ -103,7 +92,7 @@ class CacheTest extends CatsEffectSuite:
     assertEquals(Cache.skeletonsRoot(root).getFileName.toString, "skeletons")
 
   test("on-disk JSON for a Skeleton entry contains outcome=skeleton"):
-    tempDir("synth-cache-on-disk").use: temp =>
+    Fixtures.tempDir("synth-cache-on-disk").use: temp =>
       Cache.make(temp).flatMap: cache =>
         val key       = Cache.keyFor(header, "m", 0.0)
         val skelEntry = entry.copy(outcome = CacheOutcome.Skeleton)

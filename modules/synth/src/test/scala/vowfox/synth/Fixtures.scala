@@ -1,6 +1,7 @@
 package vowfox.synth
 
 import cats.effect.IO
+import cats.effect.kernel.Resource
 import vowfox.convention.Classify
 import vowfox.dafny.DafnyMethodHeader
 import vowfox.dafny.DafnyOutput
@@ -12,9 +13,19 @@ import vowfox.parser.Builder
 import vowfox.parser.Parse
 
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.Paths
 
 object Fixtures:
+
+  def tempDir(prefix: String): Resource[IO, Path] =
+    Resource.make(IO.blocking(Files.createTempDirectory(prefix))): dir =>
+      IO.blocking {
+        import scala.jdk.StreamConverters.*
+        scala.util.Using.resource(Files.walk(dir)): stream =>
+          stream.toScala(List).reverse.foreach: p =>
+            val _ = Files.deleteIfExists(p)
+      }
 
   def loadIR(name: String): IO[ServiceIRFull] =
     IO.blocking(Files.readString(Paths.get(s"fixtures/spec/$name.spec")))

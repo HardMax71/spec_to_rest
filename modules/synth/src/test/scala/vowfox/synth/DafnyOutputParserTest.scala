@@ -4,6 +4,9 @@ import munit.CatsEffectSuite
 
 class DafnyOutputParserTest extends CatsEffectSuite:
 
+  private val checked    = DafnyOutputParser.MethodResult("Increment (correctness)", "Correct", Nil)
+  private val unresolved = DafnyOutputParser.MethodResult("Other (correctness)", "Errors", Nil)
+
   private val source =
     """method Increment(st: ServiceState)
       |  requires ServiceStateInv(st)
@@ -177,6 +180,20 @@ class DafnyOutputParserTest extends CatsEffectSuite:
     assertEquals(correctness.errors.length, 2, "noise filtered out")
     assertEquals(correctness.errors.map(_.category).distinct, List("postcondition_violation"))
     assertEquals(correctness.errors.map(_.line), List(Some(9), Some(10)))
+
+  List(
+    ("target verified", List(checked), 0, true),
+    ("only well-formed", List(checked.copy(name = "Increment (well-formedness)")), 0, false),
+    ("nonzero exit after success", List(checked), 4, false),
+    ("failed placeholder", List(checked, unresolved), 4, true),
+    ("placeholder timeout", List(checked, unresolved.copy(outcome = "TimeOut")), 4, false),
+    ("failed helper", List(checked, unresolved.copy(name = "Helper (correctness)")), 4, false),
+    ("bad contract", List(checked, unresolved.copy(name = "Other (well-formedness)")), 4, false)
+  ).foreach: (label, methods, exit, expected) =>
+    test(s"implementation verification: $label"):
+      val skeleton = source + "\nmethod Other() { }"
+      val result   = VerifierRun(methods, "", "", exit, 0L)
+      assertEquals(result.implementationErrors(skeleton, Set("Increment")).isEmpty, expected)
 
   private def quoted(s: String): String =
     "\"" + s.replace("\"", "\\\"") + "\""

@@ -12,7 +12,11 @@ object FileAssembly:
   // declared before it. The CEGIS verifier checks body and helpers spliced
   // together, so consumers must splice the same pair or the body's helper
   // references dangle (unresolved identifiers at dafny translate).
-  final case class MethodPart(body: String, helpers: String = "") derives CanEqual
+  final case class MethodPart(
+      body: String,
+      helpers: String = "",
+      outcome: CacheOutcome = CacheOutcome.Verified
+  ) derives CanEqual
 
   def spliceAll(
       skeleton: String,
