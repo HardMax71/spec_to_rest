@@ -65,7 +65,7 @@ flowchart TD
 
 ## What we could reproduce
 
-The [archived cache](https://github.com/HardMax71/vowfox/tree/a4acb2f7/fixtures/synth-cache)
+The [archived cache](https://github.com/HardMax71/vowfox/tree/a4acb2f791e6251ade89969ff2885e5454bd0cec/fixtures/synth-cache)
 contains 30 verified entries and one fallback skeleton. Entries can refer to
 different versions of one operation. The skeleton records six attempts on
 `CreateDraftOrder`, ending with a repeated postcondition violation. It
@@ -75,7 +75,7 @@ an exact replay.** The rescue rate and its uncertainty remain unknown.
 
 We can still test whether the same obligation admits both proof shapes.
 We took the declarations and original method header from that skeleton,
-stopping before its placeholder. The [two handwritten repairs](https://github.com/HardMax71/vowfox/tree/main/fixtures/research/decomposition)
+stopping before its placeholder. The [two handwritten repairs](https://github.com/HardMax71/vowfox/tree/35528f8819715d23df5c0436ed74354a8b4b7ffc/fixtures/research/decomposition)
 use the same constructor values and updates. One inserts the order directly.
 The other proves `MakeDraft` and `StoreDraft` separately and uses their
 contracts to prove `CreateDraftOrder`.
