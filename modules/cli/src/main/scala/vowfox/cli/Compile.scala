@@ -13,6 +13,7 @@ import vowfox.convention.Classify
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
+import vowfox.ir.generated.VowfoxGenerated.Transition
 import vowfox.ir.generated.VowfoxGenerated.classificationOperationName
 import vowfox.ir.generated.VowfoxGenerated.classificationStrategy
 import vowfox.ir.generated.VowfoxGenerated.migration_op
@@ -139,6 +140,14 @@ object Compile:
             previousSnapshot = previousSnapshot,
             existingRevisions = existingRevs
           )
+          val unbound = profiled.operations.flatMap: op =>
+            op.kind match
+              case _: Transition if op.dafnyMethod.isEmpty => Some(op.operationName)
+              case _                                       => None
+          if unbound.nonEmpty then
+            log.warn(
+              s"Transition handlers without a verified method remain unimplemented: ${unbound.mkString(", ")}. Use --with-synthesis with verified bodies."
+            )
           val baseFiles = Emit.emitProject(profiled, emitOpts)
           warnOnDialectDegradations(profiled, log)
           previousSnapshot.foreach: prev =>

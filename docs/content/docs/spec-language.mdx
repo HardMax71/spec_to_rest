@@ -151,13 +151,38 @@ backend, particularly format predicates in [Dafny](/synth/realizability).
 
 ### Transitions and time
 
-A `transition` names an entity and an enum-valued field, then lists changes such as
-`Available -> OnLoan via Borrow`. An optional `when` introduces a guard.
-A guard can use state fields, enum values, declared predicates and functions,
-the current entity's fields, `self` and the inputs of the operation named by `via`. For example, `when amount = total` compares
-the payment input with the order's total. Operation outputs and parameters
-from other operations are out of scope. Resolving those names does not yet
-guarantee [guard enforcement](/roadmap#verification-capabilities).
+A transition names the entity and the enum field that records its status.
+In the [order example](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/ecommerce.spec),
+a payment may move a placed order to `PAID` only if the amount covers the exact total.
+
+```spec
+transition Payment {
+  entity: Order
+  field: status
+  PLACED -> PAID via RecordPayment when amount = total
+}
+```
+
+The operation requires `order_id in orders`. That membership test identifies
+the row. The guard compares the input `amount` to `orders[order_id].total`.
+An input wins if it shares a name with a field. Write `self.total` to select
+the field explicitly. State, enum values and declared helpers are also in scope.
+Outputs and inputs of other operations are unavailable.
+
+The caller must satisfy the operation's requirements and at least one edge
+for that operation. For each edge, the current status and its guard must both
+match. The resulting row must still exist and have a destination allowed by
+a matching edge. A guard on a paid order therefore cannot prevent cancellation
+of a draft through a different edge. Ambiguous row bindings and references
+to the post-state in a guard produce diagnostics.
+
+Run `verify --dump-vc checks` to see these conditions in the solver inputs.
+For example, changing the guard on `Reopen` in the
+[to-do service](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/todo_list.spec)
+to `when false` makes its requirements unsatisfiable.
+With [synthesis](/synth/compile-and-fallback), the generated handler checks
+the current row before calling the verified method. Without an implementation
+the route remains a stub. A direct CRUD update cannot enforce a transition.
 
 `temporal` introduces a named temporal expression. Read the
 [encoding guide](/pipelines/verification/encoding) before interpreting `always` or

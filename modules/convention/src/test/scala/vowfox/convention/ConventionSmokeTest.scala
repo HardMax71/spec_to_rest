@@ -83,10 +83,10 @@ class ConventionSmokeTest extends CatsEffectSuite:
       )
     ),
     StrategyCase(
-      "todo_list: pure-CRUD ops collapse to DirectEmit; CreateTodo escalates",
+      "todo_list: CRUD is direct while Archive and CreateTodo need a kernel",
       "todo_list",
       List(
-        "Archive"    -> DirectEmit(),
+        "Archive"    -> LlmSynthesis(),
         "DeleteTodo" -> DirectEmit(),
         "GetTodo"    -> DirectEmit(),
         "CreateTodo" -> LlmSynthesis()

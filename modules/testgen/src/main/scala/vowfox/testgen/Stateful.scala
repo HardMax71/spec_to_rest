@@ -262,7 +262,7 @@ object Stateful:
       then List(emitRule(pop, opDecl, ir, entityBundles))
       else
         val pathParam = pathParamNames.head
-        matchingRules.toList.map: tr =>
+        matchingRules.distinctBy(tr => (trlFrom(tr), trlTo(tr))).map: tr =>
           buildTransitionMoveRule(pop, opDecl, ir, eb, tr, pathParam)
 
   private def buildTransitionMoveRule(
@@ -284,6 +284,19 @@ object Stateful:
         // may legitimately reject a bundle-drawn id, so such transitions take
         // the same tolerant path as when-guarded ones.
         val extraRequires = recognizeStatusRestriction(opDecl, ir).isEmpty
+        val alternatives = eb.transition.toList.flatMap(trnRules).filter(r =>
+          trlVia(r) == operName(opDecl) && trlFrom(r) == trlFrom(tr)
+        )
+        val destinations = alternatives.map(trlTo).distinct
+        val observation =
+          for
+            td <- eb.transition
+            if destinations.size > 1
+            relation <-
+              irStateFields(ir).map(stfName).find(name =>
+                flattenAndAll(operRequires(opDecl)).exists(r => isKeyExistsConj(r, pathParam, name))
+              )
+          yield (relation, trnField(td), destinations)
         val body = buildTransitionMoveBlock(
           pop = pop,
           opDecl = opDecl,
@@ -292,7 +305,8 @@ object Stateful:
           fromBundle = fb,
           toBundle = tb,
           pathParam = pathParam,
-          guarded = trlGuard(tr).isDefined || extraRequires,
+          guarded = alternatives.forall(r => trlGuard(r).isDefined) || extraRequires,
+          observation = observation,
           funcName = funcName
         )
         (Right(List(body)), Nil)
@@ -313,6 +327,7 @@ object Stateful:
       toBundle: BundleSpec,
       pathParam: String,
       guarded: Boolean,
+      observation: Option[(String, String, List[String])],
       funcName: String
   ): String =
     val ruleArgs  = s"target=${toBundle.pyVarName}, $pathParam=consumes(${fromBundle.pyVarName})"
@@ -325,7 +340,7 @@ object Stateful:
     )
     sb.append(s"        response = ${TestFormat.requestCallExpr(pop)}\n")
     val successCode = pop.endpoint.successStatus
-    if guarded then
+    if guarded && observation.isEmpty then
       sb.append(s"        if response.status_code == $successCode:\n")
       sb.append(s"            return $pathParam\n")
       sb.append("        elif 400 <= response.status_code < 500:\n")
@@ -334,7 +349,22 @@ object Stateful:
         "        else:\n            assert False, f\"unexpected status {response.status_code}: {response.text}\"\n"
       )
     else
+      if guarded then
+        sb.append("        if 400 <= response.status_code < 500:\n")
+        sb.append("            return multiple()\n")
       sb.append(s"        assert response.status_code == $successCode, response.text\n")
+      // With several possible destinations only the observed one may supply a future bundle.
+      observation.foreach: (relation, field, destinations) =>
+        val options = destinations.map(ExprToPython.pyString).mkString("[", ", ", "]")
+        sb.append(
+          s"        rows = state_snapshot(_INT_KEYED_STATE)[${ExprToPython.pyString(relation)}]\n"
+        )
+        sb.append(
+          s"        current = (rows.get($pathParam) or rows[str($pathParam)])[${ExprToPython.pyString(field)}]\n"
+        )
+        sb.append(s"        assert current in $options\n")
+        sb.append(s"        if current != ${ExprToPython.pyString(to)}:\n")
+        sb.append("            return multiple()\n")
       sb.append(s"        return $pathParam\n")
     sb.toString
 

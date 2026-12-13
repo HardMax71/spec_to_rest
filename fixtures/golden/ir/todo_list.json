@@ -4839,39 +4839,78 @@
           "via" : "Reopen",
           "guard" : {
             "kind" : "BinaryOp",
-            "op" : ">",
+            "op" : "and",
             "left" : {
-              "kind" : "Identifier",
-              "name" : "updated_at",
+              "kind" : "BinaryOp",
+              "op" : "!=",
+              "left" : {
+                "kind" : "Identifier",
+                "name" : "completed_at",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 52,
+                  "endLine" : 55,
+                  "endCol" : 64
+                }
+              },
+              "right" : {
+                "kind" : "NoneLit",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 68,
+                  "endLine" : 55,
+                  "endCol" : 72
+                }
+              },
               "span" : {
                 "startLine" : 55,
                 "startCol" : 52,
                 "endLine" : 55,
-                "endCol" : 62
+                "endCol" : 72
               }
             },
             "right" : {
-              "kind" : "Identifier",
-              "name" : "completed_at",
+              "kind" : "BinaryOp",
+              "op" : ">",
+              "left" : {
+                "kind" : "Identifier",
+                "name" : "updated_at",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 77,
+                  "endLine" : 55,
+                  "endCol" : 87
+                }
+              },
+              "right" : {
+                "kind" : "Identifier",
+                "name" : "completed_at",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 90,
+                  "endLine" : 55,
+                  "endCol" : 102
+                }
+              },
               "span" : {
                 "startLine" : 55,
-                "startCol" : 65,
+                "startCol" : 77,
                 "endLine" : 55,
-                "endCol" : 77
+                "endCol" : 102
               }
             },
             "span" : {
               "startLine" : 55,
               "startCol" : 52,
               "endLine" : 55,
-              "endCol" : 77
+              "endCol" : 102
             }
           },
           "span" : {
             "startLine" : 55,
             "startCol" : 4,
             "endLine" : 55,
-            "endCol" : 77
+            "endCol" : 102
           }
         }
       ],

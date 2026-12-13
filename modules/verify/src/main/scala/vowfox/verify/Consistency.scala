@@ -145,7 +145,28 @@ object Consistency:
       config: VerificationConfig,
       dump: Option[DumpSink] = None
   ): IO[ConsistencyReport] =
-    val ir    = inlineService(ir0)
+    TransitionContracts.lower(ir0) match
+      case Left(e) =>
+        val skipped = skippedCheck(
+          s"${e.operation}.enabled",
+          CheckKind.Enabled,
+          VerifierTool.Z3,
+          Some(e.operation),
+          None,
+          e.span.toList,
+          DiagnosticCategory.TranslatorLimitation,
+          e.message,
+          TrustLevel.BestEffort
+        )
+        IO.pure(ConsistencyReport(List(skipped)))
+      case Right(lowered) => checkContracts(lowered, config, dump)
+
+  private def checkContracts(
+      source: ServiceIRFull,
+      config: VerificationConfig,
+      dump: Option[DumpSink]
+  ): IO[ConsistencyReport] =
+    val ir    = inlineService(source)
     val plans = planChecks(ir)
     val enums = Trust.enumNames(ir)
     val results: IO[List[CheckResult]] =

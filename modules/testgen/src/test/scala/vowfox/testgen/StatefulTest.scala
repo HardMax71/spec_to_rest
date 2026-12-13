@@ -441,6 +441,8 @@ class StatefulTest extends CatsEffectSuite:
             val out = Stateful.emitFor(profiled)
             assert(out.file.contains("def move_from_a_to_b(self, id):"), out.file)
             assert(out.file.contains("def move_from_a_to_c(self, id):"), out.file)
+            assert(out.file.contains("""assert current in ["B", "C"]"""), out.file)
+            assert(out.file.contains("""if current != "C":"""), out.file)
           case Left(err) => fail(s"build error: $err")
       case Left(err) => fail(s"parse error: $err")
 

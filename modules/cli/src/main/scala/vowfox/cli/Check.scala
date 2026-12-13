@@ -3,6 +3,7 @@ package vowfox.cli
 import cats.effect.IO
 import vowfox.convention.DiagnosticLevel as ConvDiagLevel
 import vowfox.convention.Validate
+import vowfox.ir.TransitionContracts
 import vowfox.ir.VerifyError
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.lint.Lint
@@ -44,7 +45,12 @@ object Check:
         } ++ Lint.run(ir)
         report(specFile, log, diagnostics) *> (
           if diagnostics.exists(_.level == LintLevel.Error) then invalid(diagnostics)
-          else k(ir, diagnostics)
+          else
+            TransitionContracts.lower(ir) match
+              case Right(lowered) => k(lowered, diagnostics)
+              case Left(e) =>
+                val error = LintDiagnostic("transition", LintLevel.Error, e.message, e.span)
+                report(specFile, log, List(error)) *> invalid(diagnostics :+ error)
         )
 
   private[cli] def withParsedIR(specFile: String, log: Logger)(

@@ -20,6 +20,7 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/spec/url_shortener.spec"
       - "fixtures/spec/todo_list.spec"
+      - "fixtures/runtime/transition_test.go"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
   push:
@@ -281,6 +282,13 @@ jobs:
           go mod tidy
           go get pgregory.net/rapid@v1.3.0
           go mod tidy
+
+      - name: Check allowed and rejected transitions on SQLite
+        if: matrix.fixture == 'todo_list' && matrix.dialect == 'sqlite'
+        working-directory: out
+        run: |
+          cp ../fixtures/runtime/transition_test.go internal/services/
+          go test ./internal/services -run TestReopenGuard
 
       - name: go vet -tags conformance (dafny-translated runtime excluded)
         working-directory: out

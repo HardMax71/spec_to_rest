@@ -52,7 +52,7 @@ service TodoList {
     IN_PROGRESS -> DONE         via Complete
 
     DONE        -> ARCHIVED     via Archive
-    DONE        -> IN_PROGRESS  via Reopen     when updated_at > completed_at
+    DONE        -> IN_PROGRESS  via Reopen     when completed_at != none and updated_at > completed_at
   }
 
   // --- Operations ---

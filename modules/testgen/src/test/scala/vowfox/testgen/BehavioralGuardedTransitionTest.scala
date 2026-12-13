@@ -611,3 +611,30 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
         pos.body.contains("if row[\"tags\"] is None: row[\"tags\"] = []"),
         s"expected None-anchor for aliased Option[Set]; body=${pos.body}"
       )
+
+  test("a disabled edge emits a rejection check that compares state"):
+    val spec = """service Demo {
+      |  enum Phase { LOW, HIGH }
+      |  entity Counter { id: Int phase: Phase }
+      |  state { counters: Int -> lone Counter }
+      |  transition Lifecycle {
+      |    entity: Counter
+      |    field: phase
+      |    LOW -> HIGH via Promote when false
+      |  }
+      |  operation Promote {
+      |    input: id: Int
+      |    requires: id in counters
+      |    ensures: counters'[id].phase = HIGH
+      |  }
+      |  conventions {
+      |    Promote.http_method = "POST"
+      |    Promote.http_path = "/counters/{id}/promote"
+      |  }
+      |}""".stripMargin
+    loadProfiledFromSpec(spec).map: service =>
+      val out = Behavioral.emitFor(service)
+      val test = out.tests.find(_.name == "test_promote_transition_illegal_from_low")
+        .getOrElse(fail(out.skips.toString))
+      assert(test.body.contains("assert state_snapshot(_INT_KEYED_STATE) == pre_state"))
+      assert(!out.tests.exists(_.name == "test_promote_transition_low_to_high"))
