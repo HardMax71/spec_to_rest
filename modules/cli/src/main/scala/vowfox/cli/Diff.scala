@@ -30,11 +30,13 @@ object Diff:
     downgradeNotice *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: DiffOptions, log: Logger): IO[ExitStatus] =
-    Check.withGeneratableIR(specFile, log): (ir, _, files) =>
+    Check.withValidatedIR(specFile, log): (ir, _, files) =>
       val gate =
         if opts.ignoreVerify then IO.pure(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, files)
       gate.flatMap:
+        case ok if ok == ExitStatus.Ok && vowfox.ir.RelationClosure.firstUse(ir).isDefined =>
+          Check.generationError(specFile, log)
         case ok if ok == ExitStatus.Ok =>
           IO.blocking {
             val profiled = Annotate.buildProfiledService(ir, opts.target)

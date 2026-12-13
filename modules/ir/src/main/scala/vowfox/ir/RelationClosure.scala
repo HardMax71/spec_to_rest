@@ -7,8 +7,8 @@ object RelationClosure:
   val unsupported = "closure is only supported by bounded Alloy verification"
 
   def graphType(t: type_expr, ir: service_ir): Option[String] = t match
-    case RelationTypeF(NamedTypeF(src, _), _, NamedTypeF(dst, _), _)
-        if src == dst && ir.idx.entityNames(src) => Some(src)
+    case RelationTypeF(from, _, to, _) =>
+      ir.idx.entityNameOf(from).filter(n => ir.idx.entityNameOf(to).contains(n))
     case _ => None
 
   def firstUse(ir: service_ir): Option[expr] =

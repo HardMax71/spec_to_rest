@@ -10,11 +10,10 @@ text \<open>Type-to-sig mapping kernel for the Alloy translator. Lifts the pure
   element sig name).
 
   Field-multiplicity tags mirror Alloy's keyword set (\<open>one\<close>, \<open>lone\<close>,
-  \<open>some\<close>, \<open>set\<close>). The lifted classifier returns \<open>None\<close> for shapes
-  the Alloy v1 translator doesn't support (nested generics other than
-  \<open>Set[Named]\<close>/\<open>Option[Named]\<close>, relation types, map types); the Scala
-  caller turns \<open>None\<close> into a \<open>boundary/break\<close> \<open>failAlloy\<close>
-  diagnostic with the unsupported shape's class name.\<close>
+  \<open>some\<close>, \<open>set\<close>). A binary relation with named endpoints carries
+  the source signature and target multiplicity in \<open>AfmRelation\<close>.
+  The Scala caller reports unsupported shapes such as maps, nested
+  relations and nested sets when the classifier returns \<open>None\<close>.\<close>
 
 datatype (plugins only: code size) alloy_field_multiplicity =
     AfmOne

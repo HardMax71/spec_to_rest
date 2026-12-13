@@ -237,15 +237,26 @@ object Translator:
         ))
     }
 
+  private def resolveEntityAliases(index: IrIndex, t: type_expr): type_expr =
+    def resolved(a: type_expr): type_expr =
+      index.entityNameOf(a).fold(a)(n => NamedTypeF(n, None))
+    t match
+      case RelationTypeF(source, m, target, sp) =>
+        RelationTypeF(resolved(source), m, resolved(target), sp)
+      case SetTypeF(inner, sp)    => SetTypeF(resolved(inner), sp)
+      case OptionTypeF(inner, sp) => OptionTypeF(resolved(inner), sp)
+      case _                      => resolved(t)
+
   private def runLiftedSigBuild(ctx: Ctx, includeStatePost: Boolean)(using
       AlloyLabel
   ): List[AlloySig] =
+    val index = ctx.ir.idx
     VowfoxGenerated.buildAlloySigs(
       needsBoolSig(ctx),
       svcEntities(ctx.ir),
       svcEnums(ctx.ir),
-      ctx.stateFields.toList,
-      ctx.inputFields.toList,
+      ctx.stateFields.toList.map((n, t) => n -> resolveEntityAliases(index, t)),
+      ctx.inputFields.toList.map((n, t) => n -> resolveEntityAliases(index, t)),
       includeStatePost
     ) match
       case Some(sigs) => sigs.map(AlloyAdapter.fromLiftedSig)

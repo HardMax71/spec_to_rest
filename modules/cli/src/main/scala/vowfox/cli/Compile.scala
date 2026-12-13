@@ -80,13 +80,15 @@ object Compile:
     downgradeNotice *> warnIfStrictWithoutTests *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: CompileOptions, log: Logger): IO[ExitStatus] =
-    Check.withGeneratableIR(specFile, log): (ir, _, sourceFiles) =>
+    Check.withValidatedIR(specFile, log): (ir, _, sourceFiles) =>
       val gate =
         if opts.ignoreVerify then
           IO.delay(log.warn("proceeding without verification (--ignore-verify)"))
             .as(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sourceFiles)
       gate.flatMap:
+        case ok if ok == ExitStatus.Ok && vowfox.ir.RelationClosure.firstUse(ir).isDefined =>
+          Check.generationError(specFile, log)
         case ok if ok == ExitStatus.Ok =>
           val strictGate =
             if opts.withTests && opts.strictStrategies then

@@ -56,8 +56,7 @@ fun binOpName :: "bin_op \<Rightarrow> String.literal" where
 text \<open>Phase 9\<delta> (\<open>typeContainsNamed\<close>, \<open>exprContainsBoolLit\<close>): two
   structural predicates lifted from \<open>verify.alloy.Translator\<close>. The first
   asks whether a \<open>type_expr\<close> mentions a given named type anywhere
-  in its structural unfolding (only descending into \<open>SetTypeF\<close> and
-  \<open>OptionTypeF\<close>, matching the original walker's narrow scope). The
+  in the supported Alloy shapes, including either relation endpoint. The
   second is a structural fold returning \<open>True\<close> iff a \<open>BoolLitF\<close> appears
   anywhere in the expression tree.\<close>
 
@@ -65,6 +64,8 @@ fun typeContainsNamed :: "String.literal \<Rightarrow> type_expr \<Rightarrow> b
   "typeContainsNamed n (NamedTypeF m _)      = (n = m)"
 | "typeContainsNamed n (SetTypeF inner _)    = typeContainsNamed n inner"
 | "typeContainsNamed n (OptionTypeF inner _) = typeContainsNamed n inner"
+| "typeContainsNamed n (RelationTypeF src _ dst _) =
+     (typeContainsNamed n src \<or> typeContainsNamed n dst)"
 | "typeContainsNamed _ _                     = False"
 
 fun isBoolLit :: "expr \<Rightarrow> bool" where

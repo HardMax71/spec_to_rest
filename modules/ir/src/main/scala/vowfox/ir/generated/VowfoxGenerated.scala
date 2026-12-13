@@ -6708,12 +6708,13 @@ object VowfoxGenerated {
   }
 
   def typeContainsNamed(n: String, x1: type_expr): Boolean = (n, x1) match {
-    case (n, NamedTypeF(m, uu))             => n == m
-    case (n, SetTypeF(inner, uv))           => typeContainsNamed(n, inner)
-    case (n, OptionTypeF(inner, uw))        => typeContainsNamed(n, inner)
-    case (ux, MapTypeF(v, va, vb))          => false
-    case (ux, SeqTypeF(v, va))              => false
-    case (ux, RelationTypeF(v, va, vb, vc)) => false
+    case (n, NamedTypeF(m, uu))      => n == m
+    case (n, SetTypeF(inner, uv))    => typeContainsNamed(n, inner)
+    case (n, OptionTypeF(inner, uw)) => typeContainsNamed(n, inner)
+    case (n, RelationTypeF(src, ux, dst, uy)) =>
+      typeContainsNamed(n, src) || typeContainsNamed(n, dst)
+    case (uz, MapTypeF(v, vb, vc)) => false
+    case (uz, SeqTypeF(v, vb))     => false
   }
 
   def fieldTypeHasBool(x0: field_decl): Boolean = x0 match {

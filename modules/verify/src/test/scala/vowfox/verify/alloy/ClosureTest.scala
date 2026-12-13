@@ -42,3 +42,24 @@ class ClosureTest extends CatsEffectSuite:
       ir     <- SpecFixtures.buildFromSource("bad-closure", source)
       result <- Translator.translateGlobal(ir, 4)
     yield assert(result.left.exists(_.message.contains("closure")))
+
+  test("closure resolves entity aliases and declares Bool when only relation endpoints need it"):
+    val source = """service Connected {
+                   |  entity Branch {}
+                   |  type Depot = Branch
+                   |  type Stop = Depot
+                   |  state {
+                   |    first: Stop
+                   |    routes: Depot -> set Stop
+                   |    enabled: Branch -> one Bool
+                   |    preferred: Bool -> lone Branch
+                   |  }
+                   |  invariant loop: first in closure(routes,first)
+                   |}""".stripMargin
+    for
+      ir     <- SpecFixtures.buildFromSource("aliases", source)
+      report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
+    yield
+      val check = report.checks.find(_.id == "global").getOrElse(fail("missing global check"))
+      assertEquals(check.tool, VerifierTool.Alloy)
+      assertEquals(check.status, CheckOutcome.Sat, check.detail.toString)
