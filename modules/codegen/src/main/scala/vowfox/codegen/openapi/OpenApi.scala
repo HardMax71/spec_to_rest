@@ -684,7 +684,10 @@ object Paths:
       routeKind: route_kind
   ): ResponseObject =
     val status = op.endpoint.successStatus
-    if status == 204 then ResponseObject("No content", None, None)
+    if status == 204 || (op.idempotencyKey && (routeKind match {
+        case _: RkDelete => true; case _ => false
+      }))
+    then ResponseObject("No content", None, None)
     else if status >= 300 && status < 400 then
       ResponseObject(
         description = "Redirect",

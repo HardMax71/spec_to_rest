@@ -22,7 +22,7 @@ object IdempotencySupport:
             !entity.fields.exists(_.fieldName == "id")
           case _: RkDelete =>
             simple && op.endpoint.pathParams.size == 1 && op.endpoint.bodyParams.isEmpty &&
-            op.endpoint.successStatus == 204 && (op.endpoint.method match {
+            Set(200, 204)(op.endpoint.successStatus) && (op.endpoint.method match {
               case _: DELETE => true; case _ => false
             }) &&
             !op.endpoint.pathParams.exists(p =>
@@ -39,4 +39,4 @@ object IdempotencySupport:
         case op if op.requiresAuth.size != 1 || !op.requiresAuth.forall(jwt) =>
           s"${op.operationName}.idempotency_key needs one JWT bearer scheme with a subject"
         case op if !direct(op) =>
-          s"${op.operationName}.idempotency_key needs a direct POST create (200 or 201) with a database-generated id or a direct DELETE by key (204)"
+          s"${op.operationName}.idempotency_key needs a direct POST create (200 or 201) with a database-generated id or a direct DELETE by key (200 or 204)"

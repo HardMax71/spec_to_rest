@@ -58,7 +58,17 @@ class IdempotencyTest extends CatsEffectSuite:
     yield
       List("go-chi-sqlite", "ts-express-postgres", "python-fastapi-mysql").foreach: target =>
         assert(IdempotencySupport.unsupported(Annotate.buildProfiledService(ir, target)).isDefined)
-      val profiled  = Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      val profiled = Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      val okDelete = profiled.copy(operations =
+        profiled.operations.map(op =>
+          if op.operationName == "DeleteLoan" then
+            op.copy(endpoint = op.endpoint.copy(successStatus = 200))
+          else op
+        )
+      )
+      assertEquals(IdempotencySupport.unsupported(okDelete), None)
+      val deletes = OpenApi.buildOpenApiDocument(okDelete).paths.values.flatMap(_.delete)
+      assert(deletes.exists(_.responses.get("200").exists(_.content.isEmpty)))
       val overrides = List((PUT(), 201), (POST(), 409), (POST(), 204))
       overrides.foreach: (method, status) =>
         val invalidRequest = profiled.copy(operations =

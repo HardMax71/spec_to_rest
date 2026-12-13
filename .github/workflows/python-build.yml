@@ -20,7 +20,9 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/spec/url_shortener.spec"
       - "fixtures/spec/todo_list.spec"
-      - "fixtures/runtime/**"
+      - "fixtures/runtime/transition.py"
+      - "fixtures/runtime/keyed_loans.spec"
+      - "fixtures/runtime/idempotency.py"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
   push:

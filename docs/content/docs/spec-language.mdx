@@ -454,7 +454,7 @@ After expiry, another request can claim the key and write again.
 
 FastAPI supports direct entity creates and deletes with SQLite 3.35 or
 later and PostgreSQL. Use POST with status 200 or 201 for creates and DELETE
-with status 204 for deletes. Creates need a database-generated ID. Omit the
+with status 200 or 204 for deletes. Creates need a database-generated ID. Omit the
 `id` field in the entity so the database assigns one. Run the generated
 migration before serving requests.
 The database [claims the key](https://www.sqlite.org/lang_upsert.html)
