@@ -94,7 +94,7 @@ private[convention] object ChildCreation:
         sf     <- irStateFields(ir).find(s => stfName(s) == rel).toList
         parent <- entityNameFromType(stfType(sf)).flatMap(ir.idx.entityByName.get).toList
         field  <- entFields(parent).find(f => fldName(f) == fasName(update)).toList
-        if collectionElementType(svcTypeAliases(ir), fldType(field)).flatMap(typeName).contains(
+        if collectionElementType(svcTypeAliases(ir), fldType(field)).flatMap(ir.idx.entityNameOf).contains(
           child
         )
       yield Binding(entName(parent), key, fasName(update))

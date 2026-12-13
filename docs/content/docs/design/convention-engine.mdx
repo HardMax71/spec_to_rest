@@ -19,7 +19,7 @@ A method override changes the request method and leaves the classification intac
 | --- | --- | --- |
 | M10 | A transition rule names this operation after `via`. | `POST` |
 | M5 | A postcondition has the form `key not in relation'`. | `DELETE` |
-| M6 | The operation inserts a new child in a single existing parent’s collection. | `POST` |
+| M6 (Scala) | The operation inserts a new child in a single existing parent’s collection. | `POST` |
 | M1 | A state field changes and the engine detects an insertion without an existing-key requirement on that relation. | `POST` |
 | M7 | No detected changes and more than three `Option` inputs. | `GET` |
 | M2 | Any other read. | `GET` |
@@ -102,8 +102,8 @@ update at that key, and a `with` assignment that adds a singleton containing
 a new entity built with the parent key. It follows local names and an
 output bound to the updated parent. Moving an existing item between
 collections does not establish creation. If several collections qualify,
-the compiler warns and keeps the ordinary classification. Use `http_path`
-to select a route. A conflicting method and path is an error, even if
+the compiler keeps the ordinary classification. It warns unless you select
+a route with `http_path`. A conflicting method and path is an error, even if
 the placeholder names differ.
 
 This rule selects the endpoint. The implementation still needs to satisfy

@@ -44,7 +44,8 @@ class ChildCreationTest extends CatsEffectSuite:
   private def check(extra: String, second: String, explicit: String = "") =
     val source = s"""service Library {
                     |  entity Book { shelf_id: Int }
-                    |  entity Shelf { id: Int books: Set[Book] holds: Set[Book] }
+                    |  type Volume = Book
+                    |  entity Shelf { id: Int books: Set[Volume] holds: Set[Book] }
                     |  state { shelves: Int -> lone Shelf }
                     |  operation Add {
                     |    input: shelf_id: Int
@@ -72,8 +73,14 @@ class ChildCreationTest extends CatsEffectSuite:
       assert(Classify.classifyOperations(ambiguous).forall(c =>
         classificationMatchedRule(c) != "M6"
       ))
-      assert(Validate.validateRoutes(ambiguous).exists(_.message.contains("ambiguous")))
+      assert(Validate.validateRoutes(ambiguous).exists(d =>
+        d.level == DiagnosticLevel.Warning && d.message.contains("ambiguous")
+      ))
       assertEquals(Validate.validateRoutes(explicit), Nil)
+
+  test("a collection of aliases to the constructed entity still selects M6"):
+    check("", "").map: ir =>
+      assertEquals(Classify.classifyOperations(ir).map(classificationMatchedRule), List("M6"))
 
   test("a competing route with a differently named placeholder is still a collision"):
     val other = """operation Import { input: id: Int }"""
