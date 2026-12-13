@@ -105,19 +105,15 @@ object Builtins:
 
   // --- time ---
 
-  // `now()` returns epoch seconds (float/number) so `now() - minutes(15)` is
-  // well-typed numeric arithmetic across all backends. Comparing the result
-  // against an ISO-string DateTime field is a separate concern (type-aware
-  // field-access lowering — not solved here, deferred).
+  // Equality checks in a separate test process need the same frozen epoch as the server.
   val Now: BuiltinSpec = BuiltinSpec(
     name = "now",
     arity = 0,
-    py = _ => "datetime.datetime.now(datetime.timezone.utc).timestamp()",
-    ts = _ => "(Date.now() / 1000)",
+    py = _ => "_operation_epoch()",
+    ts = _ => "_operationEpoch()",
     go = _ => "_now()",
-    pyImports = List("datetime"),
     dafnyDecl = Some("function {:extern \"vowfox_externs\", \"now\"} now(): int"),
-    description = "current UTC time as epoch seconds (numeric, not ISO string)"
+    description = "UTC time sampled once per operation, in whole Unix seconds"
   )
 
   val Days: BuiltinSpec = BuiltinSpec(
