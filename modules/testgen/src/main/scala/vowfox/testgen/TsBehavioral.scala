@@ -1,5 +1,6 @@
 package vowfox.testgen
 
+import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledService
 
@@ -11,54 +12,56 @@ object TsBehavioral:
   def emitFor(profiled: ProfiledService): BehavioralOutput =
     NativeBehavioral.emitFor(profiled, NativeTarget.Ts)(buildPositiveTest)
 
-  private def buildPositiveTest(spec: PositiveTestSpec): GeneratedTest =
-    val ok   = spec.pop.endpoint.successStatus
-    val call = TsRender.requestCall(spec.pop, identity)
-    val viol = TsLit.str(s"ensures violated: ${spec.docstring}")
-    val sb   = new StringBuilder
-    if spec.arbs.nonEmpty then
-      val arbList   = spec.arbs.map(_._2).mkString(", ")
-      val paramList = spec.arbs.map(_._1).mkString(", ")
-      sb.append(s"test(${TsLit.str(spec.name)}, async () => {\n")
-      sb.append("  await fc.assert(\n")
-      sb.append(s"    fc.asyncProperty($arbList, async ($paramList) => {\n")
-      sb.append("      await client.post(\"/admin/reset\");\n")
-      sb.append(
-        "      const preState = stateSnapshot(await (await client.get(\"/admin/state\"))" +
-          ".json()) as any;\n"
-      )
-      sb.append(s"      const response = await $call;\n")
-      if spec.nonTrivialRequires then sb.append(s"      fc.pre(response.status === $ok);\n")
-      sb.append(s"      expect(response.status).toBe($ok);\n")
-      sb.append("      const responseData = (await response.json()) as any;\n")
-      sb.append(
-        "      const postState = stateSnapshot(await (await client.get(\"/admin/state\"))" +
-          ".json()) as any;\n"
-      )
-      sb.append(s"      if (!(${spec.assertion})) { throw new Error($viol); }\n")
-      sb.append("    }),\n")
-      sb.append("    { numRuns: NUM_RUNS },\n")
-      sb.append("  );\n")
-      sb.append("});\n")
-    else
-      sb.append(s"test(${TsLit.str(spec.name)}, async () => {\n")
-      sb.append("  await client.post(\"/admin/reset\");\n")
-      sb.append(
-        "  const preState = stateSnapshot(await (await client.get(\"/admin/state\"))" +
-          ".json()) as any;\n"
-      )
-      sb.append(s"  const response = await $call;\n")
-      if spec.nonTrivialRequires then
-        sb.append(s"  if (response.status !== $ok) { return; }\n")
-      sb.append(s"  expect(response.status).toBe($ok);\n")
-      sb.append("  const responseData = (await response.json()) as any;\n")
-      sb.append(
-        "  const postState = stateSnapshot(await (await client.get(\"/admin/state\"))" +
-          ".json()) as any;\n"
-      )
-      sb.append(s"  if (!(${spec.assertion})) { throw new Error($viol); }\n")
-      sb.append("});\n")
-    GeneratedTest(name = spec.name, body = sb.toString, skipReason = None)
+  private def buildPositiveTest(c: NativeCase): GeneratedTest =
+    val spec   = c.test
+    val random = spec.arbs.nonEmpty
+    val pad    = if random then "      " else "  "
+    val sb     = new StringBuilder
+    def line(s: String): Unit =
+      sb.append(s"$pad$s\n")
+      ()
+    sb.append(s"test(${TsLit.str(spec.name)}, async () => {\n")
+    if random then
+      val draws  = spec.arbs.map(_._2).mkString(", ")
+      val params = spec.arbs.map(_._1).mkString(", ")
+      sb.append(s"  await fc.assert(\n    fc.asyncProperty($draws, async ($params) => {\n")
+    line("expect((await client.post(\"/admin/reset\")).status).toBe(204);")
+    c.setup.values.foreach:
+      case (SeedPlan.Slot.Input(n), v) => line(s"const $n = $v;")
+      case _                           => ()
+    c.setup.seeds.zipWithIndex.foreach: (row, i) =>
+      val fixes = c.setup.values.collect:
+        case (SeedPlan.Slot.Field(s, k, n), v) if s == row.state && k == row.input =>
+          s"${TsLit.str(n)}: $v"
+      val payload = (s"...fixture$i" :: fixes).mkString("{ ", ", ", " }")
+      val path    = TsLit.str(s"/admin/seed/${Naming.toSnakeCase(entName(row.entity))}")
+      line(s"const seed$i = await client.post($path, $payload);")
+      if random then line(s"fc.pre(seed$i.status !== 400 && seed$i.status !== 422);")
+      line(s"expect(seed$i.status).toBe(201);")
+      line(s"const ${row.input} = ((await seed$i.json()) as any)[${TsLit.str(row.key)}];")
+    line(
+      "const preState = stateSnapshot(await (await client.get(\"/admin/state\")).json()) as any;"
+    )
+    c.setup.checks.foreach(v => line(s"expect($v).toBeTruthy();"))
+    line(s"const response = await ${TsRender.requestCall(spec.pop, identity)};")
+    if spec.nonTrivialRequires then
+      if random then line("fc.pre(response.status < 400 || response.status >= 500);")
+      else line("if (response.status >= 400 && response.status < 500) return;")
+    c.status match
+      case ExpectedStatus.Success =>
+        line(s"expect(response.status).toBe(${spec.pop.endpoint.successStatus});")
+      case ExpectedStatus.Conflict => line("expect(response.status).toBe(409);")
+      case ExpectedStatus.MissingKey =>
+        line("expect(response.status).toBeGreaterThanOrEqual(400);")
+        line("expect(response.status).toBeLessThan(500);")
+    line("const responseData = (await response.json()) as any;")
+    line(
+      "const postState = stateSnapshot(await (await client.get(\"/admin/state\")).json()) as any;"
+    )
+    line(s"if (!(${spec.assertion})) { throw new Error(${TsLit.str(spec.docstring)}); }")
+    if random then sb.append("    }),\n    { numRuns: NUM_RUNS },\n  );\n")
+    sb.append("});\n")
+    GeneratedTest(spec.name, sb.toString)
 
   // vitest fails a test file that contains zero tests (the same hazard as
   // pytest exit-5). When every behavioral op is a fail-loud stub / state-dep /
