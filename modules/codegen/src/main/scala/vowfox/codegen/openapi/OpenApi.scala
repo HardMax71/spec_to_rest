@@ -439,7 +439,8 @@ object Paths:
           headers = None,
           content = Some(Map("application/json" -> MediaTypeObject(looseObjectSchema)))
         )
-      ) ++ adminErrorResponses ++ Option.when(ctx.fastapi)("422" -> validationError(ctx)),
+      ) ++ adminErrorResponses ++ (if ctx.fastapi then bodyErrors(ctx)
+                                   else Map.empty[String, ResponseObject]),
       security = AdminSecurity
     )
 
@@ -686,6 +687,10 @@ object Paths:
         required = if req.nonEmpty then Some(req) else None
       ))
 
+  private def bodyErrors(ctx: BuildContext): Map[String, ResponseObject] =
+    Map("422" -> validationError(ctx)) ++
+      Option.when(ctx.fastapi)("400" -> errorResponseRef("Malformed request body"))
+
   private def validationError(ctx: BuildContext): ResponseObject =
     if ctx.fastapi then
       jsonResponse(
@@ -715,8 +720,13 @@ object Paths:
 
     val acceptsInput = op.endpoint.bodyParams.nonEmpty ||
       op.endpoint.queryParams.nonEmpty || op.endpoint.pathParams.nonEmpty
-    if acceptsInput then responses("422") = validationError(ctx)
-    if op.dafnyMethod.nonEmpty then responses("409") = errorResponseRef("Precondition failed")
+    if op.endpoint.bodyParams.nonEmpty then responses ++= bodyErrors(ctx)
+    else if acceptsInput then responses("422") = validationError(ctx)
+    if op.dafnyMethod.nonEmpty then
+      routeKind match
+        case _: RkRead | _: RkRedirect | _: RkDelete =>
+          responses("404") = errorResponseRef("Resource not found")
+        case _ => responses("409") = errorResponseRef("Precondition failed")
 
     responses.toMap
 

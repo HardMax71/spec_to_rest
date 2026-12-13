@@ -37,6 +37,7 @@ class HttpBoundsTest extends CatsEffectSuite:
       val bounds = s"ge=${Int.MinValue}, le=${Int.MaxValue}"
       assert(files("app/routers/books.py").contains(s"Path($bounds)"))
       assert(files("app/schemas/book.py").contains(s"reader_id: int = Field($bounds)"))
+      assert(endpoint.responses.contains("400"))
       val validation = endpoint.responses("422").content.getOrElse(fail("validation response"))
       assertEquals(
         validation("application/json").schema.ref,
