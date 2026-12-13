@@ -5,6 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 source_file="$tmp/Contracts.dfy"
 sed '/^method Shorten(/,$d' fixtures/golden/dafny/url_shortener.dfy > "$source_file"
+cat fixtures/golden/dafny/email.dfy >> "$source_file"
 cat >> "$source_file" <<'DAFNY'
 
 lemma RejectInvalid()
@@ -19,6 +20,10 @@ lemma RejectInvalid()
 
 method Main()
 {
+  expect StandardWhere("a@b.co") && AccountWhere("a@b.co");
+  expect !StandardWhere("a@b") && !AccountWhere("a@b");
+  expect !StandardWhere("a@b@c.d") && !AccountWhere("a@b@c.d");
+  expect !StandardWhere("a b@c.d") && AccountWhere("a b@c.d");
   var st := new ServiceState;
   st.store := map[];
   st.metadata := map[];

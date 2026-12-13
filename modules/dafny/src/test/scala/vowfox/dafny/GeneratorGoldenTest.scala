@@ -33,3 +33,19 @@ class GeneratorGoldenTest extends CatsEffectSuite:
               fail(s"Dafny mismatch for $name; Scala output written to $diffPath")
             }
       yield ()
+
+  test("executable email examples match the generated predicates"):
+    val source = """service Emails {
+      |  type Standard = String where isValidEmail(value)
+      |  type Account = String where value matches /^[^@]+@[^@]+\.[^@]+$/
+      |  operation Read {
+      |    input: x: Standard, y: Account
+      |    requires: true
+      |    ensures: true
+      |  }
+      |}""".stripMargin
+    for
+      ir       <- SpecFixtures.buildFromSource("emails", source)
+      golden   <- IO.blocking(Files.readString(goldenDir.resolve("email.dfy")))
+      generated = Generator.generate(ir).fold(err => fail(err.message), _.text)
+    yield assert(generated.contains(golden), generated)
