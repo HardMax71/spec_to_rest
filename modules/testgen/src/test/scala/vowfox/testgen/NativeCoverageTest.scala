@@ -156,7 +156,8 @@ class NativeCoverageTest extends CatsEffectSuite:
   private def probe(dir: Path, target: String, faulty: Boolean): IO[Unit] =
     service(faulty).use: url =>
       IO.blocking:
-        val selected = "reserve_transition_ready_to_held|redirect_response"
+        val transition = "reserve_transition_ready_to_held"
+        val selected   = s"$transition|redirect_response"
         val command = if target == "go-chi" then
           List(
             "go",
@@ -182,7 +183,7 @@ class NativeCoverageTest extends CatsEffectSuite:
           assert(process.waitFor(75, TimeUnit.SECONDS), "native conformance runner timed out")
           val text    = Files.readString(log)
           val outcome = if faulty then "failed" else "executed"
-          assert(Files.readString(events).contains(s"$selected\t$outcome\n"), text)
+          assert(Files.readString(events).contains(s"$transition\t$outcome\n"), text)
           if faulty then
             assert(process.exitValue() != 0, text)
             assert(text.contains("transition[READY_to_HELD]"), text)
