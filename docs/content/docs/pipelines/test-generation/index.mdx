@@ -41,10 +41,11 @@ isolated test service. A 404 can mean the admin router is disabled. A 401
 means the request lacks a valid credential. Leave admin access disabled on
 a public deployment.
 
-## Three different questions
+## What each test checks
 
 | Test | What it can catch |
 | --- | --- |
+| [Concurrent](/pipelines/test-generation/concurrent) | Two requests both report success but only one increment reaches storage. |
 | [Behavioral](/pipelines/test-generation/behavioral) | An increment returns success but adds two. |
 | [Stateful](/pipelines/test-generation/stateful-and-structural) | A sequence of decrements takes the counter below zero. |
 | [Structural](/pipelines/test-generation/stateful-and-structural#structural-tests) | A request triggers a server error or a response disagrees with the documented HTTP schema. |
