@@ -16,12 +16,12 @@ object StubOps:
       ScalarOps.views(profiled).exists(_.operation.operationName == op.operationName)
     isFailLoudStub(op.dafnyMethod.isDefined || scalarHandled, effectiveKind(profiled, op))
 
-  // A `list` route returns the array as the bare response body, so its single declared
-  // output is the whole body — `response_data`, not `response_data["<name>"]`.
+  // Direct entity reads and list routes serialize the single output as the response body.
   def bareBodyOutput(op: ProfiledOperation, opDecl: operation_decl): Option[String] =
     val outs = operOutputs(opDecl).map(prmName)
-    val isList = OperationContext.initialRouteKind(op) match
+    val bare = OperationContext.initialRouteKind(op) match
       case _: RkList => true
+      case _: RkRead => op.dafnyMethod.isEmpty
       case _         => false
     // A single Seq-valued output is the bare response array whatever the
     // route kind resolves to (filtered list ops classify as custom).
@@ -31,7 +31,7 @@ object StubOps:
           case SeqTypeF(_, _) => true
           case _              => false
       case _ => false
-    if (isList || seqOut) && outs.sizeIs == 1 then outs.headOption else None
+    if (bare || seqOut) && outs.sizeIs == 1 then outs.headOption else None
 
   def authSkipReason(op: ProfiledOperation): String =
     s"operation is protected by requires_auth (${op.requiresAuth.mkString(", ")}); " +

@@ -223,6 +223,7 @@ object TestEmit:
          |from hypothesis import HealthCheck, assume, given, settings
          |from hypothesis import strategies as st
          |
+         |from tests import predicates as _vowfox_predicates
          |from tests.conftest import client, request_without_redirects, state_snapshot
          |${TestFormat.pythonPredicates(tests.map(_.body))}
          |from tests.redaction import redact
