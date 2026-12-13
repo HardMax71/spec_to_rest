@@ -31,7 +31,12 @@ object TypeMismatch extends LintPass:
       entInvariants(entity).foreach(condition(_, scope, "entity invariant"))
 
     svcInvariants(ir).foreach(i => condition(invBody(i), global, "invariant"))
-    svcTemporals(ir).foreach(t => condition(temporalArg(tmpBody(t)), global, "temporal condition"))
+    for t <- svcTemporals(ir) do
+      tmpBody(t) match
+        case TbFairness(IdentifierF(n, _)) if svcOperations(ir).exists(op => operName(op) == n) =>
+          ()
+        case TbFairness(e) => report("fairness expects a declared operation", spanOf(e))
+        case b             => condition(temporalArg(b), global, "temporal condition")
     svcFacts(ir).foreach(f => condition(fctBody(f), global, "fact"))
 
     def definition(name: String, body: expr): Unit =

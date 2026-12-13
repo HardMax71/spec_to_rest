@@ -840,8 +840,7 @@ object Stateful:
           TestSkip(
             "<temporals>",
             s"stateful_temporal_fairness[${tmpName(decl)}]",
-            "fairness(op) is not supported in v1; verifier rejects it (see Alloy translator) " +
-              "and runtime emission is parked behind v2 trace-based verification (see #86)"
+            "a finite sample cannot establish weak fairness; use a bounded trace query"
           )
         )
       case TbInvalid(raw) =>
@@ -933,16 +932,11 @@ object Stateful:
     val teardownBlock =
       if eventuallySpecs.isEmpty then ""
       else
-        val asserts = eventuallySpecs
-          .map: s =>
-            val flag = s"self._eventually_seen_${s.methodName}"
-            val msg = ExprToPython.pyString(
-              s"temporal eventually never observed in trace: ${s.declName}: ${s.prettyExpr}"
-            )
-            s"        assert $flag, $msg"
-          .mkString("\n")
+        val events = eventuallySpecs.map: s =>
+          val label = ExprToPython.pyString(s"eventually ${s.declName}: ${s.prettyExpr}")
+          s"""        event($label + (" observed" if self._eventually_seen_${s.methodName} else " pending"))"""
         s"""|    def teardown(self):
-            |$asserts
+            |${events.mkString("\n")}
             |
             |""".stripMargin
 
@@ -968,7 +962,9 @@ object Stateful:
         |import hashlib
         |import re
         |
-        |from hypothesis import HealthCheck, settings
+        |from hypothesis import HealthCheck, ${
+         if eventuallySpecs.nonEmpty then "event, " else ""
+       }settings
         |from hypothesis import strategies as st
         |from hypothesis.stateful import (
         |$statefulImportLine

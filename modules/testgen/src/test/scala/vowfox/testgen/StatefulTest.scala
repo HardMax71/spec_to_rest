@@ -655,7 +655,7 @@ class StatefulTest extends CatsEffectSuite:
       s"missing always-violation message:\n${out.file}"
     )
 
-  test("temporal eventually(P) emits init line, observer block, and teardown assert"):
+  test("temporal eventually(P) emits init line, observer and sampled outcome"):
     val arg = BinaryOpF(
       BGt(),
       IdentifierF("counter", None),
@@ -683,20 +683,13 @@ class StatefulTest extends CatsEffectSuite:
       out.file.contains("def teardown(self):"),
       s"missing teardown method:\n${out.file}"
     )
+    assert(out.file.contains("event(\"eventually counterReachesTen:"), out.file)
     assert(
-      out.file.contains("assert self._eventually_seen_counter_reaches_ten"),
-      s"teardown must assert eventually flag:\n${out.file}"
+      out.file.contains("if self._eventually_seen_counter_reaches_ten else \" pending\""),
+      out.file
     )
-    // Teardown message must use the spec-level original name, not the
-    // snake-cased Python identifier — matches always-violation messages.
-    assert(
-      out.file.contains("temporal eventually never observed in trace: counterReachesTen:"),
-      s"teardown message must use original camelCase name 'counterReachesTen':\n${out.file}"
-    )
-    assert(
-      !out.file.contains("temporal eventually never observed in trace: counter_reaches_ten"),
-      s"teardown message must NOT use snake_case method name:\n${out.file}"
-    )
+    assert(!out.file.contains("assert self._eventually_seen_"), out.file)
+    assert(out.file.contains("from hypothesis import HealthCheck, event, settings"), out.file)
 
   test("temporal fairness(op) is recorded as a skip, not emitted"):
     val arg = IdentifierF("Step", None)

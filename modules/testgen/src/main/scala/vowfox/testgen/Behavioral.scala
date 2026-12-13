@@ -335,7 +335,7 @@ object Behavioral:
                     TestSkip(
                       operName(opDecl),
                       s"temporal[${tmpName(t)}]",
-                      "fairness(op) is not supported in v1 (verifier rejects it; see #86)"
+                      "single calls cannot establish weak fairness; use a bounded trace query"
                     )
                   )
                 )

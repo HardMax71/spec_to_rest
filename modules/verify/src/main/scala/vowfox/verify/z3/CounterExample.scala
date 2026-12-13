@@ -271,7 +271,7 @@ object Z3CounterExample:
   private val StrLit       = """^str_(\d+)$""".r
   private val UninterpName = """^([A-Za-z_][\w]*)!val!(\d+)$""".r
 
-  private def normalizeZ3Text(raw: String): String =
+  private[z3] def normalizeZ3Text(raw: String): String =
     NegNum.findFirstMatchIn(raw.trim) match
       case Some(m) => s"-${m.group(1)}"
       case None    => raw
@@ -287,10 +287,10 @@ object Z3CounterExample:
   private def safeSortUniverse(model: Model, sort: Sort): List[Z3AstExpr[?]] =
     scala.util.Try(model.getSortUniverse(sort).toList).toOption.getOrElse(Nil)
 
-  private def applyDecl(decl: FuncDecl[?], args: List[Z3AstExpr[?]]): Z3AstExpr[?] =
+  private[z3] def applyDecl(decl: FuncDecl[?], args: List[Z3AstExpr[?]]): Z3AstExpr[?] =
     decl
       .asInstanceOf[FuncDecl[Sort]]
       .apply(args.toArray.asInstanceOf[Array[Z3AstExpr[Sort]]]*)
 
-  private def evalExpr(model: Model, expr: Z3AstExpr[?]): Z3AstExpr[?] =
+  private[z3] def evalExpr(model: Model, expr: Z3AstExpr[?]): Z3AstExpr[?] =
     model.eval(expr.asInstanceOf[Z3AstExpr[Sort]], true)

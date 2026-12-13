@@ -15,6 +15,7 @@ in your working directory. To run from the repository root, use
 | `check` | Check declarations, expression types, contracts and conventions. |
 | `inspect` | Read the service model or the input to synthesis. |
 | `verify` | Run consistency and preservation checks. |
+| `trace` | Search for a [bounded execution](/pipelines/verification/encoding#bounded-traces) and print JSON. |
 | `compile` | Generate a project or preview a file plan. |
 | `diff` | Detect drift from an existing output directory. |
 | `test` | Run the generated conformance suite against a live service. |
@@ -59,6 +60,22 @@ vowfox verify --json-out report.json --dump-vc queries library-loans.spec
 | `--json`, `--json-out FILE` | Write a report to stdout or a file. Inspect each check and the exit code. |
 | `--dump-smt`, `--dump-alloy` | Print solver input and exit. Use `--dump-smt-out FILE` or `--dump-alloy-out FILE` for a file. |
 | `--dump-vc DIR` | Save [per-check artifacts](/pipelines/verification/certificates) with the verification run. |
+
+## Trace
+
+Save [library-trace.spec](/examples/library-trace.spec) and choose an initial
+predicate, a step bound from 0 to 64 and one of `--reach`, `--deadlock` or
+`--temporal`.
+
+```bash
+vowfox trace library-trace.spec --initial initial --steps 2 --reach served
+vowfox trace library-trace.spec --initial initial --steps 2 --temporal progress --fair Serve
+```
+
+The first command finds a witness in one step. The second asks whether the desk
+can keep a reader waiting under weak fairness for `Serve`. See
+[bounded traces](/pipelines/verification/encoding#bounded-traces) for the meaning
+of an empty result and the limits of the search.
 
 ## Compile and diff
 

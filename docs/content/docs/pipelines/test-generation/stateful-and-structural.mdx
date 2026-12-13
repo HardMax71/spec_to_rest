@@ -36,9 +36,11 @@ a deterministic case starting at one to check successful subtraction.
 
 The Python machine checks translated invariants between steps. It can also
 check `always(P)` at observed states and remember whether `eventually(P)` held
-at least once before teardown. A finite sequence can end too early. These
-observations differ from the verifier's [single-state queries](/pipelines/verification/encoding#bounded-searches).
-`fairness` is recorded as a skip.
+at least once before teardown. Hypothesis records an `observed` or `pending`
+event. A finite sample can stop too early to decide eventual progress, so a
+pending event leaves the test green. The generator skips `fairness`. Use
+[bounded traces](/pipelines/verification/encoding#bounded-traces) to search for
+a loop or a deadlock under weak fairness.
 
 ## Structural tests
 

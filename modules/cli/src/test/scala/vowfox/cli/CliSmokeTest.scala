@@ -1,12 +1,27 @@
 package vowfox.cli
 
 import cats.effect.IO
+import io.circe.parser
 import munit.CatsEffectSuite
+import vowfox.verify.z3.TraceQuery
+import vowfox.verify.z3.TraceRequest
 
 class CliSmokeTest extends CatsEffectSuite:
 
   private def log: Logger =
     Logger.fromFlags(verbose = false, quiet = true)
+
+  test("trace reports the shortest counterexample and exits with a violation"):
+    val buf = new java.io.ByteArrayOutputStream()
+    val ps  = new java.io.PrintStream(buf, true, "UTF-8")
+    val req = TraceRequest("initial", TraceQuery.Temporal("progress"), 2)
+    Trace.run("docs/public/examples/library-trace.spec", req, log, ps).map: exit =>
+      assertEquals(exit, ExitStatus.Violations)
+      val report = parser.parse(buf.toString("UTF-8")).fold(e => fail(e.message), _.hcursor)
+      assertEquals(report.get[String]("outcome"), Right("counterexample"))
+      val path = report.downField("trace")
+      assertEquals(path.get[Int]("loopStart"), Right(0))
+      assertEquals(path.downField("actions").downArray.get[String]("operation"), Right("Delay"))
 
   test("check url_shortener is valid"):
     Check.run("fixtures/spec/url_shortener.spec", log).assertEquals(ExitStatus.Ok)
