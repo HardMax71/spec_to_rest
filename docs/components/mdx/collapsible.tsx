@@ -10,7 +10,7 @@ interface Props {
 export function Collapsible({ title, defaultOpen = false, children }: Props) {
   return (
     <details
-      className="fd-collapsible my-4 rounded-lg border bg-fd-card overflow-hidden [&[open]>summary>.fd-collapsible-chevron]:rotate-90"
+      className="fd-collapsible my-4 rounded-xl border bg-fd-card overflow-hidden [&[open]>summary>.fd-collapsible-chevron]:rotate-90"
       {...(defaultOpen ? { open: true } : {})}
     >
       <summary className="flex cursor-pointer select-none list-none items-center gap-2 px-4 py-3 text-sm font-medium hover:bg-fd-accent [&::-webkit-details-marker]:hidden">
@@ -20,7 +20,7 @@ export function Collapsible({ title, defaultOpen = false, children }: Props) {
         />
         <span>{title}</span>
       </summary>
-      <div className="border-t bg-fd-background/40 px-4 py-3 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
+      <div className="border-t bg-fd-background p-4 [&>:first-child]:mt-0 [&>:last-child]:mb-0">
         {children}
       </div>
     </details>

@@ -11,7 +11,7 @@ export function Diagram({ svg, label, kind }: Props) {
       (svg.includes("xmlns=") ? "" : 'xmlns="http://www.w3.org/2000/svg" '))
   );
   return (
-    <figure className={`fd-${kind} not-prose my-5 grid justify-items-center overflow-auto rounded-xl border bg-white p-3 dark:invert`}>
+    <figure className={`fd-${kind} not-prose my-4 grid justify-items-center overflow-auto rounded-xl border bg-white p-4 dark:invert`}>
       <ImageZoom src={src} width={width} height={height} alt={label}
         className="h-auto max-h-[72vh] max-w-full object-contain" />
     </figure>

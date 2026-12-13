@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import type { EditorView } from "@codemirror/view";
-import { ArrowRight, BookOpen, Download, FileUp, LoaderCircle, Play, RotateCcw } from "lucide-react";
+import { ArrowRight, Download, FileUp, LoaderCircle, Play, RotateCcw } from "lucide-react";
 import { PLAYGROUND_EXAMPLES as examples } from "@/lib/playground-examples.generated";
 import type { Targets } from "@/lib/targets";
 import { SpecEditor, goToLine } from "./playground/editor";
@@ -152,10 +152,6 @@ export function Playground() {
       void execute();
     }
   }}>
-    <div className="pg-row pg-heading">
-      <h1>Playground</h1>
-      <a href="/spec-language"><BookOpen /> Language reference</a>
-    </div>
     <div className="pg-studio">
       <div className="pg-bar">
         <fieldset disabled={busy} aria-label="Action">

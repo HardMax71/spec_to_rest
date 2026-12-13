@@ -44,7 +44,7 @@ export function FileTree({
 }) {
   return (
     <div
-      className={`not-prose rounded-md border bg-fd-card p-2 ${className ?? ""}`}
+      className={`not-prose my-4 rounded-xl border bg-fd-card p-2 ${className ?? ""}`}
     >
       {children}
     </div>
@@ -55,9 +55,9 @@ export function FileTreeRow({ name, note, icon, className }: FileRowProps) {
   return (
     <div className={`${rowClass} ${className ?? ""}`}>
       {icon ?? <FileIcon />}
-      <span className="font-mono text-[0.8125rem]">{name}</span>
+      <span className="font-mono">{name}</span>
       {note && (
-        <span className="text-xs text-fd-muted-foreground text-right">{note}</span>
+        <span className="text-fd-muted-foreground text-right">{note}</span>
       )}
     </div>
   );
@@ -74,9 +74,9 @@ export function FileTreeFolder({
       <div className={className}>
         <div className={rowClass}>
           <FolderIcon />
-          <span className="font-mono text-[0.8125rem] font-medium">{name}</span>
+          <span className="font-mono font-medium">{name}</span>
           {note && (
-            <span className="text-xs text-fd-muted-foreground text-right">
+            <span className="text-fd-muted-foreground text-right">
               {note}
             </span>
           )}
@@ -91,9 +91,9 @@ export function FileTreeFolder({
           <ChevronRight className={chevronClass} />
           <FolderIcon />
         </span>
-        <span className="font-mono text-[0.8125rem] font-medium">{name}</span>
+        <span className="font-mono font-medium">{name}</span>
         {note && (
-          <span className="text-xs text-fd-muted-foreground text-right">{note}</span>
+          <span className="text-fd-muted-foreground text-right">{note}</span>
         )}
       </summary>
       <div className="ms-2 flex flex-col border-l ps-2">{children}</div>
@@ -122,13 +122,13 @@ export function FileTreeDetails({
           <ChevronRight className={chevronClass} />
           {icon ?? <FileIcon />}
         </span>
-        <span className="font-mono text-[0.8125rem]">{name}</span>
+        <span className="font-mono">{name}</span>
         {note && (
-          <span className="text-xs text-fd-muted-foreground text-right">{note}</span>
+          <span className="text-fd-muted-foreground text-right">{note}</span>
         )}
       </summary>
       {description && (
-        <p className="ms-9 mt-1.5 mb-1 text-sm font-sans text-fd-foreground">
+        <p className="ms-9 mt-1.5 mb-1 text-sm text-fd-foreground">
           {description}
         </p>
       )}

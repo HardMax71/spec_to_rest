@@ -132,7 +132,7 @@ function Checks({ checks, jump }: { checks: CheckResult[]; jump?: Jump }) {
       const line = d?.primarySpan?.startLine ?? c.sourceSpans?.[0]?.startLine;
       return <details className="pg-check" key={c.id} open={!ok}>
         <summary><span className={ok ? "pg-ok" : fail ? "pg-error" : "pg-warning"}>
-          {ok ? "Pass" : fail ? "Fail" : c.status}</span> {c.id}</summary>
+          {ok ? "Pass" : fail ? "Fail" : c.status}</span> <code>{c.id}</code></summary>
         <p>{c.tool} · {c.trust} <Line jump={jump} line={line} /></p>
         <p>{d?.message || c.detail}</p>
         {d?.narrative && <pre>{d.narrative}</pre>}
