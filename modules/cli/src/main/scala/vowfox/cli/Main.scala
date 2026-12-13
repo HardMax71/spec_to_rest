@@ -538,6 +538,24 @@ object Main
             Logger.fromFlags(verbose = v, quiet = q, color = c)
           )
 
+  private val raceCmd: Opts[IO[ExitStatus]] =
+    val operation = Opts.option[String]("operation", "operation to issue twice")
+    val against =
+      Opts.option[String]("against", "different second operation on the same resource").orNone
+    val url = Opts.option[String]("server-url", "base URL of a disposable test instance")
+    val seed =
+      Opts.option[String]("seed", "path to a JSON file with the transition seed row").orNone
+    val history =
+      Opts.option[String]("history", "write the observed requests and projected state as JSON")
+    Opts.subcommand("race", "Reset a disposable service and check two overlapping requests"):
+      (specFile, targetSlug, operation, against, url, seed, history, verbose, quiet, colorMode).mapN:
+        (spec, target, first, second, base, row, path, v, q, c) =>
+          Race.run(
+            spec,
+            RaceOptions(target, first, second, base, row, path),
+            Logger.fromFlags(v, q, c)
+          )
+
   private val diagInitCmd: Opts[IO[ExitStatus]] =
     Opts.subcommand(
       "__diag-init",
@@ -548,4 +566,4 @@ object Main
 
   override def main: Opts[IO[ExitCode]] =
     (inspectCmd orElse checkCmd orElse traceCmd orElse verifyCmd orElse compileCmd orElse
-      diffCmd orElse testCmd orElse synthCmd orElse diagInitCmd).map(_.map(_.exit))
+      diffCmd orElse testCmd orElse raceCmd orElse synthCmd orElse diagInitCmd).map(_.map(_.exit))

@@ -3,6 +3,9 @@ import scala.jdk.CollectionConverters.*
 ThisBuild / scalaVersion := "3.6.3"
 ThisBuild / organization := "dev.vowfox"
 
+// Hosted builds occasionally get 429 responses from repo1 when fetching SQLite JDBC.
+ThisBuild / resolvers += "Central via Apache" at "https://repo.maven.apache.org/maven2"
+
 ThisBuild / scalacOptions ++= Seq(
   "-deprecation",
   "-feature",
@@ -262,7 +265,8 @@ lazy val cli = (project in file("modules/cli"))
     Compile / mainClass := Some("vowfox.cli.Main"),
     libraryDependencies ++= Seq(
       "com.monovore" %% "decline"        % declineVersion,
-      "com.monovore" %% "decline-effect" % declineVersion
+      "com.monovore" %% "decline-effect" % declineVersion,
+      "org.xerial"    % "sqlite-jdbc"    % sqliteJdbcVersion % Test
     ) ++ alloyDeps ++ commonMainDeps ++ commonTestDeps,
     nativeImageInstalled := true,
     nativeImageOptions ++= Seq(
