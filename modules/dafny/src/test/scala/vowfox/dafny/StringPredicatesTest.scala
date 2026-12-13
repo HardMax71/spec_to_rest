@@ -33,6 +33,18 @@ class StringPredicatesTest extends CatsEffectSuite:
         assert(out.text.contains("'0' <= s[i] <= '9'"))
         assert(!out.text.contains("http://"))
 
+  test("a local alias refinement changes the cache key even without external predicates"):
+    for
+      first  <- generate("len(value) > 2")
+      second <- generate("len(value) > 3")
+    yield
+      def definitions(out: Either[DafnyError, DafnyOutput]) =
+        out.toOption.flatMap(_.methods.headOption).map(_.predicateDefinitions).getOrElse(fail(
+          out.toString
+        ))
+      assert(definitions(first).contains("predicate TextWhere"))
+      assertNotEquals(definitions(first), definitions(second))
+
   private def generate(condition: String, local: String = "") =
     SpecFixtures.buildFromSource(
       "strings",

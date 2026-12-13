@@ -188,7 +188,7 @@ object Generator:
         sb ++= rendered.text
 
       val definitions =
-        if externDecls.linesIterator.exists(_.startsWith("predicate ")) then
+        if typeAliases.nonEmpty || externDecls.linesIterator.exists(_.startsWith("predicate ")) then
           typeAliases + externDecls
         else ""
       val headers = methods.map(_.header.copy(predicateDefinitions = definitions))
