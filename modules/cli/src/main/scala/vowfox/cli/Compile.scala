@@ -166,8 +166,7 @@ object Compile:
             val operations = profiled.operations.map: op =>
               if implemented(op.operationName) then op
               else op.copy(dafnyMethod = None, dafnyCandidates = Nil)
-            val testSources =
-              SourceFiles.from(span => sourceFiles.fileFor(span).orElse(Some(specFile)))
+            val testSources = TestEmit.sources(specFile, sourceFiles)
             TestEmit.emit(profiled.copy(operations = operations), testSources)
           else Nil
           val files = baseFiles ++ testFiles

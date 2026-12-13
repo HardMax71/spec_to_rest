@@ -8,7 +8,16 @@ import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.svcName
 import vowfox.profile.ProfiledService
 
+import java.nio.file.Path
+import scala.jdk.CollectionConverters.*
+
 object TestEmit:
+  def sources(entry: String, files: SourceFiles): SourceFiles =
+    val root = Path.of(entry).toAbsolutePath.normalize()
+    val base = root.getParent
+    SourceFiles.from: span =>
+      val source = files.fileFor(span).fold(root)(file => Path.of(file).toAbsolutePath.normalize())
+      Some(base.relativize(source).iterator().asScala.mkString("/"))
 
   def emit(profiled: ProfiledService, files: SourceFiles = SourceFiles.empty): List[EmittedFile] =
     if profiled.profile.framework == "express" then emitTs(profiled, files)
