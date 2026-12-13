@@ -868,3 +868,12 @@ class CliSmokeTest extends CatsEffectSuite:
                  "SetCounter.realizable"
                ))
       yield ()
+
+  test("closure can be checked but cannot silently bypass generation limits"):
+    val file = "docs/public/examples/library-transfers.spec"
+    val options =
+      CompileOptions("python-fastapi-sqlite", "unused", ignoreVerify = true, dryRun = true)
+    for
+      _ <- Check.run(file, log).assertEquals(ExitStatus.Ok)
+      _ <- Compile.run(file, options, log).assertEquals(ExitStatus.Translator)
+    yield ()

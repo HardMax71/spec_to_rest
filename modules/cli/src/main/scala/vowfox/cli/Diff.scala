@@ -30,7 +30,7 @@ object Diff:
     downgradeNotice *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: DiffOptions, log: Logger): IO[ExitStatus] =
-    Check.withValidatedIR(specFile, log): (ir, _, files) =>
+    Check.withGeneratableIR(specFile, log): (ir, _, files) =>
       val gate =
         if opts.ignoreVerify then IO.pure(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, files)

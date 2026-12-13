@@ -40,6 +40,8 @@ object TypeMismatch extends LintPass:
     svcFacts(ir).foreach(f => condition(fctBody(f), global, "fact"))
 
     def definition(name: String, body: expr): Unit =
+      if name == vowfox.ir.RelationClosure.name then
+        report("'closure' is reserved for relation reachability", spanOf(body))
       val sig = types.signatures(name)
       checker.check(body, TypeScope(sig.params.toMap), sig.result, s"result of '$name'")
 

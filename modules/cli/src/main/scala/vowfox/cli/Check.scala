@@ -31,6 +31,18 @@ object Check:
         )
       }.as(ExitStatus.Ok)
 
+  private[cli] def withGeneratableIR(
+      specFile: String,
+      log: Logger
+  )(k: (ServiceIRFull, List[LintDiagnostic], SourceFiles) => IO[ExitStatus]): IO[ExitStatus] =
+    withValidatedIR(specFile, log): (ir, diagnostics, files) =>
+      vowfox.ir.RelationClosure.firstUse(ir) match
+        case Some(_) =>
+          IO.delay(log.error(s"$specFile: ${vowfox.ir.RelationClosure.unsupported}")).as(
+            ExitStatus.Translator
+          )
+        case None => k(ir, diagnostics, files)
+
   private[cli] def withValidatedIR(
       specFile: String,
       log: Logger,

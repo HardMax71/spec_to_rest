@@ -21,6 +21,7 @@ datatype (plugins only: code size) alloy_field_multiplicity =
   | AfmLone
   | AfmSome
   | AfmSet
+  | AfmRelation String.literal multiplicity
 
 text \<open>Primitive-name passthrough. The Scala \<open>mapPrimitive\<close> maps
   \<open>"Int"\<close>/\<open>"Bool"\<close>/\<open>"String"\<close> to themselves and falls through with
@@ -45,7 +46,7 @@ fun typeToSigNameAlloy :: "type_expr \<Rightarrow> String.literal option" where
 
 text \<open>\<open>alloyFieldTypeOf\<close>: classify a field-type's Alloy shape. Returns
   \<open>None\<close> for unsupported nested types (e.g. \<open>Set[Set[T]]\<close>,
-  \<open>Relation\<close>, \<open>Map\<close>). The Scala caller fails the translation with a
+  nested relations or \<open>Map\<close>). The Scala caller fails the translation with a
   matching diagnostic on \<open>None\<close>.\<close>
 
 fun alloyFieldTypeOf ::
@@ -60,6 +61,8 @@ where
      (case typeToSigNameAlloy inner of
         None \<Rightarrow> None
       | Some n \<Rightarrow> Some (AfmLone, n))"
+| "alloyFieldTypeOf (RelationTypeF (NamedTypeF src _) mult (NamedTypeF dst _) _) =
+     Some (AfmRelation (mapAlloyPrimitive src) mult, mapAlloyPrimitive dst)"
 | "alloyFieldTypeOf _ = None"
 
 text \<open>\<open>fieldElementSigName\<close>: extract the Alloy sig name from a

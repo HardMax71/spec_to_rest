@@ -2,6 +2,7 @@ package vowfox.lint
 
 import vowfox.ir.Builtins
 import vowfox.ir.PrettyPrint
+import vowfox.ir.RelationClosure
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.lint.ValueType.Integer
 import vowfox.lint.ValueType.Interval
@@ -217,6 +218,18 @@ final private[lint] class ExpressionTypes(
         error(e, s"'$n' expects $arity $noun, found ${args.length}")
 
     callee match
+      case IdentifierF(RelationClosure.name, _) if !scope.shadows(RelationClosure.name) =>
+        checkArity(RelationClosure.name, 2):
+          args match
+            case List(IdentifierF(field, _), source)
+                if types.graphs.contains(field) && !scope.shadows(field) =>
+              val node = Named(types.graphs(field))
+              check(source, scope, node, "closure start")
+              SetOf(node)
+            case _ => error(
+                e,
+                "closure expects a state relation between entities of the same type and a starting entity"
+              )
       case IdentifierF(n, _) if types.signatures.contains(n) && !scope.shadows(n) =>
         val sig = types.signatures(n)
         checkArity(n, sig.params.length):

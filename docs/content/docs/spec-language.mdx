@@ -104,6 +104,28 @@ sets the type of a lookup. For `one` and `lone`, `loans[copy]` returns a single
 Checking that type leaves two questions open. Is the key present, and does each key
 have the required number of values? SQL constraints can enforce only part of this.
 
+### Relation closure
+
+For a state field `routes: Branch -> set Branch`, `closure(routes, first)` has
+type `Set[Branch]`. The relation must connect entities of the same type.
+The second argument is a single starting entity. All four multiplicities
+are allowed. A path must traverse at least one edge. A cycle can therefore
+put `first` in its own result. `^copies` still means the powerset of `copies`.
+
+Save [library-transfers.spec](/examples/library-transfers.spec) and run
+`vowfox verify --alloy-scope 4 library-transfers.spec`. The two legs connect
+the first branch to the last. Changing the destination to `island` makes the
+invariant inconsistent with the timetable. At scope 3 even the original
+example has no model because its facts require four distinct branches.
+
+This search uses Alloy and stays within the configured scope. It follows
+edges in one state. [Execution traces](/pipelines/verification/encoding#bounded-traces)
+follow calls across states. The generator cannot implement `closure` in
+handlers or test assertions. Compilation reports a translation limit even
+when verification is disabled.
+
+### Collections and optional values
+
 Use `Set[T]` for distinct values, `Seq[T]` for an ordered sequence and `Map[K, V]`
 for keyed values. `Option[T]` can be `none` or `some(x)`. In the
 [copy model](/examples/library-copies.spec), a copy with no borrower still has a row.

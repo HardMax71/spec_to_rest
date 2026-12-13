@@ -251,7 +251,7 @@ object Translator:
       case Some(sigs) => sigs.map(AlloyAdapter.fromLiftedSig)
       case None =>
         failAlloy(
-          "unsupported Alloy field type (supported: NamedType, Set[T], Option[T])"
+          "unsupported Alloy field type (supported: NamedType, Set[T], Option[T], binary relations on named types)"
         )
 
   private def buildPreservationSigs(ctx: Ctx)(using AlloyLabel): List[AlloySig] =
@@ -404,6 +404,16 @@ object Translator:
       AlloyLabel
   ): String =
     callee match
+      case IdentifierF(RelationClosure.name, _) =>
+        args match
+          case List(IdentifierF(field, _), source)
+              if !ctx.boundVars(field) && ctx.stateFields.get(field).flatMap(
+                RelationClosure.graphType(_, ctx.ir)
+              ).isDefined =>
+            s"((${renderExpr(ctx, source)}).^(${ctx.currentStateSig}.$field))"
+          case _ => failAlloy(
+              "closure expects a state relation between entities of the same type and a starting entity"
+            )
       case IdentifierF(name, _) =>
         val rendered = args.map(renderExpr(ctx, _)).mkString(", ")
         s"$name[$rendered]"
