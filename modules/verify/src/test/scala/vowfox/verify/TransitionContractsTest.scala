@@ -61,6 +61,14 @@ class TransitionContractsTest extends CatsEffectSuite:
       report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
     yield assert(report.ok, report.toString)
 
+  test("diagnostics identify the declaration containing the invalid edge"):
+    val edges =
+      payment + "\n } transition Other { entity: Order field: status HELD -> UNKNOWN via Pay"
+    SpecFixtures.buildFromSource("orders", spec(edges)).map: ir =>
+      assert(
+        TransitionContracts.lower(ir).left.exists(_.message.contains("Transition Other via Pay"))
+      )
+
   test("multiple destinations stay paired with the right source and guard"):
     val edges = payment + "\n HELD -> OPEN via Pay when amount > 0"
     SpecFixtures.buildFromSource("orders", spec(edges)).map: ir =>

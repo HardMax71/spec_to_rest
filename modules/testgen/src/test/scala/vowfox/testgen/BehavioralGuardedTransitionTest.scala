@@ -21,7 +21,6 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
          |    entity: Counter
          |    field: phase
          |    LOW -> HIGH via Promote when a > b
-         |    LOW -> HIGH via Promote when a > b + 1
          |  }
          |  operation Promote {
          |    input: id: Int
@@ -40,6 +39,27 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
         .find(_.name == "test_promote_transition_low_to_high")
         .getOrElse(fail(s"missing positive; tests=${out.tests.map(_.name)}; skips=${out.skips}"))
       assert(pos.body.contains("row[\"a\"] = row[\"b\"] + 1"), s"body=${pos.body}")
+
+  test("alternative edges with the same destination produce a single positive test"):
+    val spec = """service Demo {
+      |  enum Phase { LOW, HIGH }
+      |  entity Counter { id: Int phase: Phase }
+      |  state { counters: Int -> lone Counter }
+      |  transition First { entity: Counter field: phase LOW -> HIGH via Promote }
+      |  transition Second { entity: Counter field: phase LOW -> HIGH via Promote when true }
+      |  operation Promote {
+      |    input: id: Int
+      |    requires: id in counters
+      |    ensures: counters'[id].phase = HIGH
+      |  }
+      |  conventions {
+      |    Promote.http_method = "POST"
+      |    Promote.http_path = "/counters/{id}/promote"
+      |  }
+      |}""".stripMargin
+    loadProfiledFromSpec(spec).map: profiled =>
+      val out = Behavioral.emitFor(profiled)
+      assertEquals(out.tests.count(_.name == "test_promote_transition_low_to_high"), 1)
 
   test("#152: enum equality guard yields row[a] = \"VALUE\" fix-up"):
     val spec =
