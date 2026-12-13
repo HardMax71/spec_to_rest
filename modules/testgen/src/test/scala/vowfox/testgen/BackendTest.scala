@@ -346,13 +346,13 @@ class BackendTest extends CatsEffectSuite:
     expected.foreach: fragment =>
       assert(output.contains(fragment), s"missing '$fragment' in generated output\n$output")
 
-  private def noInputBody(out: BehavioralOutput, name: String, pendingKind: String): String =
+  private def noInputBody(out: BehavioralOutput, name: String): String =
     val noInput =
       out.tests.find(_.name == name).getOrElse(fail(s"missing $name, got ${out.tests.map(_.name)}"))
     assert(noInput.body.contains("client.post(\"/admin/reset\")"), noInput.body)
     assert(
-      !out.skips.exists(_.kind == pendingKind),
-      s"unexpected $pendingKind, got ${out.skips.map(_.kind)}"
+      !out.skips.exists(s => s.operation == "NoInput" && s.kind == "ensures[0]"),
+      out.skips.toString
     )
     noInput.body
 
@@ -378,7 +378,7 @@ class BackendTest extends CatsEffectSuite:
   test("TsBehavioral emits vitest+fast-check for the positive-ensures path"):
     SpecFixtures.loadIR("edge_cases").map: ir =>
       val out  = TsBehavioral.emitFor(SynthFixture.profiled(ir))
-      val body = noInputBody(out, "test_no_input_ensures_0", "behavioral_ts_pending")
+      val body = noInputBody(out, "test_no_input_ensures_0")
       assertContainsAll(
         body,
         "const preState = ",
@@ -602,7 +602,7 @@ class BackendTest extends CatsEffectSuite:
   test("GoBehavioral emits go test + rapid for the positive-ensures path"):
     SpecFixtures.loadIR("edge_cases").map: ir =>
       val out  = GoBehavioral.emitFor(SynthFixture.profiled(ir))
-      val body = noInputBody(out, "Test_no_input_ensures_0", "behavioral_go_pending")
+      val body = noInputBody(out, "Test_no_input_ensures_0")
       assertContainsAll(
         body,
         "preState := adminState()",

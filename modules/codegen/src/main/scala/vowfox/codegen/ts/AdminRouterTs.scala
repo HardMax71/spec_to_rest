@@ -36,7 +36,8 @@ object AdminRouterTs:
 
     val rowToDictFns = entities
       .map: e =>
-        val cols = colsOf(e)
+        val cols     = colsOf(e)
+        val identity = Option.unless(cols.exists(_.columnName == "id"))("    id: Number(r.id),")
         val pairs = cols
           .map: c =>
             val v =
@@ -44,6 +45,7 @@ object AdminRouterTs:
                 s"r.${c.tsField} == null ? null : new Date(r.${c.tsField} as string | Date).toISOString()"
               else s"r.${c.tsField}"
             s"""    ${tsKey(c.columnName)}: $v,"""
+          .prependedAll(identity)
           .mkString("\n")
         s"""function rowToDict_${entName(e)}(r: Record<string, unknown>): Record<string, unknown> {
            |  return {

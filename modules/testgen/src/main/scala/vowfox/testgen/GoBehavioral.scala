@@ -57,7 +57,9 @@ object GoBehavioral:
       line(
         s"if response.Status() >= 400 && response.Status() < 500 { ${record("filtered")}; return }"
       )
-    check(expected, s"unexpected status for ${spec.name}")
+    line(
+      s"""if !($expected) { ${record("failed")}; $t.Fatalf("unexpected status for ${spec.name}: %d", response.Status()) }"""
+    )
     line("responseData := response.JSON()")
     line("postState := adminState()")
     line("_, _, _ = preState, postState, responseData")

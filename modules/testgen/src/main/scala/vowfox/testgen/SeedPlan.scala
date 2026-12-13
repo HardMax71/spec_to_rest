@@ -31,7 +31,8 @@ private[testgen] object SeedPlan:
     val checks   = retained ++ reject.map(r => UnaryOpF(UNot(), r, None))
     val slots    = operInputs(op).map(prmName).toSet
     val distinct = rows.map(_.input).distinct.size == rows.size
-    val solver   = Solver(rows, slots, ir)
+    val solver   = Solver(rows, slots, ir, rejection = false)
+    val negative = Solver(rows, slots, ir, rejection = true)
     for
       _ <- Either.cond(
              rows.nonEmpty,
@@ -53,10 +54,15 @@ private[testgen] object SeedPlan:
                            s"infeasible precondition, conflicting values for $slot"
                          )
       rejected <-
-        reject.toList.traverse(r => solver.solve(r, positive = false, known = assignments))
+        reject.toList.traverse(r => negative.solve(r, positive = false, known = assignments))
     yield SeedPlan(rows, assignments ++ rejected.flatten, checks)
 
-  private class Solver(rows: List[SeedBinding], inputs: Set[String], ir: ServiceIRFull):
+  private class Solver(
+      rows: List[SeedBinding],
+      inputs: Set[String],
+      ir: ServiceIRFull,
+      rejection: Boolean
+  ):
     private val members = svcEnums(ir).flatMap(enmVariants).toSet
     private val keys    = rows.map(_.input).toSet
 
@@ -93,7 +99,10 @@ private[testgen] object SeedPlan:
       for
         target <- slot(lhs)
         value <-
-          literal(rhs, positive).orElse(Option.unless(positive)(otherVariant(target, rhs)).flatten)
+          literal(rhs, positive).orElse(Option.when(rejection && !positive)(otherVariant(
+            target,
+            rhs
+          )).flatten)
       yield List(target -> value)
 
     def solve(

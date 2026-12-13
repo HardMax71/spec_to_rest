@@ -600,7 +600,12 @@ object StateBridgeGo:
       }
 
     // Bun treats zero-valued auto-increment keys as absent in WherePK and inserts.
-    // The verified map supplies the actual identity, including zero.
+    // MySQL may silently allocate another id for zero. Reject that insert before
+    // changing the identity supplied by the verified map.
+    def checkIdentity(indent: String): String =
+      if profiled.profile.database == "mysql" then
+        indent + """if row.ID == 0 { return fmt.Errorf("cannot persist zero auto-increment id on MySQL") }""" + "\n"
+      else ""
     def matchKey(column: String): String =
       s""".Where("? = ?", bun.Ident(${GoLit.str(column)}), key)"""
     def insertKey(column: String, field: String): String =
@@ -661,6 +666,7 @@ object StateBridgeGo:
         fromDafnyParts(kindFor(profiled, e.entityName, rKey), rKey, "value", "\t\t\t\t")
       preK.foreach(l => persist ++= s"$l\n")
       persist ++= s"\t\t\t\trow.${pascal(rKey.fieldName)} = $exprK\n"
+      if rKey.columnName == "id" && keyType == "int64" then persist ++= checkIdentity("\t\t\t\t")
       persist ++= s"\t\t\t\tif _, err := db.NewInsert().Model(&row)${insertKey(rKey.columnName, keyGo)}.Exec(ctx); err != nil {\n"
       persist ++= "\t\t\t\t\treturn err\n\t\t\t\t}\n"
       persist ++= "\t\t\t}\n"
@@ -749,6 +755,7 @@ object StateBridgeGo:
       persist ++= "\t\t\t\treturn err\n\t\t\t}\n"
       persist ++= "\t\t} else {\n"
       persist ++= "\t\t\trow.ID = key\n"
+      persist ++= checkIdentity("\t\t\t")
       persist ++= s"\t\t\tif _, err := db.NewInsert().Model(&row)${insertKey("id", "ID")}.Exec(ctx); err != nil {\n"
       persist ++= "\t\t\t\treturn err\n\t\t\t}\n"
       persist ++= "\t\t}\n"
@@ -779,7 +786,9 @@ object StateBridgeGo:
         scalarHydrate ++= s"\t\tst.${stateFieldName(sc.stateField)} = dafnykernel.IntToDafny(scalarRow.${pascal(sc.columnName)})\n"
       scalarHydrate ++= "\t}\n"
 
-    val fmtImport = if nestedEntities.nonEmpty then "\n\t\"fmt\"" else ""
+    val fmtImport = if nestedEntities.nonEmpty || persist.toString.contains("fmt.Errorf(") then
+      "\n\t\"fmt\""
+    else ""
     val orderedImports =
       if keyedRelations.nonEmpty then "\t\"cmp\"\n\t\"context\"" else "\t\"context\""
     val slicesImport = if keyedRelations.nonEmpty then "\n\t\"slices\"" else ""

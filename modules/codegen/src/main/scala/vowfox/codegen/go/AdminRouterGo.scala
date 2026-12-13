@@ -84,10 +84,11 @@ object AdminRouterGo:
                 val valExpr = shape match
                   case AdminModel.ProjectionValue.PrimitiveField(name) =>
                     column(name)
-                  case _ => entity.toList.flatMap(entFields).map { f =>
-                      val key = fldName(f)
-                      s"${GoLit.str(key)}: ${column(key)}"
-                    }.mkString("map[string]any{", ", ", "}")
+                  case _ =>
+                    val fields = entity.toList.flatMap(entFields).map(fldName)
+                    val names  = if fields.contains("id") then fields else "id" :: fields
+                    names.map(n => s"${GoLit.str(Naming.toColumnName(n))}: ${column(n)}")
+                      .mkString("map[string]any{", ", ", "}")
                 val srcTbl = entity
                   .map(tbl)
                   .getOrElse(Naming.toTableName(p.entityName))
