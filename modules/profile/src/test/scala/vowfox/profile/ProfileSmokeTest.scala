@@ -2,7 +2,7 @@ package vowfox.profile
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.profile.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class ProfileSmokeTest extends CatsEffectSuite:
 

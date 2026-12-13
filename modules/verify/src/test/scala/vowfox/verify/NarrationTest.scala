@@ -1,7 +1,7 @@
 package vowfox.verify
 
 import munit.CatsEffectSuite
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class NarrationTest extends CatsEffectSuite:
 

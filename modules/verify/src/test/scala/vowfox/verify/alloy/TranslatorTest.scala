@@ -1,8 +1,8 @@
 package vowfox.verify.alloy
 
 import munit.CatsEffectSuite
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.CheckStatus
-import vowfox.verify.testutil.SpecFixtures
 
 class TranslatorTest extends CatsEffectSuite:
 

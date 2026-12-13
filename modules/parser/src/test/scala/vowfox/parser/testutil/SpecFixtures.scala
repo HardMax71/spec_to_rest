@@ -10,8 +10,8 @@ import java.nio.file.Paths
 
 object SpecFixtures:
 
-  def loadIR(name: String): IO[ServiceIRFull] =
-    IO.blocking(Files.readString(Paths.get(s"fixtures/spec/$name.spec")))
+  def loadIR(name: String, directory: String = "spec"): IO[ServiceIRFull] =
+    IO.blocking(Files.readString(Paths.get(s"fixtures/$directory/$name.spec")))
       .flatMap(buildFromSource(name, _))
 
   def buildFromSource(label: String, source: String): IO[ServiceIRFull] =

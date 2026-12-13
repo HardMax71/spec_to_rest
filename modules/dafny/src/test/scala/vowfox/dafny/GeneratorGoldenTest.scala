@@ -2,7 +2,7 @@ package vowfox.dafny
 
 import cats.effect.IO
 import munit.CatsEffectSuite
-import vowfox.convention.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Path as JPath

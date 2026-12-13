@@ -3,9 +3,9 @@ package vowfox.verify.z3
 import cats.effect.IO
 import cats.effect.Resource
 import munit.CatsEffectSuite
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.CheckStatus
 import vowfox.verify.VerificationConfig
-import vowfox.verify.testutil.SpecFixtures
 
 class BackendTest extends CatsEffectSuite:
 

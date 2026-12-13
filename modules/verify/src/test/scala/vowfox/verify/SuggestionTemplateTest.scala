@@ -2,7 +2,7 @@ package vowfox.verify
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class SuggestionTemplateTest extends CatsEffectSuite:
 

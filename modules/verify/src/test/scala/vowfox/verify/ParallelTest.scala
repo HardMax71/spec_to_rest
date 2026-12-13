@@ -4,8 +4,8 @@ import cats.effect.IO
 import cats.effect.Resource
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.certificates.DumpSink
-import vowfox.verify.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Path

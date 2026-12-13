@@ -3,8 +3,8 @@ package vowfox.verify
 import cats.effect.IO
 import cats.effect.Ref
 import munit.CatsEffectSuite
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.alloy.AlloyBackend
-import vowfox.verify.testutil.SpecFixtures
 import vowfox.verify.z3.WasmBackend
 
 import scala.concurrent.duration.*

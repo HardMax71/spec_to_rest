@@ -2,7 +2,7 @@ package vowfox.verify.z3
 
 import cats.effect.IO
 import munit.CatsEffectSuite
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Path as JPath
