@@ -396,7 +396,10 @@ object EmitPython:
         files += EmittedFile(s"$pkg/__init__.py", "from . import module_  # noqa: F401\n")
       files += EmittedFile(
         "app/services/_dafny_adapter.py",
-        engine.renderAny(templates.dafnyAdapter, ctx)
+        engine.renderAny(
+          templates.dafnyAdapter,
+          Map("configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl))
+        )
       )
       files += EmittedFile(
         "app/services/_synth.py",

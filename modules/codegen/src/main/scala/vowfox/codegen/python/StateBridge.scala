@@ -402,9 +402,6 @@ object StateBridge:
       unionSteps.zipWithIndex.collect { case ((rel, _, _), i) if ownerRels(rel) => i }.maxOption
 
     val hydrateLines = List.newBuilder[String]
-    val configImport = if planned.configuredBaseUrl then "from app.config import settings\n" else ""
-    if planned.configuredBaseUrl then
-      hydrateLines += "    st.base__url = to_dafny_str(settings.base_url)"
     hydrateLines += "    hydrated: dict[str, Any] = {}"
     hydrateLines += "    if scope is None:"
     hydrateLines ++= scopeAssign("        scope = ", hydrateDefault).linesIterator
@@ -690,7 +687,7 @@ object StateBridge:
        |from sqlalchemy import select
        |from sqlalchemy.ext.asyncio import AsyncSession
        |
-       |${configImport}from app.dafny_kernel import module_
+       |from app.dafny_kernel import module_
        |${(entityImports ++ scalarImport).mkString("\n")}
        |from app.services._dafny_adapter import (
        |${adapterNames.map(n => s"    $n,").mkString("\n")}

@@ -188,7 +188,9 @@ object Generator:
         sb ++= rendered.text
 
       val definitions =
-        if externDecls.linesIterator.exists(_.startsWith("predicate ")) then externDecls else ""
+        if externDecls.linesIterator.exists(_.startsWith("predicate ")) then
+          typeAliases + externDecls
+        else ""
       val headers = methods.map(_.header.copy(predicateDefinitions = definitions))
       Right(DafnyOutput(sb.toString, headers, skipped))
 

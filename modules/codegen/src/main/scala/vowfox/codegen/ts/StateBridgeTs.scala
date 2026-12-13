@@ -445,10 +445,6 @@ object StateBridgeTs:
       unionSteps.zipWithIndex.collect { case ((rel, _, _), i) if ownerRels(rel) => i }.maxOption
 
     val hydrate = new StringBuilder
-    val configImport =
-      if planned.configuredBaseUrl then "import { config } from '../config.js';\n" else ""
-    if planned.configuredBaseUrl then
-      hydrate ++= "  st['base__url'] = stringToDafny(config.baseUrl);\n"
     def add(sb: StringBuilder, lines: List[String]): Unit =
       lines.foreach(l => sb ++= l + "\n")
     hydrate ++= "  const hydrated: Record<string, HydratedSel> = {};\n"
@@ -711,7 +707,7 @@ object StateBridgeTs:
       ("Prisma" :: keyedRelations.map(_._1.entity.modelClassName)).distinct.sorted.mkString(", ")
     s"""import type { $prismaTypes } from '@prisma/client';
        |
-       |${configImport}import {
+       |import {
        |${adapterNames.map(n => s"  $n,").mkString("\n")}
        |} from '../dafnyKernel/adapter.js';
        |

@@ -302,7 +302,13 @@ object EmitTs:
       val pkg = kernel.packagePath.stripSuffix("/")
       DafnyKernel.rewriteJsKernel(kernel.files).toList.sortBy(_._1).foreach: (rel, content) =>
         files += EmittedFile(s"$pkg/$rel", content)
-      files += EmittedFile(s"$pkg/adapter.ts", templates.dafnyAdapter)
+      files += EmittedFile(
+        s"$pkg/adapter.ts",
+        engine.renderAny(
+          templates.dafnyAdapter,
+          Map("configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl))
+        )
+      )
       // tsc does not copy the non-TS `.cjs` kernel into `dist/`, so `npm start` (which runs the
       // compiled output) would not find it; the gated `build` step runs this copy.
       files += EmittedFile("scripts/copyKernel.mjs", templates.dafnyCopyScript)

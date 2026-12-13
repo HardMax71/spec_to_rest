@@ -4,6 +4,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledEntity
 import vowfox.profile.ProfiledField
 import vowfox.profile.ProfiledService
+import vowfox.profile.TypeMap
 
 // Target-neutral analysis of whether a spec's state round-trips through a
 // generated bridge: which relations hydrate from which tables, which scalars
@@ -98,18 +99,24 @@ object StatePlan:
     do
       problems += s"state fields ${rs.map(_.stateField).sorted.mkString(", ")} are seq projections over the same entity '$entityName'; persists would clobber each other"
 
+    val aliases = svcTypeAliases(ir).map(a => talName(a) -> talType(a)).toMap
     val configuredBaseUrl = irStateFields(ir).exists: field =>
       stfName(field) == "base_url" && AdminModel.projectionFor(field, ir).isEmpty &&
-        (stfType(field) match
+        (TypeMap.resolveTypeExpr(stfType(field), aliases) match
           case NamedTypeF("String", _) => true
-          case NamedTypeF(name, _) => lookupAliasTarget(svcTypeAliases(ir), name).exists {
-              case NamedTypeF("String", _) => true
-              case _                       => false
-            }
-          case _ => false
+          case _                       => false
         )
+    def unchanged(lhs: expr, rhs: expr): Boolean = (lhs, rhs) match
+      case (
+            PrimeF(IdentifierF("base_url", _), _),
+            IdentifierF("base_url", _) | PreF(IdentifierF("base_url", _), _)
+          ) => true
+      case _ => false
+    def changesBaseUrl(e: expr): Boolean = e match
+      case BinaryOpF(BEq(), l, r, _) if unchanged(l, r) || unchanged(r, l) => false
+      case _                                                               => collectPrimedIdentifiers(List(e)).contains("base_url")
     if configuredBaseUrl && svcOperations(ir).exists(op =>
-        collectPrimedIdentifiers(operEnsures(op)).contains("base_url")
+        flattenAndAll(operEnsures(op)).exists(changesBaseUrl)
       )
     then
       problems += "configured base_url is read-only and cannot persist changes"
