@@ -58,8 +58,8 @@ vowfox verify --json-out report.json --explain library-loans.spec
 jq '.checks[] | select(.status != "sat") | {id, tool, trust, status, diagnostic}' report.json
 ```
 
-Schema version 3 adds `outcome` and `complete` to `specFile`, `totalMs`, `ok`
-and `checks`. Only a nonempty run in which every check passes has `ok: true`.
+Schema version 3 adds two top-level fields, `outcome` and `complete`.
+Only a nonempty run in which every check passes has `ok: true`.
 A run is complete when every check has a conclusive result, including a
 counterexample. Any timeout, backend failure or skipped check leaves work
 unresolved.

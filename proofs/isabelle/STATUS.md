@@ -15,11 +15,12 @@ requirement and postcondition in `preservationAssumptions`. Solver selection and
 the target invariant. The generated Scala functions use this same list.
 
 [PreservationQuery.thy](Vowfox/soundness/PreservationQuery.thy) proves
-`translated_preservation_counterexample` for this bundle under successful Boolean evaluation, direct
-translation, well-formed enums and reserved built-ins. The corollary
-`preservation_from_no_counterexample` requires the correlated states and environment to occur in the
-searched models. How the backend encodes a transition, adds frame conditions and obtains the solver
-result remains outside this proof.
+`translated_preservation_counterexample` under successful Boolean evaluation, direct translation,
+well-formed enums and reserved built-ins. The single-state evaluator erases primes. The theorem
+therefore assumes a relation over both models for the postconditions. The corollary
+`preservation_from_no_counterexample` requires coverage of the transition and absence of
+counterexamples across the searched models. How the backend encodes a transition, adds frame
+conditions and obtains the solver result remains outside this proof.
 
 ## Status meanings
 

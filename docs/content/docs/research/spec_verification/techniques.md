@@ -41,7 +41,8 @@ a raw value in automation. The outcome of a whole run has two dimensions.
 | --- | --- | --- |
 | The solver found a counterexample and decided every other query | Yes | No |
 | The solver found a counterexample and timed out on a different query | No | No |
-| The translator skipped the only query | No | No |
+| The solver timed out and no query found a violation | No | Unknown |
+| The translator skipped the only query | No | Unknown |
 | Every query passed within its stated scope | Yes | Yes |
 
 Knowing that a rule is broken and knowing which other rules remain unchecked

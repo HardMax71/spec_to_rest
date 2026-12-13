@@ -811,8 +811,20 @@ object Consistency:
   ): CheckResult =
     // The extracted trust classifier returns a flag. Locate the first unsupported
     // formula only on skipped checks so successful checks do no extra translation.
-    val enums       = Trust.enumNames(ir)
-    val unsupported = formulas.find(e => Trust.classify(enums, e) == TrustLevel.BestEffort)
+    val enums                     = Trust.enumNames(ir)
+    def outside(e: expr): Boolean = Trust.classify(enums, e) == TrustLevel.BestEffort
+
+    @scala.annotation.tailrec
+    def narrow(e: expr): expr =
+      // Descend through operators without stripping a quantifier or its bindings.
+      e match
+        case _: BinaryOpF | _: UnaryOpF =>
+          subexprs(e).find(child => spanOf(child).isDefined && outside(child)) match
+            case Some(child) => narrow(child)
+            case None        => e
+        case _ => e
+
+    val unsupported = formulas.find(outside).map(narrow)
     val location    = unsupported.flatMap(spanOf)
     val message = unsupported match
       case Some(e) => s"no verified translation for ${PrettyPrint.expr(e)}"

@@ -40,9 +40,12 @@ invariant. `preservation_trust_iff` says exactly when every translation exists.
 
 [PreservationQuery.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/soundness/PreservationQuery.thy)
 takes one more step. Assume the expression theorem's conditions hold, the
-input formulas all evaluate to true and the chosen invariant has a Boolean
-value after the call. Then the translated counterexample query holds exactly
-when that final value is false.
+initial rules and requirements hold, and the chosen invariant has a Boolean
+value after the call. The reference evaluator sees one state, so it cannot
+distinguish `count` from `count'`. The proof takes a relation between the two
+states as a separate assumption for the postconditions. For a pair of states
+that satisfies this relation, the translated query holds exactly when the
+final invariant is false.
 
 That last step depends on which states the search covers. To rule out a loan
 to Cy, the searched models must include the corresponding transition. The

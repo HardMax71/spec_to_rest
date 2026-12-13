@@ -38,7 +38,7 @@ export function parseResult(data: ResponseData, mode: string) {
       const report = JSON.parse(data.stdout);
       if (Array.isArray(report.checks)) {
         checks = report.checks;
-        incomplete = ["translation_limit", "trust_limit", "unknown"].includes(report.outcome);
+        incomplete = report.complete === false;
       }
     } catch { /* Parse failures and interrupted runs have plain text diagnostics. */ }
   }

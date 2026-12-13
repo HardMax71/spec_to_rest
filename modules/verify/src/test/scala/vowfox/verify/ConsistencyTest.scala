@@ -72,6 +72,7 @@ class ConsistencyTest extends CatsEffectSuite:
                 Some(BigInt(9))
               )
               assert(diagnostic.message.contains("rare"), diagnostic.message)
+              assert(!diagnostic.message.contains("< 5"), diagnostic.message)
 
   test("url_shortener passes all consistency checks"):
     for

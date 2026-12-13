@@ -75,7 +75,7 @@ class ClassifierTest extends munit.CatsEffectSuite:
     )
     assertEquals(Classifier.classifyGlobal(ir), VerifierTool.Alloy)
 
-  test("preservation classifies Alloy when any of inv/requires/ensures uses powerset"):
+  test("a powerset in the postcondition routes preservation to Alloy"):
     val op = OperationDeclFull(
       "op",
       Nil,
