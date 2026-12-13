@@ -40,7 +40,10 @@ class ServiceFactsTest extends CatsEffectSuite:
                |  }
                |}""".stripMargin
       check(spec).map: report =>
-        assertEquals(report.checks.map(_.status), List(CheckOutcome.Sat, expected, expected))
+        assertEquals(
+          report.checks.map(_.status),
+          List(CheckOutcome.Sat, expected, expected, CheckOutcome.Sat)
+        )
         assert(report.checks.forall(_.trust == TrustLevel.Sound))
 
   List(("n >= 0", CheckOutcome.Sat), ("n >= -1", CheckOutcome.Unsat)).foreach: (fact, expected) =>

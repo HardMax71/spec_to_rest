@@ -19,15 +19,17 @@ import vowfox.verify.z3.Z3CounterExample
 import vowfox.verify.z3.Z3Script
 
 enum CheckKind derives CanEqual:
-  case Global, Requires, Enabled, Preservation, Temporal
+  case Global, Requires, Enabled, Realizability, Feasibility, Preservation, Temporal
 
 object CheckKind:
   def token(k: CheckKind): String = k match
-    case Global       => "global"
-    case Requires     => "requires"
-    case Enabled      => "enabled"
-    case Preservation => "preservation"
-    case Temporal     => "temporal"
+    case Global        => "global"
+    case Requires      => "requires"
+    case Enabled       => "enabled"
+    case Realizability => "realizability"
+    case Feasibility   => "feasibility"
+    case Preservation  => "preservation"
+    case Temporal      => "temporal"
 
 enum CheckOutcome derives CanEqual:
   case Sat, Unsat, Unknown, Skipped
@@ -235,6 +237,9 @@ object Consistency:
     for op <- ops do
       builder += CheckPlan.Op(ir, op, CheckKind.Requires)
       builder += CheckPlan.Op(ir, op, CheckKind.Enabled)
+      val result = if Translator.supportsRealizability(ir, op) then CheckKind.Realizability
+      else CheckKind.Feasibility
+      builder += CheckPlan.Op(ir, op, result)
       for inv <- invariants do
         builder += CheckPlan.Preservation(ir, op, inv)
     for t <- svcTemporals(ir) do
@@ -267,6 +272,8 @@ object Consistency:
       TrustLevel.fromLifted(trustRequires(enums, op, ir))
     case CheckPlan.Op(ir, op, CheckKind.Enabled) =>
       TrustLevel.fromLifted(trustEnabled(enums, op, ir))
+    case CheckPlan.Op(ir, op, CheckKind.Realizability | CheckKind.Feasibility) =>
+      TrustLevel.fromLifted(foldTrust(enums, preservationAssumptions(op, ir)))
     case CheckPlan.Op(_, _, _) => TrustLevel.BestEffort
     case CheckPlan.Preservation(ir, op, inv) =>
       TrustLevel.fromLifted(trustPreservation(enums, op, inv.decl, ir))
@@ -397,15 +404,19 @@ object Consistency:
       trust: TrustLevel
   ): IO[CheckResult] =
     val kindStr = kind match
-      case CheckKind.Requires => "requires"
-      case CheckKind.Enabled  => "enabled"
-      case _                  => "?"
+      case CheckKind.Requires      => "requires"
+      case CheckKind.Enabled       => "enabled"
+      case CheckKind.Realizability => "realizable"
+      case CheckKind.Feasibility   => "feasible"
+      case _                       => "?"
     val id          = s"${operName(op)}.$kindStr"
     val sourceSpans = operationCheckSpans(op, kind, ir)
     val tool = kind match
       case CheckKind.Requires => Classifier.classifyRequires(op, ir)
       case CheckKind.Enabled  => Classifier.classifyEnabled(op, ir)
-      case _                  => VerifierTool.Z3
+      case CheckKind.Feasibility =>
+        VerifierTool.fromLifted(foldVerifier(preservationAssumptions(op, ir)))
+      case _ => VerifierTool.Z3
     val meta = CheckMeta(id, kind, Some(operName(op)), None, sourceSpans, Some(op), None)
     if tool == VerifierTool.Alloy then
       val moduleIO: IO[Either[VerifyError.AlloyTranslator, AlloyModule]] = kind match
@@ -413,16 +424,23 @@ object Consistency:
           AlloyTranslator.translateOperationRequires(ir, op, config.alloyScope)
         case CheckKind.Enabled =>
           AlloyTranslator.translateOperationEnabled(ir, op, config.alloyScope)
+        case CheckKind.Feasibility =>
+          AlloyTranslator.translateOperationFeasibility(ir, op, config.alloyScope)
         case _ =>
           IO.pure(Left(VerifyError.AlloyTranslator(s"runOperationCheck: unexpected kind $kind")))
       runAlloyCheck(ir, meta, moduleIO, alloyBackend, config, dump, trust, CheckOutcome.fromStatus)
     else if trust == TrustLevel.BestEffort then
-      val assumptions = if kind == CheckKind.Enabled then stateAssumptions(ir) else factBodies(ir)
-      IO.pure(soundnessSkipped(ir, meta, operationRequires(op) ++ assumptions))
+      val formulas = kind match
+        case CheckKind.Requires => operationRequires(op) ++ factBodies(ir)
+        case CheckKind.Enabled  => operationRequires(op) ++ stateAssumptions(ir)
+        case _                  => preservationAssumptions(op, ir)
+      IO.pure(soundnessSkipped(ir, meta, formulas))
     else
       val scriptIO: IO[Either[VerifyError.Translator, Z3Script]] = kind match
         case CheckKind.Requires => Translator.translateOperationRequires(ir, op)
         case CheckKind.Enabled  => Translator.translateOperationEnabled(ir, op)
+        case CheckKind.Realizability | CheckKind.Feasibility =>
+          Translator.translateOperationResult(ir, op, kind == CheckKind.Realizability)
         case _ =>
           IO.pure(Left(VerifyError.Translator(s"runOperationCheck: unexpected kind $kind")))
       runZ3Check(
@@ -434,8 +452,8 @@ object Consistency:
         config,
         dump,
         trust,
-        CheckOutcome.fromStatus,
-        captureModel = false
+        if kind == CheckKind.Realizability then invertStatus else CheckOutcome.fromStatus,
+        captureModel = kind == CheckKind.Realizability
       )
 
   private def runPreservationCheck(
@@ -565,7 +583,20 @@ object Consistency:
         ))
       case Right(script) =>
         val checkConfig = if captureModel then config.copy(captureModel = true) else config
-        backend.check(script, checkConfig).flatMap:
+        // Tracking every quantified clause can make Z3 return unknown for a satisfiable
+        // transition. Request a core only after establishing that no witness exists.
+        val checked =
+          if meta.kind != CheckKind.Feasibility || !config.captureCore then
+            backend.check(script, checkConfig)
+          else
+            backend.check(script, checkConfig.copy(captureCore = false)).flatMap:
+              case Right(r) if r.status == CheckStatus.Unsat =>
+                backend.check(script, checkConfig).map:
+                  case Right(core) if core.status == r.status =>
+                    Right(core.copy(durationMs = r.durationMs + core.durationMs))
+                  case _ => Right(r)
+              case result => IO.pure(result)
+        checked.flatMap:
           case Left(err) =>
             IO.pure(skippedCheck(
               meta.id,
@@ -716,7 +747,8 @@ object Consistency:
       categoryFor(args.kind, args.rawStatus).map: category =>
         val factsBySpan = ServiceFacts.related(args.ir).map(r => r.span -> r).toMap
         val counterexample =
-          if category == DiagnosticCategory.InvariantViolationByOperation then
+          if category == DiagnosticCategory.InvariantViolationByOperation || args.kind == CheckKind.Realizability
+          then
             for
               smoke    <- args.smokeResult
               model    <- smoke.model
@@ -742,7 +774,10 @@ object Consistency:
           Some(DiagnosticCategory.ContradictoryInvariants)
         case (CheckKind.Requires, CheckStatus.Unsat) =>
           Some(DiagnosticCategory.UnsatisfiablePrecondition)
-        case (CheckKind.Enabled, CheckStatus.Unsat) => Some(DiagnosticCategory.UnreachableOperation)
+        case (CheckKind.Enabled, CheckStatus.Unsat)     => Some(DiagnosticCategory.UnreachableOperation)
+        case (CheckKind.Realizability, CheckStatus.Sat) => Some(DiagnosticCategory.MissingResult)
+        case (CheckKind.Feasibility, CheckStatus.Unsat) =>
+          Some(DiagnosticCategory.InfeasibleContract)
         case (CheckKind.Preservation, CheckStatus.Sat) =>
           Some(DiagnosticCategory.InvariantViolationByOperation)
         case _ => None
@@ -760,6 +795,10 @@ object Consistency:
       s"'requires' of operation '${op.getOrElse("?")}' is unsatisfiable under the spec's base constraints"
     case DiagnosticCategory.UnreachableOperation =>
       s"operation '${op.getOrElse("?")}' is unreachable — no valid pre-state satisfies both the ${ServiceFacts.constraints(ir)} and its 'requires'"
+    case DiagnosticCategory.MissingResult =>
+      s"operation '${op.getOrElse("?")}' admits a pre-state and input with no legal result"
+    case DiagnosticCategory.InfeasibleContract =>
+      s"no transition satisfies the contract of '${op.getOrElse("?")}' in this encoding"
     case DiagnosticCategory.InvariantViolationByOperation =>
       s"operation '${op.getOrElse("?")}' violates invariant '${inv.getOrElse("?")}'"
     case DiagnosticCategory.SolverTimeout =>
@@ -780,6 +819,11 @@ object Consistency:
 
   private def relatedSpansFor(args: FinalizeArgs): List[RelatedSpan] =
     val out = List.newBuilder[RelatedSpan]
+    if args.kind == CheckKind.Realizability || args.kind == CheckKind.Feasibility then
+      args.op.toList.flatMap(operEnsures).zipWithIndex.foreach: (clause, i) =>
+        spanOf(clause).foreach(s =>
+          out += RelatedSpan(s, s"postcondition ${i + 1}: ${PrettyPrint.expr(clause)}")
+        )
     if args.kind == CheckKind.Preservation then
       args.invariantDecl.flatMap(invSpan).foreach: s =>
         out += RelatedSpan(s, s"invariant '${args.invariantName.getOrElse("?")}' declared here")
@@ -800,7 +844,9 @@ object Consistency:
     operSpan(op).foreach(out += _)
     for r <- operRequires(op) do spanOf(r).foreach(out += _)
     out ++= ServiceFacts.spans(ir)
-    if kind == CheckKind.Enabled then
+    if kind == CheckKind.Realizability || kind == CheckKind.Feasibility then
+      out ++= operEnsures(op).flatMap(spanOf)
+    if kind != CheckKind.Requires then
       for inv <- svcInvariants(ir) do invSpan(inv).foreach(out += _)
     out.result()
 
@@ -908,11 +954,12 @@ object Consistency:
     )
 
   private def contributionNote(kind: CheckKind): String = kind match
-    case CheckKind.Global       => "contributing invariant"
-    case CheckKind.Requires     => "contributing requires clause"
-    case CheckKind.Enabled      => "contributing assertion"
-    case CheckKind.Preservation => "contributing assertion"
-    case CheckKind.Temporal     => "contributing assertion"
+    case CheckKind.Global                                => "contributing invariant"
+    case CheckKind.Requires                              => "contributing requires clause"
+    case CheckKind.Enabled                               => "contributing assertion"
+    case CheckKind.Realizability | CheckKind.Feasibility => "contributing contract clause"
+    case CheckKind.Preservation                          => "contributing assertion"
+    case CheckKind.Temporal                              => "contributing assertion"
 
   private def detailFor(
       kind: CheckKind,
@@ -921,7 +968,17 @@ object Consistency:
       outcome: CheckOutcome,
       ir: service_ir
   ): Option[String] = (kind, outcome) match
+    case (CheckKind.Feasibility, CheckOutcome.Sat) =>
+      Some(
+        "One transition exists. Checking every input is unsupported for this state or result type."
+      )
     case (_, CheckOutcome.Sat | CheckOutcome.Skipped) => None
+    case (CheckKind.Realizability, CheckOutcome.Unsat) =>
+      Some("an admissible pre-state and input have no legal output or post-state")
+    case (CheckKind.Feasibility, CheckOutcome.Unsat) =>
+      Some("no feasible transition in the solver encoding")
+    case (CheckKind.Realizability | CheckKind.Feasibility, CheckOutcome.Unknown) =>
+      Some("the solver could not decide whether a result exists")
     case (CheckKind.Preservation, CheckOutcome.Unsat) =>
       Some(
         s"operation '${op.getOrElse("?")}' does not preserve invariant '${inv.getOrElse("?")}' — counterexample found"

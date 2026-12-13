@@ -26,6 +26,8 @@ The corresponding check has outcome `sat` in the report.
 | Question | Raw answer for a pass |
 | --- | --- |
 | Does a valid state, input or enabled operation exist? | `sat` |
+| Is there one legal transition (`.feasible`)? | `sat` |
+| Is there an admissible input with no legal result (`.realizable`)? | `unsat` |
 | Can the operation break an invariant? | `unsat` |
 | Can `always(P)` be false? | `unsat` |
 | Can `eventually(P)` be true in the scope? | `sat` |
