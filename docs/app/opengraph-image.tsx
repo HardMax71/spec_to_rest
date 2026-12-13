@@ -22,15 +22,14 @@ export default async function OpengraphImage() {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", fontSize: 28, opacity: 0.85 }}>
-          Vowfox <span style={{ marginLeft: 16, opacity: 0.6 }}>·</span>
-          <span style={{ marginLeft: 16 }}>documentation</span>
+          Documentation
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
           <div style={{ fontSize: 80, fontWeight: 700, lineHeight: 1.05, letterSpacing: "-0.02em" }}>
             Vowfox
           </div>
           <div style={{ fontSize: 36, opacity: 0.85, lineHeight: 1.3 }}>
-            Compile formal behavioral specs into verified REST services
+            Check service rules and generate a REST project
           </div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 22, opacity: 0.7 }}>

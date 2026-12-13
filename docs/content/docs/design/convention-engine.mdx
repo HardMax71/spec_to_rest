@@ -1,58 +1,57 @@
 ---
-title: Convention Engine Reference
-description: How the live compiler maps spec operations and entities to REST, HTTP, and DB conventions
+title: Convention engine
+description: Trace the method, path, status and storage choices for a service operation.
 ---
 
 ## Overview
 
-The Convention Engine is the bridge between the abstract world of formal specifications and the
-concrete world of REST APIs, HTTP methods, database schemas, and validation rules. It reads the
-parsed `ServiceIR`, classifies each operation against the **M1-M10** rules, derives endpoints
-(method + path + status code), derives a relational schema for the entities, and validates
-user-supplied convention overrides.
-
-For the design rationale, every rule, edge case, and override mechanism end-to-end,
-see [Convention Engine](/research/convention_engine/ruleset).
-
-The engine is **deterministic**: identical IR -> identical endpoint and schema decisions, every
-run. Authoritative source: `modules/convention/src/main/scala/specrest/convention/`.
+The engine classifies each operation, chooses a method, path and success status,
+and derives a database schema. The same inputs produce the same choices. The
+[research comparison](/research/convention_engine/comparison) explains why two
+models of the same library can lead to different choices.
 
 ## Operation classification (M1-M10)
 
-The M-rules classify **operations**, not entities or fields. Each operation in a spec gets
-exactly one rule, and that rule decides the HTTP method. Field- and entity-level mappings (DB
-column types, table names, etc.) are handled separately by `Schema` and `Naming` (covered below).
+Read the table in order. The first matching rule supplies the default method.
+A method override changes the request method and leaves the classification intact.
 
-| Rule | When it fires (from `Classify.scala`)                                                            | HTTP method | Default path                     | Default status |
-|------|--------------------------------------------------------------------------------------------------|-------------|----------------------------------|----------------|
-| M1   | Op mutates a state relation **and** introduces a new key                                         | `POST`      | `/<plural>`                      | 201            |
-| M2   | Op does not mutate state, at most 3 filter inputs                                                | `GET`       | `/<plural>` or `/<plural>/{id}`  | 200            |
-| M3   | Op mutates an existing entity and the `with`/ensures touches **every** field of that entity      | `PUT`       | `/<plural>/{id}`                 | 200            |
-| M4   | Op mutates an existing entity and only a subset of fields appear in ensures                      | `PATCH`     | `/<plural>/{id}`                 | 200            |
-| M5   | Op deletes a key from a state relation                                                           | `DELETE`    | `/<plural>/{id}`                 | 204            |
-| M6   | *Reserved* (`OperationKind.CreateChild`); not currently emitted by the classifier                | n/a         | n/a                              | n/a            |
-| M7   | Op does not mutate state, **> 3** filter inputs                                                  | `GET`       | `/<plural>`                      | 200            |
-| M8   | Op mutates state but doesn't fit any other pattern (catch-all side-effect)                       | `POST`      | `/<kebab-op-name>`               | 200            |
-| M9   | Op has a collection input **and** mutates state                                                  | `POST`      | `/<plural>/batch`                | 200            |
-| M10  | Op is named in a `transition` block                                                              | `POST`      | `/<plural>/{id}/<verb>`          | 200            |
+| Rule | First applicable condition | Default method |
+| --- | --- | --- |
+| M10 | A transition rule names this operation after `via`. | `POST` |
+| M5 | A postcondition has the form `key not in relation'`. | `DELETE` |
+| M1 | A state field changes and the engine detects an insertion without an existing-key requirement on that relation. | `POST` |
+| M7 | No detected changes and more than three `Option` inputs. | `GET` |
+| M2 | Any other read. | `GET` |
+| M9 | A remaining mutation takes a `Set`, `Seq` or `Map` input. | `POST` |
+| M3 | For a remaining update, the first recognized `with` assigns at least as many fields as the target entity declares. | `PUT` |
+| M4 | Other updates, including cases where either field count is unavailable. | `PATCH` |
 
-`OperationKind` lives in
-[`Types.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Types.scala);
-the dispatch logic lives in
-[`Classify.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Classify.scala).
-M6 is reserved in the enum (`CreateChild`) but no current dispatch arm produces it, nested
-`POST /parent/{id}/child` is on the roadmap. See
-[Convention Engine section M6](/research/convention_engine/ruleset) for the planned semantics.
+M6 (`CreateChild`) is reserved. Specify nested paths with `http_path`.
+M8 (`SideEffect`) is the final `POST` fallback in the decision tree.
+The preceding branches cover the current combinations of signals. Two keys
+or two affected entities alone won't select M8.
 
-### Synthesis strategy (#31)
+[Classify.scala](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/vowfox/convention/Classify.scala)
+collects primed state fields and excludes those explicitly preserved by `s' = s`.
+The [expression matchers](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/core/IR_Helpers.thy)
+look for an addition containing `pre(s)` on the right of `s' = ...`. For the first
+such field, a requirement of the form `k in s` suppresses the creation signal
+for that relation. This is a match on the relation name. It doesn't prove that the
+two keys are equal. Likewise, the `with` count doesn't prove that a client replaces
+every field. [Classify.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/Classify.thy) defines the decision order.
 
-Each `OperationClassification` also carries a `strategy: SynthesisStrategy`
-(either `DirectEmit` or `LlmSynthesis`), orthogonal to the M-rule. It signals
-whether Phase 6's CEGIS loop drives the body synthesis, even though the
-convention engine alone decides today's HTTP/path/schema mapping.
+### Synthesis strategy
 
-The classifier walks each flattened ensures clause and accepts the operation as
-`DirectEmit` only when **every** clause matches one of these shapes:
+The compiler chooses a synthesis strategy separately from the route.
+[Classify.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/Classify.thy)
+defines both decisions. An operation with no postconditions gets `LlmSynthesis`.
+
+For a scalar update, `DirectEmit` requires that all clauses be supported scalar
+updates, that they agree, that the operation take no inputs and that all
+preconditions can be checked in the database update.
+
+Otherwise every postcondition, after splitting conjunctions, must match a
+recognized form to qualify for `DirectEmit`.
 
 - preservation `s' = s` over a state field `s`,
 - delete `key not in s'`,
@@ -63,204 +62,168 @@ The classifier walks each flattened ensures clause and accepts the operation as
 - output binding `out = read` where `read` is a pure lookup (no arithmetic,
   string ops, calls, or comprehensions).
 
-Anything else (arithmetic on pre-values, string concatenation, set
-comprehensions, unrecognized calls) flips the operation to `LlmSynthesis`. The
-heuristic is intentionally conservative: when in doubt the operation goes to
-the LLM bucket so direct-emit only fires on shapes we can prove correct from
-templates.
-
-The strategy is surfaced in `inspect`:
+Other expressions, such as a set comprehension, select `LlmSynthesis`.
+The label alone doesn't establish whether the target supplies a handler.
+For example, run `vowfox inspect library-loans.spec`.
 
 ```text
-$ vowfox inspect fixtures/spec/url_shortener.spec
-Service: UrlShortener
-  1 entities, 0 enums, 4 operations (1 DIRECT_EMIT, 3 LLM_SYNTHESIS), 3 invariants
-    Shorten: LLM_SYNTHESIS
-    Resolve: LLM_SYNTHESIS
-    Delete: DIRECT_EMIT
-    ListAll: LLM_SYNTHESIS
+Service: Library
+  1 entities, 0 enums, 3 operations (1 DIRECT_EMIT, 2 LLM_SYNTHESIS), 1 invariants
+    Borrow: LLM_SYNTHESIS
+    Lookup: DIRECT_EMIT
+    ReturnCopy: LLM_SYNTHESIS
 ```
 
-`inspect --format json` adds a top-level `synthesis_strategy` map keyed by
-operation name. Every Phase 6 consumer reads it: `synth try` and `synth verify`
-both gate LLM calls on this field, and `compile --with-synthesis`
-([#27](https://github.com/HardMax71/vowfox/issues/27)) uses it to decide
-which methods need synthesis at all. `DirectEmit` operations are rejected at
-the CLI boundary. Graduated fallback
-([#30](https://github.com/HardMax71/vowfox/issues/30)) and DafnyPro-style
-hint augmentation ([#229](https://github.com/HardMax71/vowfox/issues/229))
-cover cases where verification needs help.
+The FastAPI target supplies a delete handler for `ReturnCopy` even though its
+strategy is `LLM_SYNTHESIS`. The classification identifies candidates for
+[synthesis](/synth). Inspecting and compiling the spec make no model requests.
+`inspect --format json` includes the per-operation `synthesis_strategy` map.
 
-### Dafny signature generation (#32)
+### Dafny signature generation
 
-The second wedge: `inspect --format dafny` lifts a `ServiceIRFull` into a
-deterministic Dafny skeleton. That skeleton is the prompt input the CEGIS
-controller hands to the LLM. The translator lives in
-[`Generator.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/dafny/Generator.scala);
-no Dafny binary is invoked at runtime, since emission is pure IR-to-string.
+[Generator.scala](https://github.com/HardMax71/vowfox/blob/main/modules/dafny/src/main/scala/vowfox/dafny/Generator.scala)
+renders methods for `inspect --format dafny`. Read `ServiceStateInv` alongside
+the type predicates and the method header. A generated predicate with a body of
+`true` imposes no validation. This matters when an operation depends on a format
+or regex constraint. Inspect both the [worked translation](/examples/borrow.dfy) and
+[its limits](/synth/realizability).
 
-What lands in the file:
+### Paths and status codes
 
-- An `Option<T>` datatype + per-spec `datatype` declarations for enums and
-  entities.
-- Type aliases with their `where` constraints lifted to parallel
-  `<T>Where(value)` predicates. The `<T>Where` is then auto-attached to every
-  operation: input params of an aliased type get a `requires <T>Where(p)`
-  clause, output params get the matching `ensures <T>Where(out)` clause,
-  which closes the gap so a constrained alias actually constrains the contract.
-- Entity invariants become `<T>Inv(x)` predicates. Field-level `where`
-  constraints are folded in alongside explicit `invariant:` clauses so
-  things like `id: Int where value > 0` are enforced.
-- A `class ServiceState { var ... }` (preserving spec field declaration
-  order via `ListMap`) mirroring the spec's `state { ... }` block, with
-  each invariant clause rolled into a `ServiceStateInv(st)` predicate.
-- One `method` per spec operation: parameters, `returns (...)`, `modifies st`,
-  `requires`/`ensures` clauses (split per `&&`), bracketed by
-  `ServiceStateInv(st)` to make preservation an explicit obligation. The body
-  is a `// YOUR CODE HERE` placeholder that the M6.3 LLM-integration loop
-  ([#28](https://github.com/HardMax71/vowfox/issues/28)) substitutes
-  during synthesis.
-- Axiomatized `predicate` declarations for any unknown calls (`isValidURI`,
-  regex `matches`, etc.) with trivially-true bodies; these are placeholders
-  the CEGIS loop refines.
+[Path.scala](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/vowfox/convention/Path.scala) uses the entity's pluralized path segment when
+an entity is available. The operation name in kebab case is the fallback.
+The classifier first searches the primed state fields in declaration order
+for an entity, including explicitly preserved fields. With a state block,
+it can also use an operation output to find the entity.
 
-Two pre-render rewrites help the output type-check more often:
+| Classification | Path pattern |
+| --- | --- |
+| Create | `/loans` |
+| Read, filtered read, update or delete | `/loans/{copy}` with an ID input, otherwise `/loans` |
+| Batch mutation | `/loans/batch` |
+| Transition | `/loans/{copy}/renew` or `/loans/renew` without an ID |
+| Side effect fallback | Operation name in kebab case |
 
-- The `p != none ==> body` idiom is desugared by replacing bare references to
-  the Option-typed param `p` inside `body` with `p.value`, matching Dafny's
-  Option unwrapping semantics.
-- Set comprehensions over a state field of map type project to map values
-  via `:: <map>[k]`, giving the result the value type the spec expects (the
-  alternative `set k | k in m` would have type `set<K>`, not `set<V>`).
+With a state block, [ID selection](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/ParsePath.thy) takes the first input
+whose type matches a state relation key type or whose type is `Int` and whose
+name is `id` or ends in `_id`. For example, a transfer with inputs `from_id`
+and `to_id` can select the former even when both accounts change. Use an
+explicit path when the client needs `POST /transfer`.
 
-Each method's `(signature, requires, ensures, modifies)` tuple is also
-exposed as a `DafnyMethodHeader` on the result, so the diff-checker
-(`modules/synth/src/main/scala/specrest/synth/DiffChecker.scala`) can verify
-the LLM did not weaken the spec-derived clauses.
+The [status rules](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/Methods.thy) use `http_status_success` when present.
+Otherwise a `DELETE` method gets `204`, a create classification gets `201`,
+a delete classification gets `204` and other operations get `200`.
+A resolved path parameter is required. Remaining inputs go into the endpoint
+description as query parameters for `GET` and body fields otherwise. An
+`Option` input outside the path is marked optional. Check the target's request
+schema separately for explicit nulls and omitted fields.
 
-Known v1 limitations (deferred follow-ups):
+## From an entity to a table
 
-- Calls used in *value* position (e.g. `now()` returning a timestamp) emit as
-  predicates, which Dafny rejects on type-check. Context-aware classification
-  is a follow-up.
-- Lambdas synthesize as `(p: int) => body`; the parameter type is a
-  placeholder until type-info propagation lands.
-- Specs with partial entity constructors (e.g. `Foo { x = 1 }` where `Foo` has
-  more fields) currently fail with a clear error; full constructor inference
-  is a follow-up.
+[Schema.scala](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/vowfox/convention/Schema.scala) starts with one table per entity.
+[Naming.scala](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/vowfox/ir/Naming.scala)
+supplies pluralized table names and snake case column names. A missing `id`
+gets a generated `BIGSERIAL` primary key in the PostgreSQL schema. A declared
+integer `id` becomes `BIGINT`. Unless `db_timestamps` is false, the engine adds
+`created_at` and `updated_at` where missing. Explicit fields stay in place.
 
-Goldens for `safe_counter`, `url_shortener`, and `todo_list` live under
-[`fixtures/golden/dafny/`](https://github.com/HardMax71/vowfox/tree/main/fixtures/golden/dafny);
-they lock down the generator's deterministic output, not full
-`dafny resolve` correctness.
+| Spec field | PostgreSQL representation |
+| --- | --- |
+| `String`, `Int`, `Float`, `Bool` | `TEXT`, `INTEGER`, `DOUBLE PRECISION`, `BOOLEAN` |
+| `DateTime`, `UUID` | `TIMESTAMPTZ`, `UUID` |
+| Enum | `TEXT` with a membership check |
+| `Option[T]` | Nullable representation of `T` |
+| `Set[T]`, `Seq[T]`, `Map[K, V]` | `JSONB` array, array or object respectively |
+| Entity reference | A foreign key column |
 
-### Path / status derivation
+The [type mapper](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/SchemaDerive.thy)
+follows aliases. An unmapped name such as `Duration` falls back to `TEXT`.
+Field and alias predicates produce checks for recognized patterns such as
+numeric bounds and length comparisons. A successful verification does not
+imply that every invariant has a SQL equivalent.
 
-Once an operation is classified, `Path.deriveEndpoints` builds the `EndpointSpec`:
-
-The HTTP method comes from a user-supplied `http_method` override if present,
-otherwise from the rule's default in the table above. The path comes from
-`http_path` if set, otherwise from a kind-specific shape derived via
-`Naming.toPathSegment`, with `{id}` interpolated from the input parameter whose
-type matches the relation's domain key. The status code comes from
-`http_status_success` if set, otherwise `201` for `Create`/`CreateChild`, `204`
-for `Delete` (and any DELETE method), and `200` everywhere else. GET methods
-send non-path params as query parameters; everything else sends them in the body.
-
-Derived or overridden paths must stay clear of the generated infrastructure
-surface: `check` and `compile` reject any operation whose route resolves to
-`/health`, `/ready`, `/metrics`, or into the `/admin` prefix
-(`Validate.validateRoutes`). Rename the operation or point its `http_path`
-somewhere else.
-
-## Entity -> DB schema
-
-`Schema.deriveSchema` lifts the IR's entities and state relations into a `DatabaseSchema` of
-`TableSpec` records. The engine maps spec types directly to PostgreSQL column types
-(`PrimitiveTypeMap`):
-
-| Spec type   | PostgreSQL type     |
-|-------------|---------------------|
-| `String`    | `TEXT`              |
-| `Int`       | `INTEGER`           |
-| `Float`     | `DOUBLE PRECISION`  |
-| `Bool`      | `BOOLEAN`           |
-| `DateTime`  | `TIMESTAMPTZ`       |
-| `Date`      | `DATE`              |
-| `UUID`      | `UUID`              |
-| `Decimal`   | `NUMERIC(19, 4)`    |
-| `Bytes`     | `BYTEA`             |
-| `Money`     | `INTEGER` (cents)   |
-
-State relations with `set` or `some` multiplicity (`A -> set B`, `A -> some B`) emit
-**junction tables** for the many-to-many relationship. Enum values become `TEXT` columns
-with a `CHECK (col IN (...))` constraint. User type aliases are resolved to their underlying
-primitive plus any `where` predicate (translated to a SQL `CHECK`).
-
-Derivation lives in
-[`Schema.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Schema.scala);
-naming (pluralization, kebab-case, snake_case, table names) lives in
-[`Naming.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Naming.scala),
-which carries explicit uncountable and irregular plural tables (`person -> people`,
-`data` -> `data`, etc.).
-
-Trigger and partial-index derivation shipped in
-[#57](https://github.com/HardMax71/vowfox/issues/57) (M7.6): derived and
-recalculated fields emit `CREATE TRIGGER` statements, and `where`-qualified
-indexes emit as partial indexes, handled per-dialect by the `Dialect` strategy.
+A state relation between two declared entities can contribute additional
+schema elements. For `A -> one B` or `A -> lone B` the schema builder adds a
+column referencing `A` on the table for `B` if that column is missing. The
+`lone` case allows nulls. For `some` and `set` it derives a junction table.
+These columns alone cannot guarantee the full multiplicities, such as a
+minimum of one related row. A relation between ID aliases does not create two
+entity tables. The compiler also derives a separate table for supported scalar
+state when needed.
 
 ## Override system
 
-All convention overrides live in a service-wide `conventions { ... }` block. There is
-**no** per-operation `with` clause, the only place to override is the conventions block.
-Each rule has the shape `Target.property [qualifier] = value`.
+See the [property and qualifier reference](/spec-language#convention-overrides).
+[Validation](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/vowfox/convention/Validate.scala) in `check` rejects unknown targets, incorrect
+properties, missing required qualifiers, invalid values and duplicate rules.
+For headers, partial indexes and field strategies the qualifier is part of
+the identity. Two headers with different names are separate settings.
 
-```spec
-conventions {
-  Shorten.http_method         = "POST"
-  Shorten.http_path           = "/shorten"
-  Shorten.http_status_success = 201
+Both `check` and `compile` validate routes and security declarations.
+`compile` runs the verification gate by default. Run `check` as well for
+the full override checks and structural lints.
 
-  Resolve.http_method            = "GET"
-  Resolve.http_path              = "/{code}"
-  Resolve.http_status_success    = 302
-  Resolve.http_header "Location" = output.url
+- A placeholder must name an input and may occur only once in the path.
+- `/health`, `/ready`, `/metrics`, `/admin` and paths under any of those roots
+  are reserved.
+- Repeating `Borrow.http_path` is a duplicate override. Two different operations
+  resolving to the same method and path are a separate problem. See the example below.
+- An output with status `204` can trigger [warning L07](/spec-language#structural-lints).
+  A single boolean used as a deletion result is exempt.
 
-  UrlMapping.db_table       = "url_mappings"
-  UrlMapping.db_timestamps  = true
-  UrlMapping.plural         = "url_mappings"
+## Library examples
 
-  ShortCode.strategy = "tests.strategies_user:short_code"
-  Status.strategy    = "tests.strategies_user:realistic_status"
+These observations use the default FastAPI and PostgreSQL target, without
+optional synthesis. Download the files and run each through `check` and
+`compile`. To see the inferred copy routes, remove just the final
+`conventions` block from the copy model.
 
-  User.test_strategy.password = "tests.strategies_user:strong_password"
-}
-```
+| Input | Generated application routes and storage |
+| --- | --- |
+| [Original library](/examples/library.spec) | The specification uses sets of IDs and relations between IDs. The generated OpenAPI file contains infrastructure and admin paths only. The initial migration creates no library tables. |
+| [Active loans](/examples/library-loans.spec) | Three routes and a `loans` table. Lookup and deletion have implementations. Borrowing raises `NotImplementedError`. |
+| [Physical copies](/examples/library-copies.spec) | Four distinct routes and a `copies` table. Lookup reads the copy. The three writes raise `NotImplementedError`. |
 
-The full property/target matrix lives in
-[Convention overrides in the spec language](/spec-language#convention-overrides). Validation runs
-in
-[`Validate.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/convention/src/main/scala/specrest/convention/Validate.scala);
-unknown properties, mismatched targets, missing qualifiers, and duplicate rules surface as
-structured `ConventionDiagnostic`s. The convention override system was hardened under
-[#10 (M2.3)](https://github.com/HardMax71/vowfox/issues/10) and the per-field
-`test_strategy` work under
-[#134 (M5.6)](https://github.com/HardMax71/vowfox/issues/134).
+None of these models generates a membership table from `Set[ReaderId]`.
+
+In the copy model without overrides, the router declares three `PATCH` handlers
+on `/copies/{copy}`. The OpenAPI path item has room for only one `patch` operation
+and contains `return_copy`. With the overrides the method and path pairs are
+distinct. The classifier still treats the writes as partial updates.
+
+Check the request shapes too. For a checkout the generated FastAPI
+`BorrowRequest` expects `reader` in the body and `copy` in the path. The
+generated OpenAPI document points to `CopyUpdate`, whose fields are `borrower`
+and `held_for`. The loan model's `BorrowRequest` expects `copy` and `reader`
+while its OpenAPI schema references `LoanCreate` with `borrower`. These are
+discrepancies between the request models and the API descriptions.
+The [research walkthrough](/research/convention_engine/output-examples)
+uses the routes to compare designs.
+
+### Other examples
+
+The [shortener fixture](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/url_shortener.spec)
+overrides `Resolve` from `PATCH /url-mappings/{code}` with `200` to
+`GET /{code}` with a `302` redirect and a `Location` header. The FastAPI
+[service methods](https://github.com/HardMax71/vowfox/blob/main/fixtures/golden/codegen/python/fastapi/postgres/url_shortener/app/services/url_mapping.py)
+implement deletion and listing. Shortening and resolving need bodies. The list
+returns an array, ordered by ID, with `limit` and `offset` defaulting to 50 and
+0. The limit is clamped to 1 through 100. The migration creates `url_mappings`.
+The two alias-keyed state relations do not add foreign keys.
+
+The [order fixture](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/ecommerce.spec)
+sets the nested item routes and `POST /orders/{order_id}/payments` explicitly.
+Its PostgreSQL migration has five entity tables and `service_state`. The
+`orders.items` column is `JSONB` even though `line_items` has its own table.
+The transition guards refer to names outside their scope, so `check` reports
+L02 errors. Generating a route doesn't show that a guard runs.
+The default FastAPI methods for `ListOrders` and `ListTodos` are stubs.
+Their declared filters don't appear as working filters on those routes.
 
 ## Deployment profiles
 
-Profiles bundle target-language and runtime conventions (types, ORM column mapping, framework
-imports, and so on). The registry ships three frameworks, each bound to one language: FastAPI
-(Python, on SQLAlchemy 2 async and Alembic), Chi (Go), and Express (TypeScript, on Prisma). Every
-framework supports all three SQL dialects: PostgreSQL, SQLite, and MySQL.
-
-A target is the slug `<language>-<framework>-<database>`, for example `python-fastapi-postgres`
-(the default), `go-chi-sqlite`, or `ts-express-mysql`. `compile` accepts any registered
-combination; the `--framework`, `--db`, and `--lang` flags resolve to a slug, and a combination the
-registry does not support is rejected at the command line before generation starts.
-
-Multiple-environment overrides (development / staging / production / testing) remain roadmap work.
-
-The registry is a small `Map[String, Framework]` in
-[`Registry.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/specrest/profile/Registry.scala);
-adding a target is a framework entry plus its Handlebars template tree.
+The [registry](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/vowfox/profile/Registry.scala)
+pairs a framework with its language. The database selects a dialect. The default is
+`python-fastapi-postgres`. See the [FastAPI](/targets/fastapi), [chi](/targets/chi)
+and [Express](/targets/express) guides for the drivers, type mappings, migration files
+and extension points for each choice.

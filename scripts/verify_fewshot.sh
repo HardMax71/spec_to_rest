@@ -4,7 +4,7 @@
 set -euo pipefail
 
 dafny_bin="${1:-${DAFNY_BIN:-dafny}}"
-dir="modules/synth/src/main/resources/specrest/synth/few-shot"
+dir="modules/synth/src/main/resources/vowfox/synth/few-shot"
 
 shopt -s nullglob
 files=("$dir"/*.dfy)

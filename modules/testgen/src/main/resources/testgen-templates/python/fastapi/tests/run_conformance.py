@@ -11,12 +11,12 @@ Usage:
 
 Profile selection (highest priority first):
     1. argv[1] if present
-    2. SPEC_TEST_PROFILE environment variable
+    2. VOWFOX_TEST_PROFILE environment variable
     3. "thorough" (default)
 
 Environment:
-    SPEC_TEST_BASE_URL  base URL for the SUT (default: http://localhost:8000)
-    SPEC_TEST_PROFILE   used when argv[1] is not given; forwarded to each phase
+    VOWFOX_TEST_BASE_URL  base URL for the SUT (default: http://localhost:8000)
+    VOWFOX_TEST_PROFILE   used when argv[1] is not given; forwarded to each phase
 
 Exit codes:
     0   all phases passed
@@ -35,7 +35,7 @@ import httpx
 PROFILES = ("smoke", "thorough", "exhaustive")
 DEFAULT_PROFILE = "thorough"
 
-BASE_URL = os.environ.get("SPEC_TEST_BASE_URL", "http://localhost:8000")
+BASE_URL = os.environ.get("VOWFOX_TEST_BASE_URL", "http://localhost:8000")
 RESULTS_DIR = Path("results")
 
 PHASES = (
@@ -55,7 +55,7 @@ def select_profile() -> str:
     if len(sys.argv) > 1:
         candidate = sys.argv[1]
     else:
-        candidate = os.environ.get("SPEC_TEST_PROFILE", DEFAULT_PROFILE)
+        candidate = os.environ.get("VOWFOX_TEST_PROFILE", DEFAULT_PROFILE)
     if candidate not in PROFILES:
         allowed = ", ".join(PROFILES)
         sys.stderr.write(
@@ -105,7 +105,7 @@ def run_phase(name: str, pattern: str, tb_flag: str, profile: str) -> Outcome:
         f"--junitxml={junit}",
         *matches,
     ]
-    env = {**os.environ, "SPEC_TEST_PROFILE": profile, "SPEC_TEST_BASE_URL": BASE_URL}
+    env = {**os.environ, "VOWFOX_TEST_PROFILE": profile, "VOWFOX_TEST_BASE_URL": BASE_URL}
     result = subprocess.run(cmd, env=env)
     outcome = Outcome.PASS if result.returncode == 0 else Outcome.FAIL
     print(f"\n{name}: {outcome.value} (junit: {junit})", flush=True)

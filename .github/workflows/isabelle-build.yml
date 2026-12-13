@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths:
       - "proofs/isabelle/**"
-      - "modules/ir/src/main/scala/specrest/ir/generated/**"
+      - "modules/ir/src/main/scala/vowfox/ir/generated/**"
       - ".scalafmt.conf"
       - ".github/workflows/isabelle-build.yml"
   pull_request:
     paths:
       - "proofs/isabelle/**"
-      - "modules/ir/src/main/scala/specrest/ir/generated/**"
+      - "modules/ir/src/main/scala/vowfox/ir/generated/**"
       - ".scalafmt.conf"
       - ".github/workflows/isabelle-build.yml"
 
@@ -104,20 +104,20 @@ jobs:
         id: heaps-restore
         with:
           path: ~/.isabelle/Isabelle${{ env.ISABELLE_VERSION }}/heaps
-          key: isabelle-heaps-${{ env.ISABELLE_VERSION }}-${{ hashFiles('proofs/isabelle/SpecRest/ROOT', 'proofs/isabelle/SpecRest/core/IR.thy') }}-${{ hashFiles('proofs/isabelle/SpecRest/**/*.thy') }}
+          key: isabelle-heaps-${{ env.ISABELLE_VERSION }}-${{ hashFiles('proofs/isabelle/Vowfox/ROOT', 'proofs/isabelle/Vowfox/core/IR.thy') }}-${{ hashFiles('proofs/isabelle/Vowfox/**/*.thy') }}
           restore-keys: |
-            isabelle-heaps-${{ env.ISABELLE_VERSION }}-${{ hashFiles('proofs/isabelle/SpecRest/ROOT', 'proofs/isabelle/SpecRest/core/IR.thy') }}-
+            isabelle-heaps-${{ env.ISABELLE_VERSION }}-${{ hashFiles('proofs/isabelle/Vowfox/ROOT', 'proofs/isabelle/Vowfox/core/IR.thy') }}-
             isabelle-heaps-${{ env.ISABELLE_VERSION }}-
 
-      - name: Build SpecRest sessions (source-change gated, parallel)
+      - name: Build Vowfox sessions (source-change gated, parallel)
         id: build
         shell: bash
         run: |
           set -euo pipefail
           isabelle build -S -b -j 2 \
             -o process_policy="taskset --cpu-list 0-3" \
-            -d proofs/isabelle/SpecRest \
-            SpecRest_Soundness SpecRest_Codegen 2>&1 | tee /tmp/build.log
+            -d proofs/isabelle/Vowfox \
+            Vowfox_Soundness Vowfox_Codegen 2>&1 | tee /tmp/build.log
           if grep -q "Nothing to build" /tmp/build.log; then
             echo "needs_build=false" >> "$GITHUB_OUTPUT"
             echo "All sessions already up-to-date; skipping heap save."
@@ -145,7 +145,7 @@ jobs:
           ISABELLE_HOME="$(isabelle getenv -b ISABELLE_HOME 2>/dev/null || true)"
           export ISABELLE_HOME
           python3 proofs/isabelle/timing_trace.py \
-            "$HEAPS" proofs/isabelle/SpecRest /tmp/isabelle-timing/trace.txt
+            "$HEAPS" proofs/isabelle/Vowfox /tmp/isabelle-timing/trace.txt
           echo "::group::Isabelle per-command timing trace (all project sessions)"
           cat /tmp/isabelle-timing/trace.txt
           echo "::endgroup::"
@@ -160,7 +160,7 @@ jobs:
 
       - name: Smoke-check no sorry / oops
         run: |
-          if grep -rnE "\b(sorry|oops)\b" --include='*.thy' proofs/isabelle/SpecRest; then
+          if grep -rnE "\b(sorry|oops)\b" --include='*.thy' proofs/isabelle/Vowfox; then
             echo "::error::sorry or oops found in Isabelle theories"
             exit 1
           fi
@@ -173,20 +173,20 @@ jobs:
       - name: Detect Scala extraction drift
         run: |
           set -euo pipefail
-          target="modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala"
+          target="modules/ir/src/main/scala/vowfox/ir/generated/VowfoxGenerated.scala"
           work="$(mktemp -d)"
-          isabelle export -d proofs/isabelle/SpecRest -O "$work/export" \
-            -x 'SpecRest_Codegen.Codegen:code/*' SpecRest_Codegen >/dev/null
-          exported="$work/export/SpecRest_Codegen.Codegen/code/SpecRestGenerated.scala"
-          out="$work/SpecRestGenerated.scala"
+          isabelle export -d proofs/isabelle/Vowfox -O "$work/export" \
+            -x 'Vowfox_Codegen.Codegen:code/*' Vowfox_Codegen >/dev/null
+          exported="$work/export/Vowfox_Codegen.Codegen/code/VowfoxGenerated.scala"
+          out="$work/VowfoxGenerated.scala"
           {
-            printf 'package specrest.ir.generated\n\n'
+            printf 'package vowfox.ir.generated\n\n'
             cat "$exported"
           } > "$out"
           scalafmt --config .scalafmt.conf --non-interactive "$out" >/dev/null
           if ! diff -u "$target" "$out"; then
-            echo "::error::$target is out of sync with proofs/isabelle/SpecRest."
-            echo "::error::Re-run the extraction (see proofs/isabelle/README.md → Regenerating SpecRestGenerated.scala) and commit the diff."
+            echo "::error::$target is out of sync with proofs/isabelle/Vowfox."
+            echo "::error::Re-run the extraction (see proofs/isabelle/README.md → Regenerating VowfoxGenerated.scala) and commit the diff."
             exit 1
           fi
           echo "OK: $target matches the freshly-extracted Scala."

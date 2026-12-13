@@ -1,4 +1,4 @@
-name: Native Image
+name: Native releases
 
 on:
   push:
@@ -7,13 +7,17 @@ on:
     paths:
       - ".github/workflows/native.yml"
       - "build.sbt"
+      - "action.yml"
       - "project/plugins.sbt"
       - "modules/cli/src/main/resources/META-INF/native-image/**"
   workflow_dispatch:
   workflow_call:
+    secrets:
+      FLY_API_TOKEN:
+        required: false
     inputs:
       tag:
-        description: "Tag to build + attach assets to (e.g. v2.1.0)"
+        description: "Release tag to build"
         type: string
         required: true
       upload_to_existing_release:
@@ -37,20 +41,20 @@ jobs:
         include:
           - os: ubuntu-latest
             platform: linux-amd64
-            binary: spec-to-rest
-            archive: spec-to-rest-linux-amd64.tar.gz
+            binary: vowfox
+            archive: vowfox-linux-amd64.tar.gz
           - os: macos-latest
             platform: macos-arm64
-            binary: spec-to-rest
-            archive: spec-to-rest-macos-arm64.tar.gz
+            binary: vowfox
+            archive: vowfox-macos-arm64.tar.gz
           - os: macos-26-intel
             platform: macos-amd64
-            binary: spec-to-rest
-            archive: spec-to-rest-macos-amd64.tar.gz
+            binary: vowfox
+            archive: vowfox-macos-amd64.tar.gz
           - os: windows-latest
             platform: windows-amd64
-            binary: spec-to-rest.exe
-            archive: spec-to-rest-windows-amd64.zip
+            binary: vowfox.exe
+            archive: vowfox-windows-amd64.zip
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -96,14 +100,18 @@ jobs:
           set -euo pipefail
           smoke_dir="${RUNNER_TEMP}/native-smoke"
           rm -rf "$smoke_dir"
-          "$BIN" check fixtures/spec/url_shortener.spec
+          "$BIN" --help 2>&1 | grep -i vowfox
+          "$BIN" check docs/public/examples/library-loans.spec
           "$BIN" verify fixtures/spec/safe_counter.spec
+          "$BIN" verify fixtures/spec/powerset_demo.spec
+          "$BIN" inspect --format dafny-prompt --operation Borrow docs/public/examples/library-loans.spec > "$RUNNER_TEMP/borrow-prompt.txt"
+          test -s "$RUNNER_TEMP/borrow-prompt.txt"
           "$BIN" compile \
             --framework fastapi --db postgres --out "$smoke_dir" \
-            --ignore-verify \
-            fixtures/spec/url_shortener.spec
+            docs/public/examples/library-loans.spec
           test -f "$smoke_dir/pyproject.toml"
           test -f "$smoke_dir/app/main.py"
+          test -f "$smoke_dir/app/services/loan.py"
 
       - name: Package release archive
         shell: bash
@@ -154,10 +162,16 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           path: dist
+          pattern: vowfox-*
           merge-multiple: true
 
-      - name: List staged artifacts
-        run: ls -la dist/
+      - name: Check release contents
+        run: |
+          set -euo pipefail
+          for os in linux-amd64 macos-arm64 macos-amd64; do
+            test "$(tar -tzf "dist/vowfox-$os.tar.gz")" = vowfox
+          done
+          test "$(unzip -Z1 dist/vowfox-windows-amd64.zip)" = vowfox.exe
 
       - name: Publish or update GitHub release
         env:
@@ -170,7 +184,17 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" \
-              --title "$TAG" \
+              --title "Vowfox $TAG" \
               --generate-notes \
               dist/*
           fi
+
+  site:
+    needs: release
+    uses: ./.github/workflows/deploy-fly.yml
+    with:
+      cli_version: ${{ inputs.tag || github.ref_name }}
+    secrets:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    permissions:
+      contents: read

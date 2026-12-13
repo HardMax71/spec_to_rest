@@ -1,0 +1,11 @@
+package vowfox.codegen.migration
+
+import vowfox.ir.generated.VowfoxGenerated.*
+
+object SqlRenderer:
+
+  def upgrade(ops: List[migration_op], dialect: Dialect = Postgres): List[String] =
+    ops.flatMap(op => Renderers.render(op, dialect).sql())
+
+  def downgrade(ops: List[migration_op], dialect: Dialect = Postgres): List[String] =
+    downList(ops).flatMap(op => Renderers.render(op, dialect).sql())

@@ -3,7 +3,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { NextResponse } from "next/server";
-import { loadTargets } from "@/lib/targets";
+import { cliCommand, cliEnv, hasDafny, loadTargets } from "@/lib/targets";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -13,7 +13,7 @@ const MAX_SPEC_BYTES = 50 * 1024;
 const MAX_OUTPUT_BYTES = 256 * 1024;
 const MAX_COMPILE_FILES = 200;
 const MAX_COMPILE_TOTAL_BYTES = 2 * 1024 * 1024;
-const BINARY_PATH = process.env.SPEC_TO_REST_BIN ?? "/usr/local/bin/spec-to-rest";
+
 
 type FastTarget = "check" | "summary" | "ir" | "dafny";
 type SlowTarget = "verify" | "compile" | "synth";
@@ -33,6 +33,7 @@ interface SynthOpts {
 type CompileRequest = {
   spec?: unknown;
   target?: unknown;
+  report?: unknown;
   compile?: unknown;
   synth?: unknown;
 };
@@ -95,6 +96,7 @@ export async function POST(req: Request) {
   } catch (e) {
     return jerr(400, `invalid JSON body: ${(e as Error).message}`);
   }
+  if (!body || typeof body !== "object") return jerr(400, "Expected a JSON object.");
   const spec = typeof body.spec === "string" ? body.spec : "";
   if (!spec) return jerr(400, "empty spec");
   if (Buffer.byteLength(spec, "utf8") > MAX_SPEC_BYTES) {
@@ -120,7 +122,7 @@ export async function POST(req: Request) {
       case "dafny":
         return await runInspect(target, specPath);
       case "verify":
-        return await runVerify(specPath);
+        return await runVerify(specPath, body.report === true);
       case "compile":
         return await runCompile(specPath, tmp, body.compile);
       case "synth":
@@ -136,7 +138,7 @@ export async function POST(req: Request) {
 async function runInspect(target: FastTarget, specPath: string) {
   const args =
     target === "check"
-      ? ["check", "--quiet"]
+      ? ["check"]
       : ["inspect", "--format", target, "--quiet"];
   const r = await runBinary(args, specPath, TIMEOUTS_MS[target]);
   return NextResponse.json<CompileResponse>(
@@ -147,13 +149,14 @@ async function runInspect(target: FastTarget, specPath: string) {
           target,
           stdout: r.stdout,
           stderr: r.stderr,
-          error: r.error ?? `Vowfox exited with code ${r.code}`,
+          error: r.error ?? `Compiler exited with code ${r.code}`,
         },
   );
 }
 
-async function runVerify(specPath: string) {
-  const r = await runBinary(["verify", "--quiet"], specPath, TIMEOUTS_MS.verify);
+async function runVerify(specPath: string, report: boolean) {
+  const args = report ? ["verify", "--json", "--explain"] : ["verify", "--quiet"];
+  const r = await runBinary(args, specPath, TIMEOUTS_MS.verify);
   return NextResponse.json<CompileResponse>(
     r.code === 0
       ? { ok: true, target: "verify", stdout: r.stdout, stderr: r.stderr }
@@ -162,7 +165,7 @@ async function runVerify(specPath: string) {
           target: "verify",
           stdout: r.stdout,
           stderr: r.stderr,
-          error: r.error ?? `Vowfox exited with code ${r.code}`,
+          error: r.error ?? `Compiler exited with code ${r.code}`,
         },
   );
 }
@@ -191,7 +194,7 @@ async function runCompile(specPath: string, tmp: string, raw: unknown) {
       target: "compile",
       stdout: r.stdout,
       stderr: r.stderr,
-      error: r.error ?? `Vowfox exited with code ${r.code}`,
+      error: r.error ?? `Compiler exited with code ${r.code}`,
     });
   }
   const tree = await collectFiles(outDir);
@@ -218,6 +221,7 @@ async function runCompile(specPath: string, tmp: string, raw: unknown) {
 async function runSynth(specPath: string, raw: unknown, headers: Headers) {
   const opts = parseSynthOpts(raw);
   if (typeof opts === "string") return jerr(400, opts);
+  if (!(await hasDafny())) return jerr(503, "This server has no Dafny verifier. Use synth accept or synth verify locally.");
 
   const headerKey =
     headers.get("x-llm-api-key") ?? headers.get("X-LLM-API-Key") ?? "";
@@ -241,7 +245,6 @@ async function runSynth(specPath: string, raw: unknown, headers: Headers) {
     "--max-iter",
     "4",
     "--no-cache",
-    "--quiet",
   ];
   const r = await runBinary(args, specPath, TIMEOUTS_MS.synth, providerEnv);
   return NextResponse.json<CompileResponse>(
@@ -252,7 +255,7 @@ async function runSynth(specPath: string, raw: unknown, headers: Headers) {
           target: "synth",
           stdout: r.stdout,
           stderr: r.stderr,
-          error: r.error ?? `Vowfox exited with code ${r.code}`,
+          error: r.error ?? `Compiler exited with code ${r.code}`,
         },
   );
 }
@@ -290,15 +293,14 @@ function parseSynthOpts(raw: unknown): SynthOpts | string {
   if (typeof r.operation !== "string" || !r.operation)
     return "synth.operation (string) is required";
   const model = typeof r.model === "string" && r.model ? r.model : "gpt-5-mini";
+  if (!/^(gpt|claude)[a-z0-9._-]*$/i.test(model)) return "Choose an OpenAI or Anthropic model.";
   const apiKey = typeof r.apiKey === "string" ? r.apiKey : "";
   return { operation: r.operation, model, apiKey };
 }
 
 function pickProviderEnv(model: string, key: string): Record<string, string> {
   if (model.toLowerCase().startsWith("gpt")) return { OPENAI_API_KEY: key };
-  if (model.toLowerCase().startsWith("claude")) return { ANTHROPIC_API_KEY: key };
-  // Unknown model prefix — set both, let the provider pick what it needs.
-  return { OPENAI_API_KEY: key, ANTHROPIC_API_KEY: key };
+  return { ANTHROPIC_API_KEY: key };
 }
 
 async function collectFiles(
@@ -332,7 +334,7 @@ async function collectFiles(
         Math.max(0, MAX_COMPILE_TOTAL_BYTES - totalBytes),
       );
       if (sliceBytes <= 0) {
-        out.push({ path: rel, content: "", truncated: true });
+        out.push({ path: rel, content: "", truncated: st.size > 0 });
         continue;
       }
       const buf = await readFile(full);
@@ -344,7 +346,7 @@ async function collectFiles(
         content: looksBinary
           ? `(binary file — ${st.size} bytes; download via CLI)`
           : slice.toString("utf8"),
-        truncated,
+        truncated: truncated || looksBinary,
       });
       totalBytes += slice.length;
     }
@@ -395,16 +397,10 @@ async function runBinary(
   timeoutMs: number,
   extraEnv: Record<string, string> = {},
 ): Promise<RunResult> {
+  const cli = await cliCommand([...cliArgs, specPath]);
   return new Promise((resolve) => {
-    // The deployment image installs the CLI separately from the Next.js bundle.
-    const child = spawn(/* turbopackIgnore: true */ BINARY_PATH, [...cliArgs, specPath], {
-      env: {
-        ...process.env,
-        HOME: "/tmp",
-        PATH: "/usr/local/bin:/usr/bin:/bin",
-        NO_COLOR: "1",
-        ...extraEnv,
-      },
+    const child = spawn(/* turbopackIgnore: true */ cli.command, cli.args, {
+      env: { ...cliEnv, ...extraEnv },
     });
     const out = new CappedSink(MAX_OUTPUT_BYTES);
     const err = new CappedSink(MAX_OUTPUT_BYTES);
@@ -432,13 +428,15 @@ async function runBinary(
         code: -1,
         stdout: out.toString(),
         stderr: err.toString(),
-        error: e.message,
+        error: (e as NodeJS.ErrnoException).code === "ENOENT"
+          ? "CLI not found. Set VOWFOX_BIN or build the CLI before starting the local docs."
+          : e.message,
       });
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      const stdout = out.toString();
-      const stderr = err.toString();
+      const stdout = out.toString().replaceAll(specPath, "playground.spec");
+      const stderr = err.toString().replaceAll(specPath, "playground.spec");
       resolve(
         killed
           ? { code: -1, stdout, stderr, error: killReason }

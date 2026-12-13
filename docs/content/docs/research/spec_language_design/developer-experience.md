@@ -1,67 +1,125 @@
 ---
-title: "Errors and developer experience"
-description: "What check and verify catch, and the state of editor support"
+title: "Explaining a broken rule"
+description: "How a diagnostic can help an author tell a typo, an impossible request and a missing promise apart."
 ---
 
-Two commands sit between a spec and generated code. `check` parses the spec and runs fast structural
-lints over the IR; `verify` hands the operation contracts to a solver. They catch different things.
+The library lends a book to Cy. Cy isn't a member. Where should a developer look first?
 
-## Structural lints (`check`)
+If the specification says `reader in member`, a pointer to the misspelled name is
+enough. If someone deleted the membership check altogether, every remaining word may
+be correct. We'd like the compiler to show a visit to the desk that the author never
+meant to allow.
 
-Once a parse succeeds, `check` runs seven lints over the IR. Each carries a stable code. An error
-exits non-zero; a warning exits zero.
+Try the following changes to the [library specification](/examples/library.spec)
+one at a time. Start from the original each time.
 
-| Code | Level   | Catches                                                                                  |
-| ---- | ------- | ---------------------------------------------------------------------------------------- |
-| L01  | error   | a non-boolean literal used as a logical operand, or a Bool or None literal in arithmetic, comparison, or `in` |
-| L02  | error   | an identifier referenced with no in-scope binding                                        |
-| L03  | warning | an operation that declares an `output` but no `ensures`                                  |
-| L04  | warning | two operations with the same input and output signature and equivalent `requires`       |
-| L05  | warning | an entity declared but never referenced                                                  |
-| L06  | error   | mutually recursive predicates or functions, which the verifier's inlining cannot unfold  |
-| L07  | warning | an operation whose resolved `204 No Content` success status would drop its declared outputs |
+## A name nobody defined
 
-The lints are deliberately narrow. L01 fires only on literals whose type admits no operator at all,
-so it catches obvious mistakes without standing in for a full type checker.
+Change `members` to `member` in the requirements for `Borrow`. There's no such state
+field, input or local name. A useful error underlines `member` and tells us which
+names we can see there. Checking a history of loans would add nothing.
 
-## Verification diagnostics (`verify`)
+Some questions about a specification can be answered just by reading its structure.
+They're good candidates for feedback while someone types.
 
-`verify` routes each proof obligation to Z3 or Alloy, and when one fails it reports a typed
-diagnostic in one of eight categories:
+| What the author wrote | What the editor can point out |
+| --- | --- |
+| `open and 5` | The literal `5` can't serve as a condition. |
+| `reader in member` | No binding introduces `member` here. |
+| A lookup with an output and no `ensures` | What determines the answer? |
+| Two operations with matching inputs, outputs and requirements | Did one start as a copy of the other? |
+| A `Loan` entity nothing refers to | Did the author mean to use it in the state? |
+| Two predicates that call each other | Expanding the definitions would go round in circles. |
+| A lookup that returns a reader ID with status `204` | Where will the client find the answer? |
 
-| Category                            | Meaning                                                                       |
-| ----------------------------------- | ----------------------------------------------------------------------------- |
-| `contradictory_invariants`          | no state satisfies all the invariants at once                                 |
-| `unsatisfiable_precondition`        | an operation's `requires` contradicts itself                                  |
-| `unreachable_operation`             | the `requires` holds on its own but conflicts with the invariants on every valid pre-state |
-| `invariant_violation_by_operation`  | an operation's `ensures` can leave an invariant broken                        |
-| `solver_timeout`                    | a check did not finish within the timeout                                     |
-| `translator_limitation`             | the spec uses a construct the verifier cannot translate                       |
-| `backend_error`                     | the solver crashed on the check                                               |
-| `soundness_limitation`              | the check touches a construct outside the formally verified subset            |
+Some of these deserve warnings. Two operations can take the same inputs under the
+same conditions and still do different things. Comparing the structure of the
+conditions can spot a likely copy. It can't establish that two differently written
+rules mean the same thing.
 
-Each diagnostic prints as a location, a level, and a message, followed by the contributing spans
-(the unsat core), a counterexample with concrete pre- and post-state values where the solver
-produced one, and a plain-English hint:
+The [structural lint reference](/spec-language#structural-lints) lists the codes and
+severities. A warning on its own lets the author continue. There are also errors
+outside that list, such as a malformed declaration, a conflicting route or an
+unknown security scheme.
 
-```text
-url_shortener.spec:30:7: error: <message>
-  unsat core (contributing assertions):
-    url_shortener.spec:20:7  <note>
-  Counterexample:
-    <pre and post values from the solver model>
-  hint: <suggestion tailored to the category>
+## A request nobody can make
+
+Put both of these conditions in the same `requires` clause of `Borrow`.
+
+```spec
+copy in loans
+copy not in loans
 ```
 
-The hint is specific to the failure. For a violated invariant it names the operation, the invariant,
-and the offending fields; for a timeout it suggests raising `--timeout` or splitting a heavy
-quantifier; for a soundness limit it points at the verified-subset ledger in
-`proofs/isabelle/STATUS.md`.
+Every line makes sense on its own. Together they rule out every possible checkout.
+No example of a successful call exists, so asking the solver for one won't help.
 
-## Editor support
+Instead we can ask which assertions are enough to cause the contradiction. A solver
+calls such a set an *unsatisfiable core*. For this edit, verification with
+`--explain` points to the two conditions above. In general a core can include more
+assertions than strictly necessary. Showing their locations lets us read them together.
 
-There is no language server or editor extension yet. The only spec-aware tooling today is the syntax
-highlighting on this docs site, driven by a small Shiki grammar. The working loop is the two commands
-above, both of which print spans back into the source. A future language server could surface the
-same lints and verification diagnostics inline, with completion, hover, and go-to-definition, but
-none of that is built.
+The scope of a contradiction matters. If one invariant requires an outstanding loan
+and another forbids all loans, the entire library is impossible. If `Reserve` requires
+a loan to a nonmember, the request makes sense in isolation but conflicts with
+`validLoans`. Other operations may still be usable.
+
+## A request nobody meant to allow
+
+Now remove just `reader in members` from `Borrow`. Keep the invariant that every loan
+must name a member.
+
+Unlike the contradictory requirements, this mistake has a witness. Here's a small
+one using the readers from the [survey](/research/spec_language_design/survey).
+
+| Before | Request | After |
+| --- | --- | --- |
+| Copy 7 is free, with no hold. Ann and Ben are the only members. | Lend 7 to Cy. | Copy 7 is on loan to Cy. Membership hasn't changed. |
+
+Every remaining requirement is true and the update follows the contract. The new
+state breaks `validLoans`. This is a *counterexample* to the claim that `Borrow`
+preserves the invariant. A solver may use different numbers or a larger catalogue.
+The important facts are the free copy and the borrower missing from the membership list.
+
+A useful explanation puts the operation beside the invariant and shows what changed.
+It should also leave the policy decision to the author. Perhaps the library meant
+to allow guests. In that case the invariant needs another look.
+
+## When the checks agree with the wrong policy
+
+Remove the reservation condition instead. Both libraries in the
+[worked example](/research/spec_language_design/worked-examples) satisfy the same
+invariants. A successful check has no way to tell us which library we meant.
+
+One useful review tool would show the shortest sequence of requests on which two
+versions disagree. We'd want to see Ann borrow a copy, Ben reserve it and Ann
+return it. The next request is the one to highlight. Ann asks for the book again.
+A librarian can judge the two answers without reading the whole specification.
+
+## When the checker can't answer
+
+A search might run out of time, a translation might leave out an expression, or a
+check might fall outside the part of the translation whose correctness we can justify.
+A solver can also fail to start. None of those outcomes tells us whether Cy can
+borrow a book.
+
+The report should identify the exact question left open. More time might help a slow
+search. It won't help with a missing translation. A skipped check on `Return` still
+matters even if every check on `Borrow` passed. See the
+[verification diagnostics](/pipelines/verification/diagnostics) for counterexamples,
+optional explanations and machine-readable reports, and the [CLI reference](/cli#exit-codes)
+for exit codes.
+
+## Would the explanation help someone fix the rule?
+
+The [playground](/playground) gives us a place to try these edits. In an editor we'd
+want a quick link from a name to its declaration, and from a failed check to both
+sides of the conflict. A short explanation should let the author predict the next
+request that would go wrong.
+
+We could test that with two groups of readers. Give both the same broken library.
+Show one group only the failed condition and the other the condition together with a
+concrete checkout. Ask each group to repair the policy. Then try two calls they
+haven't seen. A member must still be able to borrow a free book, and a guest must
+be turned away. A repair that prevents everyone from borrowing would hide the
+original failure and fail the first test.

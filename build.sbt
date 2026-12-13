@@ -1,7 +1,7 @@
 import scala.jdk.CollectionConverters.*
 
 ThisBuild / scalaVersion := "3.6.3"
-ThisBuild / organization := "dev.specrest"
+ThisBuild / organization := "dev.vowfox"
 
 ThisBuild / scalacOptions ++= Seq(
   "-deprecation",
@@ -61,8 +61,8 @@ ThisBuild / coverageMinimumBranchTotal := 50
 ThisBuild / coverageFailOnMinimum      := true
 ThisBuild / coverageHighlighting       := true
 ThisBuild / coverageExcludedPackages := List(
-  "specrest\\.parser\\.generated\\..*",
-  "specrest\\.ir\\.generated\\..*",
+  "vowfox\\.parser\\.generated\\..*",
+  "vowfox\\.ir\\.generated\\..*",
   ".*\\.bench\\..*"
 ).mkString(";")
 
@@ -122,7 +122,7 @@ lazy val ir = (project in file("modules/ir"))
   .settings(noTestWarts *)
   .settings(skipGeneratedScalafix *)
   .settings(
-    name := "spec-ir",
+    name := "vowfox-ir",
     libraryDependencies ++= Seq(
       "io.circe" %% "circe-core"    % circeVersion,
       "io.circe" %% "circe-generic" % circeVersion,
@@ -136,9 +136,9 @@ lazy val parser = (project in file("modules/parser"))
   .dependsOn(ir)
   .enablePlugins(Antlr4Plugin)
   .settings(
-    name                       := "spec-parser",
+    name                       := "vowfox-parser",
     Antlr4 / antlr4Version     := antlrVersion,
-    Antlr4 / antlr4PackageName := Some("specrest.parser.generated"),
+    Antlr4 / antlr4PackageName := Some("vowfox.parser.generated"),
     Antlr4 / antlr4GenListener := false,
     Antlr4 / antlr4GenVisitor  := true,
     libraryDependencies ++= Seq(
@@ -150,7 +150,7 @@ lazy val convention = (project in file("modules/convention"))
   .settings(noTestWarts *)
   .dependsOn(ir, parser % Test)
   .settings(
-    name := "spec-convention",
+    name := "vowfox-convention",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
@@ -164,7 +164,7 @@ lazy val dafny = (project in file("modules/dafny"))
   .settings(noTestWarts *)
   .dependsOn(ir, convention % "test->test")
   .settings(
-    name := "spec-dafny",
+    name := "vowfox-dafny",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
@@ -172,7 +172,7 @@ lazy val lint = (project in file("modules/lint"))
   .settings(noTestWarts *)
   .dependsOn(ir, convention, parser % Test)
   .settings(
-    name := "spec-lint",
+    name := "vowfox-lint",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
@@ -180,7 +180,7 @@ lazy val profile = (project in file("modules/profile"))
   .settings(noTestWarts *)
   .dependsOn(ir, convention, parser % Test)
   .settings(
-    name := "spec-profile",
+    name := "vowfox-profile",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
@@ -188,7 +188,7 @@ lazy val verify = (project in file("modules/verify"))
   .settings(noTestWarts *)
   .dependsOn(ir, parser % Test)
   .settings(
-    name := "spec-verify",
+    name := "vowfox-verify",
     libraryDependencies ++= Seq(
       "tools.aqua"     % "z3-turnkey"              % z3TurnkeyVersion,
       "io.circe"      %% "circe-core"              % circeVersion,
@@ -200,7 +200,7 @@ lazy val codegen = (project in file("modules/codegen"))
   .settings(noTestWarts *)
   .dependsOn(ir, convention, profile, parser % Test)
   .settings(
-    name := "spec-codegen",
+    name := "vowfox-codegen",
     libraryDependencies ++= Seq(
       // We use JVM helpers only. Nashorn's dynamic call sites break GraalVM native-image.
       ("com.github.jknack" % "handlebars" % handlebarsVersion)
@@ -217,7 +217,7 @@ lazy val synth = (project in file("modules/synth"))
   .settings(noTestWarts *)
   .dependsOn(ir, dafny, convention % Test, parser % Test)
   .settings(
-    name := "spec-synth",
+    name := "vowfox-synth",
     libraryDependencies ++= Seq(
       "com.anthropic" % "anthropic-java" % anthropicJavaVersion,
       "com.openai"    % "openai-java"    % openaiJavaVersion,
@@ -231,7 +231,7 @@ lazy val testgen = (project in file("modules/testgen"))
   .settings(noTestWarts *)
   .dependsOn(ir, convention, profile, codegen, parser % Test)
   .settings(
-    name := "spec-testgen",
+    name := "vowfox-testgen",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
   )
 
@@ -239,7 +239,7 @@ lazy val bench = (project in file("modules/bench"))
   .dependsOn(ir, parser, verify)
   .enablePlugins(JmhPlugin)
   .settings(
-    name           := "spec-bench",
+    name           := "vowfox-bench",
     publish / skip := true,
     // JMH @State fields need default-initialization (`_` / `uninitialized`); drop
     // explicit-nulls for the bench module to keep state classes idiomatic.
@@ -253,8 +253,8 @@ lazy val cli = (project in file("modules/cli"))
   .dependsOn(ir, parser, convention, dafny, profile, verify, codegen, testgen, lint, synth)
   .enablePlugins(NativeImagePlugin)
   .settings(
-    name                := "spec-to-rest",
-    Compile / mainClass := Some("specrest.cli.Main"),
+    name                := "vowfox",
+    Compile / mainClass := Some("vowfox.cli.Main"),
     libraryDependencies ++= Seq(
       "com.monovore" %% "decline"        % declineVersion,
       "com.monovore" %% "decline-effect" % declineVersion
@@ -321,7 +321,7 @@ lazy val arch = (project in file("modules/arch"))
     cli
   )
   .settings(
-    name            := "spec-arch",
+    name            := "vowfox-arch",
     publish / skip  := true,
     coverageEnabled := false,
     libraryDependencies ++= Seq(
@@ -347,6 +347,6 @@ lazy val root = (project in file("."))
     arch
   )
   .settings(
-    name           := "spec-to-rest-root",
+    name           := "vowfox-root",
     publish / skip := true
   )

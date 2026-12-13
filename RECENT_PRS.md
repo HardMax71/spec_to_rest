@@ -2,7 +2,8 @@
 
 A human-readable digest of the most recently merged pull requests (title + body), newest first.
 Complements the release-please `CHANGELOG.md`, which only records squash-commit subjects; this file
-preserves the full PR descriptions for context.
+uses current names for the Isabelle sessions and generated Scala files. For the original wording,
+follow the pull request numbers on GitHub.
 
 ## #480 - refactor(proofs): move Semantics_Inlining to the Soundness session
 
@@ -40,16 +41,15 @@ out sorted-identical: 31 lines shift position, no content changes, and it recomp
 _Merged 2026-06-25 by @HardMax71._
 
 SPEEDUP.md's plugin-prune (Tier 2.1) added `(plugins only: code size)` to every datatype in
-`IR`/`Semantics`/`Smt` (~22s saved) but **never reached the `SpecRest_Codegen` session** — all
-**53** codegen datatypes still derived the full `quickcheck`/`nitpick`/`transfer`/`lifting` plugin
-set. None of those are used anywhere in codegen (verified), so pruning skips the unused BNF
-derivations.
+`IR`/`Semantics`/`Smt` (~22s saved) but **never reached the `Vowfox_Codegen` session** — all **53**
+codegen datatypes still derived the full `quickcheck`/`nitpick`/`transfer`/`lifting` plugin set.
+None of those are used anywhere in codegen (verified), so pruning skips the unused BNF derivations.
 
 ## Measured
 
-- `SpecRest_Codegen` session: **51s → 40s (~−11s, ~20%)** — runs on every pre-commit hook + CI job.
-- `SpecRestGenerated.scala`: **byte-identical** (the `code` plugin is kept, so extraction is
-  unchanged — no regen).
+- `Vowfox_Codegen` session: **51s → 40s (~−11s, ~20%)** — runs on every pre-commit hook + CI job.
+- `VowfoxGenerated.scala`: **byte-identical** (the `code` plugin is kept, so extraction is unchanged
+  — no regen).
 - Full proof build green, zero `sorry`.
 
 ## Safety
@@ -76,7 +76,7 @@ The payoff: `IR.thy` loses 124 lines, as the lemma wall, `isUPowerUnary`, and fi
 collapse into a single ~37-line `fun`. Build time stays neutral, the IR session still at 60s and the
 full proof build at 229s. Nothing downstream had to change, because the auto-generated simps already
 discharge `Preservation_Wf`, `IR_Helpers`, and `VerifierDispatch`, and none of those ever referenced
-the wall lemmas by name. The generated `SpecRestGenerated.scala` grows by 22 lines, since a direct
+the wall lemmas by name. The generated `VowfoxGenerated.scala` grows by 22 lines, since a direct
 recursive `requiresAlloy` replaces the fold one-liner, but it now short-circuits instead of building
 the whole `allSubexprs` list first.
 
@@ -196,7 +196,7 @@ separate cleanly — splitting them would scatter tightly-coupled code. The genu
 Pure code movement + visibility widening: `private` → `private[testgen]` on the cross-file entry
 points (`transitionEmission`, `statusRestriction*`) and their result types
 (`TransitionEmissionResult`, `StatusRestriction`). `TestFormat` is an object (not top-level defs) to
-avoid an `invName` overload clash with the wildcard-imported `SpecRestGenerated.invName`. No logic
+avoid an `invName` overload clash with the wildcard-imported `VowfoxGenerated.invName`. No logic
 changes.
 
 ## Verification
@@ -250,8 +250,8 @@ wrong (fixed in #472). Modelling it would mean adding a closure type to `ir_valu
 
 ## Verification
 
-- `isabelle build SpecRest_Soundness SpecRest_Codegen` green, zero `sorry`/`oops`.
-- `SpecRestGenerated.scala` regenerated; `sbt ir/compile` clean.
+- `isabelle build Vowfox_Soundness Vowfox_Codegen` green, zero `sorry`/`oops`.
+- `VowfoxGenerated.scala` regenerated; `sbt ir/compile` clean.
 - `codegen/test` 376 passed, `verify/test` 267 passed — no drift (no shipped spec uses the
   newly-recognized patterns; the changes are additive).
 - Added mirrored-comparison regression tests to `OpenApiConstraintsTest` (decomposeAtom has no proof
@@ -267,14 +267,14 @@ extraction content-identical and recompiles).
 
 ## Session split (build-time win)
 
-`SpecRest_Core` (one 6.4k-line session) → two along the IR/meaning seam:
+`Vowfox_Core` (one 6.4k-line session) → two along the IR/meaning seam:
 
 ```mermaid
 graph LR
-  HOL --> IR[SpecRest_IR — core/<br/>IR datatypes + analysis]
-  IR --> SEM[SpecRest_Semantics — semantics/<br/>Smt, Semantics, Translate, reference eval]
-  SEM --> SND[SpecRest_Soundness]
-  SEM --> CG[SpecRest_Codegen]
+  HOL --> IR[Vowfox_IR — core/<br/>IR datatypes + analysis]
+  IR --> SEM[Vowfox_Semantics — semantics/<br/>Smt, Semantics, Translate, reference eval]
+  SEM --> SND[Vowfox_Soundness]
+  SEM --> CG[Vowfox_Codegen]
 ```
 
 The IR datatype + analysis layer is self-contained (never imports the meaning layer — verified), so
@@ -307,8 +307,8 @@ The two largest files (1666, 1374) are gone; nothing now exceeds 1280L.
 
 ## Verification
 
-- `isabelle build SpecRest_Soundness SpecRest_Codegen` green, zero `sorry`/`oops`.
-- `SpecRestGenerated.scala` regenerated: the splits shift the code generator's topological emission
+- `isabelle build Vowfox_Soundness Vowfox_Codegen` green, zero `sorry`/`oops`.
+- `VowfoxGenerated.scala` regenerated: the splits shift the code generator's topological emission
   order, so the file is **reordered but sorted-identical** (zero content change) to the prior
   commit, and `sbt ir/compile` is clean.
 - Per-session cold times: IR ≈ 60 s, Semantics ≈ 110 s, Codegen ≈ 50 s, Soundness ≈ 25 s.

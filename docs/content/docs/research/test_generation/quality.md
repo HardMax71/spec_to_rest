@@ -1,39 +1,44 @@
 ---
 title: "Test quality"
-description: "How the generated suite is held to a standard: coverage and a mutation gate"
+description: "Measure which wrong behaviors the suite can distinguish."
 ---
 
-Generated tests exist by construction, so the interesting question is not whether they are present
-but whether they would catch a real bug. Two measures answer it.
+A suite runs a thousand successful loans. Did it ever try to lend a copy to someone
+without a card? Did it ever try a second copy while the first was still out?
 
-## Coverage
+## Count different things separately
 
-The first is coverage: how much of the spec became a test at all. Most clauses do, but not all. A
-tail of constructs the translator cannot yet turn into a runnable check, around a tenth of clauses on
-the canonical fixtures, is skipped, and each skip is logged with its reason in
-`tests/_testgen_skips.json` rather than silently dropped. A skip-rate probe in CI locks that
-proportion, so a regression that widens the gap fails the build. The per-fixture coverage and the
-skip file are on the [test-generation pipeline](/pipelines/test-generation) page.
+Take `reader in members`. There are several opportunities to lose the rule on the
+way to a test.
 
-## Mutation
+| Question | Useful evidence |
+| --- | --- |
+| Could we translate the clause? | An assertion or a reason for skipping it |
+| Did the test reach it? | A trace showing the branch and its inputs |
+| Did the check discriminate? | A failure when a nonmember borrows |
+| Could a person reproduce it? | A small history with a known starting state |
 
-Coverage says a clause has a test; it does not say the test is any good, since a test that asserts
-nothing passes on everything. Mutation testing is the check that bites: introduce a deliberate fault
-into the generated service, a dropped write, a wrong status code, an off-by-one in a count, a skipped
-validation, and a sound suite should fail on it. The nightly gate runs
-[mutmut](https://mutmut.readthedocs.io) over the generated `app/` for each canonical fixture and fails
-if the kill rate falls below 90%. A surviving mutant is a real signal: either the spec did not
-constrain the mutated behavior, or the generator did not turn that constraint into a test. A
-complementary stryker4s gate does the same for the Scala generator modules themselves. The gate
-mechanics, the matrix, the threshold rationale, and the in-process runner mode are on the
-[mutation-testing pipeline](/pipelines/mutation-testing) page.
+An unsupported clause and an assertion that never ran can both leave a green result.
+Record both. Count the number of meaningful attempts too. A generator that samples
+arbitrary reader numbers may spend nearly all its time producing invalid requests.
 
-## What the suite trades
+## Change the service on purpose
 
-Generating from the spec buys two things a hand-written suite does not have. It costs nothing to
-write and nothing to maintain, since a spec change regenerates it, and the property and stateful
-layers explore far more inputs than example tests, with Hypothesis shrinking any failure to a minimal
-counterexample. The costs are the mirror image: those runs are slower than fixed examples, the
-generated test names read less clearly than a person's, and the suite tests only what the spec
-states. That last one is the honest limit. The suite is exactly as complete as the spec, and an
-unwritten requirement has no test.
+Make a copy of the service and remove the membership check. Keep the tests unchanged.
+If the suite fails for Cy, investigate whether it failed for the reason we intended.
+A process that refused to start tells us little about the membership rule.
+
+Try a second change that erases every other loan. This one requires at least two
+copies, an observation of the untouched copy, and a way to distinguish a missing loan
+from a setup failure. It probes a different weakness.
+
+[Mutation testing](/pipelines/mutation-testing) automates variations of this experiment.
+Some changes are equivalent over the allowed inputs. Others are excluded or never
+exercised. A useful score names its denominator and keeps those cases visible.
+
+## Spend the next minute well
+
+If most inputs are rejected, improve the generator. If every history is one call long,
+try a stateful strategy. If every failure takes a hundred steps to explain, improve
+shrinking and reset. More samples help only after the test can reach and recognize
+the behavior we care about.

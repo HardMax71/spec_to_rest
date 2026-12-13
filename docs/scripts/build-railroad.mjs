@@ -3,7 +3,6 @@ const {
   Diagram,
   Sequence,
   Choice,
-  Optional,
   ZeroOrMore,
   OneOrMore,
   Terminal,
@@ -17,61 +16,32 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const outDir = path.resolve(here, "..", "public", "grammar");
 fs.mkdirSync(outDir, { recursive: true });
 
+const clause = (name, body) => Sequence(Terminal(name), Terminal(":"), body);
+const list = (item) => OneOrMore(NonTerminal(item), Terminal(","));
+
 const diagrams = {
-  "expr-precedence": Diagram(
-    Choice(
-      0,
-      NonTerminal("postfix (', ., [], ())"),
-      NonTerminal("with-update (with { ... })"),
-      NonTerminal("unary prefix (#, -, ^)"),
-      NonTerminal("multiplicative (*, /)"),
-      NonTerminal("additive (+, -, ++, --, &)"),
-      NonTerminal("relational (<, <=, >, >=, in, not in, subset, matches)"),
-      NonTerminal("equality (=, !=)"),
-      NonTerminal("logical not"),
-      NonTerminal("logical and"),
-      NonTerminal("logical or"),
-      NonTerminal("implication (=>, <=>)"),
-    ),
-  ),
   "operation-decl": Diagram(
-    Terminal("operation"),
-    NonTerminal("Name"),
-    Terminal("("),
-    Optional(
-      Sequence(
-        NonTerminal("Param"),
-        ZeroOrMore(Sequence(Terminal(","), NonTerminal("Param"))),
-      ),
-    ),
-    Terminal(")"),
-    Optional(Sequence(Terminal("->"), NonTerminal("ReturnType"))),
-    Terminal("{"),
-    ZeroOrMore(
-      Choice(
-        0,
-        Sequence(Terminal("requires"), NonTerminal("Expr")),
-        Sequence(Terminal("ensures"), NonTerminal("Expr")),
-        Sequence(Terminal("modifies"), NonTerminal("FieldRef")),
-      ),
-    ),
+    Terminal("operation"), NonTerminal("Name"), Terminal("{"),
+    ZeroOrMore(Choice(0,
+      clause("input", list("param")),
+      clause("output", list("param")),
+      clause("requires", OneOrMore(NonTerminal("expr"))),
+      clause("ensures", OneOrMore(NonTerminal("expr"))),
+      clause("requires_auth", list("scheme")),
+    )),
     Terminal("}"),
   ),
   "service-toplevel": Diagram(
-    Terminal("service"),
-    NonTerminal("Name"),
-    Terminal("{"),
-    OneOrMore(
-      Choice(
-        0,
-        NonTerminal("entity"),
-        NonTerminal("enum"),
-        NonTerminal("operation"),
-        NonTerminal("invariant"),
-        NonTerminal("state"),
-      ),
-    ),
+    Terminal("service"), NonTerminal("Name"), Terminal("{"),
+    ZeroOrMore(Choice(0, ...[
+      "entity", "enum", "type alias", "state", "operation", "transition",
+      "invariant", "temporal", "fact", "function", "predicate", "conventions", "security",
+    ].map((name) => NonTerminal(name)))),
     Terminal("}"),
+  ),
+  "expression-list": Diagram(
+    Choice(0, Terminal("requires"), Terminal("ensures")),
+    Terminal(":"), OneOrMore(NonTerminal("expr")),
   ),
 };
 

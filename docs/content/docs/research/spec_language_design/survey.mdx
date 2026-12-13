@@ -1,0 +1,506 @@
+---
+title: "Survey of specification languages"
+description: "How ten languages describe a loan, and what each can tell us when two people ask for the same copy."
+---
+
+Ann and Ben both want copy 7. The library lends it to Ann. A minute later the desk tells Ben
+he can have it too. Both receipts look fine on their own. Together they promise the same book
+to two people.
+
+What would we have to write down to catch this mistake? To compare ten languages, we'll use
+just the first part of the [library story](/research/prior_art_and_rationale). The catalogue
+and membership list are fixed. We start with no loans and leave returns and reservations
+for the [worked example](/research/spec_language_design/worked-examples).
+
+- `Borrow` succeeds only for a member and a free copy. It records the borrower and preserves
+  every other loan.
+- `Lookup` on a borrowed copy returns its current borrower and leaves all loans alone.
+
+Ann and Ben are members. Cy isn't. After Ann borrows copy 7, Ben can't take it, Cy can't
+borrow even a free copy, and a lookup of 7 must still return Ann. The examples use different
+names for the copies and readers. Each asks how much of this story the language lets us tell.
+
+## Can one copy have two borrowers?
+
+### Alloy
+
+In [Alloy 6](https://alloytools.org/spec.html), `Copy -> lone Reader` lets each copy have zero or one borrower.
+That restriction alone would let the desk quietly replace Ann with Ben. At every instant
+there would still be just one borrower.
+
+The extra rule belongs in `borrow`. The copy must have no borrower *before* the loan.
+The equality for `loans'` says exactly how the whole relation changes. The model also
+allows a step that leaves everything as it was.
+
+<Collapsible title="Alloy 6.2 model and checks">
+
+```text
+sig Copy {}
+sig Reader {}
+sig Member in Reader {}
+one sig Desk { var loans: Copy -> lone Reader }
+
+pred borrow[c: Copy, r: Reader] {
+  r in Member
+  no Desk.loans[c]
+  Desk.loans' = Desk.loans + (c -> r)
+}
+
+pred lookup[c: Copy, r: Reader] {
+  r = Desk.loans[c]
+  Desk.loans' = Desk.loans
+}
+
+fact History {
+  no Desk.loans
+  always {
+    (some c: Copy, r: Reader | borrow[c, r] or lookup[c, r])
+    or Desk.loans' = Desk.loans
+  }
+}
+
+assert MembersOnly {
+  always Copy.(Desk.loans) in Member
+}
+
+run { eventually some Desk.loans } for 3 but 4 steps
+check MembersOnly for 3 but 4 steps
+```
+
+</Collapsible>
+
+The `run` command asks for a history with a loan. Without it, a model that forbids every
+loan could give us false confidence. The `check` command looks for a loan to a nonmember.
+The scope limits the number of copies and readers to three each. The separate bound of four
+steps limits the traces the analyzer explores. A clean result leaves longer histories and
+larger libraries open.
+
+### Z
+
+[Z notation](https://czt.sourceforge.net/) puts the same idea in a partial function. A copy can be missing
+from the function's domain. On a successful lookup it must be present. The schema marks
+the copy as an input (`copy?`) and the borrower as an output (`reader!`).
+
+<Collapsible title="Z schemas in mathematical notation">
+
+```text
+[COPY, READER]
+members : ℙ READER
+
+Library
+  loans : COPY ⇸ READER
+  ran loans ⊆ members
+
+Init
+  Library'
+  loans' = ∅
+
+Borrow
+  ΔLibrary
+  copy? : COPY
+  reader? : READER
+  copy? ∉ dom loans
+  reader? ∈ members
+  loans' = loans ∪ {copy? ↦ reader?}
+
+Lookup
+  ΞLibrary
+  copy? : COPY
+  reader! : READER
+  copy? ∈ dom loans
+  reader! = loans(copy?)
+```
+
+</Collapsible>
+
+`ΔLibrary` brings both states into scope. `ΞLibrary` also requires them to be equal.
+That one symbol tells us a lookup can't disturb a loan on copy 8. The schemas here are
+mathematical sketches. Tools such as ZLive can animate a subset of Z.
+
+## What happens over several visits?
+
+### TLA+
+
+[TLA+](https://lamport.azurewebsites.net/tla/book-02-08-08.pdf) describes a step by relating the state before it to the state after it.
+Here every copy has an entry. A special value, `Vacant`, stands for a free copy and must
+be distinct from every reader. `EXCEPT` changes one entry and keeps the rest.
+
+<Collapsible title="Library.tla with Borrow and Lookup actions">
+
+```text
+---- MODULE Library ----
+CONSTANTS Copies, Readers, Members, Vacant
+ASSUME Members \subseteq Readers /\ Vacant \notin Readers
+
+VARIABLE loans
+Init == loans = [c \in Copies |-> Vacant]
+
+Borrow(c, r) ==
+  /\ r \in Members
+  /\ loans[c] = Vacant
+  /\ loans' = [loans EXCEPT ![c] = r]
+
+Lookup(c, r) ==
+  /\ loans[c] # Vacant
+  /\ r = loans[c]
+  /\ UNCHANGED loans
+
+Next ==
+  \E c \in Copies, r \in Readers :
+    Borrow(c, r) \/ Lookup(c, r)
+
+MembersOnly == \A c \in Copies : loans[c] \in Members \cup {Vacant}
+====
+```
+
+</Collapsible>
+
+<Collapsible title="Library.cfg for the TLC model checker">
+
+```text
+CONSTANTS
+  Copies = {copy1, copy2}
+  Readers = {ann, ben, cy}
+  Members = {ann, ben}
+  Vacant = vacant
+INIT Init
+NEXT Next
+INVARIANT MembersOnly
+```
+
+</Collapsible>
+
+With two copies and two eligible readers, each copy has three possibilities. TLC finds
+all nine combinations. Cy is among the possible callers, so removing the membership guard
+lets TLC find a violation of `MembersOnly`. Putting the membership rule into the definition
+of a valid next state as well would hide that mistake.
+
+`Lookup(c, r)` relates the chosen copy to its borrower and leaves the state unchanged.
+A log of states alone can't tell us whether the desk returned the right name. To check a
+real reply we need to record it or supply it as `r` when checking the step.
+
+### Quint
+
+[Quint](https://quint-lang.org/docs/lang) uses actions too. Its [map operations](https://quint-lang.org/docs/builtin) let us represent
+a free copy by an absent key. We have to check that the key exists before reading it.
+
+<Collapsible title="Quint 0.35 model for simulation">
+
+```text
+module library {
+  pure val copies = Set(1, 2)
+  pure val members = Set("Ann", "Ben")
+  var loans: int -> str
+
+  action init = loans' = Map()
+  action borrow(c: int, r: str): bool = all {
+    members.contains(r),
+    not(loans.keys().contains(c)),
+    loans' = loans.put(c, r),
+  }
+  action lookup(c: int, r: str): bool = all {
+    if (loans.keys().contains(c)) r == loans.get(c) else false,
+    loans' = loans,
+  }
+  action step = any {
+    nondet c = copies.exclude(loans.keys()).oneOf()
+    nondet r = members.oneOf()
+    borrow(c, r),
+    nondet c = loans.keys().oneOf()
+    lookup(c, loans.get(c)),
+  }
+  val membersOnly = loans.keys().forall(c => members.contains(loans.get(c)))
+}
+```
+
+</Collapsible>
+
+There is a subtle difference in this experiment. The simulator chooses a borrower from
+`members`, so it never tries Cy. Even if we delete the membership check inside `borrow`,
+these runs won't reveal the bug. A test of that guard needs a caller outside the set.
+The same problem arises when we generate test inputs from an operation's preconditions.
+
+## What does a successful call promise?
+
+### VDM-SL
+
+In [VDM-SL](https://www.overturetool.org/documentation/manuals.html) an operation has a precondition and a postcondition. The precondition
+on `Borrow` rules out an occupied copy. That makes the union of the two maps safe.
+In the postcondition `loans~` refers to the old map. For `Lookup`, `RESULT` names the
+actual return value.
+
+<Collapsible title="VDM-SL module checked with VDMJ 4.7">
+
+```text
+types
+  CopyId = nat1;
+  Reader = <Ann> | <Ben> | <Cy>
+
+values
+  members : set of Reader = {<Ann>, <Ben>}
+
+state Library of
+  loans : map CopyId to Reader
+inv mk_Library(m) == rng m subset members
+init s == s = mk_Library({|->})
+end
+
+operations
+  Borrow : CopyId * Reader ==> ()
+  Borrow(c, r) == loans := loans munion {c |-> r}
+  pre c not in set dom loans and r in set members
+  post loans = loans~ munion {c |-> r};
+
+  Lookup : CopyId ==> Reader
+  Lookup(c) == return loans(c)
+  pre c in set dom loans
+  post RESULT = loans~(c) and loans = loans~;
+```
+
+</Collapsible>
+
+We can run an operation with an interpreter such as [VDMJ](https://github.com/nickbattle/vdmj). Calling it outside
+its precondition tells us we've broken the caller's side of the contract. We still have
+to decide how the service should respond to that request.
+
+### Dafny
+
+[Dafny](https://dafny.org/v4.11.0/DafnyRef/DafnyRef) lets us write the contract alongside the method that implements it.
+A [map](https://dafny.org/dafny/OnlineTutorial/ValueTypes) is a finite partial function.
+`modifies this` gives `Borrow` permission to change the object. The equation involving
+`old(loans)` is what rules out rewriting an unrelated loan.
+
+<Collapsible title="Library class verified with Dafny 4.11">
+
+```text
+class Library {
+  const members: set<string>
+  var loans: map<int, string>
+
+  predicate Valid() reads this {
+    loans.Values <= members
+  }
+
+  constructor (readers: set<string>)
+    ensures Valid() && loans == map[] && members == readers
+  {
+    members := readers;
+    loans := map[];
+  }
+
+  method Borrow(c: int, r: string)
+    requires Valid() && r in members && c !in loans
+    modifies this
+    ensures Valid() && loans == old(loans)[c := r]
+  {
+    loans := loans[c := r];
+  }
+
+  method Lookup(c: int) returns (r: string)
+    requires c in loans
+    ensures r == loans[c]
+  {
+    r := loans[c];
+  }
+}
+```
+
+</Collapsible>
+
+The constructor establishes `Valid()` and `Borrow` must preserve it. `Lookup` needs no
+permission to write. Verifying these methods answers a stronger question about this code
+than running a few sample calls. It still leaves open what happens if two HTTP handlers
+both see the copy as free before either records a loan.
+
+## How could we catch a double loan?
+
+### Event-B
+
+In [Event-B](https://stups.hhu-hosting.de/handbook/rodin/current/html/tut_eventb.html) the sets of copies and readers belong to a context.
+A machine holds the changing loans. Each event has guards that decide when it can occur
+and actions that describe its effect.
+
+<Collapsible title="Event-B context and machine, shown schematically">
+
+```text
+Context
+  sets COPY, READER
+  constant members
+  axiom members ⊆ READER
+
+Machine sees Context
+  variable loans
+  invariant loans ∈ COPY ⇸ READER
+  invariant ran(loans) ⊆ members
+
+  INITIALISATION
+    loans ≔ ∅
+
+  Borrow(c, r)
+    when c ∈ COPY ∧ r ∈ members ∧ c ∉ dom(loans)
+    then loans ≔ loans ∪ {c ↦ r}
+
+  Lookup(c, r)
+    when c ∈ dom(loans) ∧ r = loans(c)
+    then skip
+```
+
+</Collapsible>
+
+To show that every borrower is a member, we have to establish the rule at initialization
+and preserve it through each event. For `Borrow` the crucial fact is `r ∈ members`.
+For `Lookup` nothing changes. Here `r` is an event parameter constrained by the guard.
+We'd still need a convention to identify it as the value to send back.
+
+### P
+
+Suppose two desks send out receipts before the database settles on a single borrower.
+A check of the final database could miss the double loan. A [P monitor](https://p-org.github.io/P/manual/monitors/) can
+listen for each successful grant and remember the first one.
+
+<Collapsible title="P 3.1 monitor for grants and successful lookups">
+
+```text
+event eLoanGranted: (copy: int, reader: int);
+event eLoanRead: (copy: int, reader: int);
+
+spec LoanHistory observes eLoanGranted, eLoanRead {
+  var loans: map[int, int];
+
+  start state Watching {
+    on eLoanGranted do (g: (copy: int, reader: int)) {
+      assert g.reader == 1 || g.reader == 2;
+      assert !(g.copy in loans);
+      loans[g.copy] = g.reader;
+    }
+    on eLoanRead do (r: (copy: int, reader: int)) {
+      assert r.copy in loans;
+      assert loans[r.copy] == r.reader;
+    }
+  }
+}
+```
+
+</Collapsible>
+
+Readers 1 and 2 are members. The monitor fails if it sees a second grant for the same
+copy or a read that disagrees with the grant. It ignores rejected requests. Cy asking
+for a book is harmless. Giving Cy the book is the mistake.
+
+The monitor needs a source of events and a copy identifier on every receipt. It assumes
+each success is reported once, in order. With returns in the model we'd also need an
+event to clear the old loan.
+
+## What can a client learn from the interface?
+
+### TypeSpec
+
+[TypeSpec](https://typespec.io/docs/libraries/http/operations/) lets us give the two calls a shared HTTP path, describe their
+bodies and name the responses. This example covers a successful loan, an occupied copy,
+a successful lookup and a missing loan. It leaves out the response to a nonmember.
+
+<Collapsible title="TypeSpec 1.19 interface for the first API version">
+
+```text
+import "@typespec/http";
+using TypeSpec.Http;
+
+@service(#{ title: "Library" })
+namespace Library.V1;
+
+model Loan {
+  copy: string;
+  reader: string;
+}
+
+@error model Conflict {
+  @statusCode status: 409;
+  message: string;
+}
+
+@error model Missing {
+  @statusCode status: 404;
+  message: string;
+}
+
+@route("/v1/loans/{copy}")
+interface Desk {
+  @post op borrow(@path copy: string, @body body: { reader: string }):
+    { @statusCode status: 201; @body loan: Loan } | Conflict;
+  @get op lookup(@path copy: string): Loan | Missing;
+}
+```
+
+</Collapsible>
+
+A client knows what a `409` response looks like. To decide whether Ben should have
+received one, a test needs to know that Ann still has the book.
+
+### Smithy
+
+[Smithy](https://smithy.io/2.0/spec/service-types.html#resource) gives the loan an identity and binds `Lookup` to its read operation.
+The [behavior traits](https://smithy.io/2.0/spec/behavior-traits.html) let us say that the read is `@readonly`. A separate
+trait, `@idempotent`, would concern the effect of repeating a request. Neither trait
+identifies the reader who should appear on Ben's screen.
+
+<Collapsible title="Smithy 2 service, resource and error shapes">
+
+```text
+$version: "2"
+namespace example.library
+
+service Library {
+    version: "2026-04-01"
+    resources: [Loan]
+}
+
+resource Loan {
+    identifiers: { copy: String }
+    properties: { reader: String }
+    read: Lookup
+    operations: [Borrow]
+}
+
+@http(method: "POST", uri: "/v1/loans/{copy}", code: 201)
+operation Borrow {
+    input := {
+        @required @httpLabel copy: String
+        @required reader: String
+    }
+    output: Receipt
+    errors: [Conflict]
+}
+
+@readonly
+@http(method: "GET", uri: "/v1/loans/{copy}")
+operation Lookup {
+    input := { @required @httpLabel copy: String }
+    output: Receipt
+    errors: [Missing]
+}
+
+structure Receipt {
+    @required copy: String
+    @required reader: String
+}
+
+@error("client") @httpError(409)
+structure Conflict { message: String }
+
+@error("client") @httpError(404)
+structure Missing { message: String }
+```
+
+</Collapsible>
+
+## What do we need from a service specification?
+
+Go back to the two receipts. A rule about the number of borrowers can miss an overwrite.
+A rule about allowed state changes can miss a bad reply. A monitor can catch both receipts
+but can't tell us whether an eligible reader was wrongly turned away unless we give it
+the refusals too.
+
+We'd like one specification to connect the request, the old loans, the new
+loans and the reply. [Choosing a language](/research/spec_language_design/comparison)
+takes up the next question. How much of that connection could we express by extending
+one of these languages?

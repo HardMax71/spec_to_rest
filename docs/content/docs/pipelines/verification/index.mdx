@@ -1,80 +1,54 @@
 ---
-title: Intro
-description: Z3 and Alloy 6 verification of .spec files before code generation, the preservation VC, and how each check is routed to exactly one solver.
+title: What verification checks
+description: Test whether a contract admits a valid state and whether a single operation can break an invariant.
 ---
 
-The verification engine model-checks a `.spec` file against its own invariants before any code is
-generated.
+Can Cy borrow copy 7 without joining the library? If the rules allow that loan,
+`validLoans` can fail even when the catalog and all previous loans are valid.
 
-## Solver routing
+Save [library-loans.spec](/examples/library-loans.spec) and run the verifier.
 
-Two solvers are wired in, each owning a disjoint class of checks:
-
-- [Z3 SMT solver](https://github.com/Z3Prover/z3) (via
-  [`tools.aqua:z3-turnkey`](https://github.com/tudo-aqua/z3-turnkey)) handles every
-  first-order-expressible check: invariant satisfiability, consistency, preservation, dead-op
-  detection. Unbounded proof, fast.
-- [Alloy 6](https://alloytools.org/) (in-process via `org.alloytools:org.alloytools.alloy.core`)
-  handles checks whose expression uses supported second-order constructs (currently powerset
-  `^s`) or temporal declarations. Bounded-scope search only, scope 5 by default, tunable with
-  `--alloy-scope`.
-
-A small `Classifier` decides the owner by structural inspection of the expression, so every check
-routes to exactly one backend with no overlap and no "try Z3 then Alloy" fall-through:
-
-```scala
-def classifyInvariant(inv: InvariantDecl): VerifierTool =
-  if inv.expr contains powerset (^s)
-  then VerifierTool.Alloy
-  else VerifierTool.Z3
+```bash
+vowfox verify library-loans.spec
 ```
 
-Each `CheckResult` carries a `tool` field that surfaces in CLI output as `[z3]` or `[alloy]`, so the
-attribution is visible per line, and specs whose invariants are pure first-order (the vast majority)
-never invoke Alloy. The full per-feature inventory of the verifier, covering temporal, powerset, set
-algebra, JSON output, narration, cross-solver checking, and the trust dimension, lives in
-[Roadmap, Verification capabilities](/roadmap#verification-capabilities).
+You should see ten passing checks. Delete the line `reader in members` from
+`Borrow` and run the command again. The failing check is
+`Borrow.preserves.validLoans`. The rule about membership still applies to every
+loan, but nothing in the operation now stops Cy from borrowing the book.
 
-## Preservation VC shape
+## Where the ten checks come from
 
-For every (operation, invariant) pair the engine asks Z3 whether the negated post-invariant
-is satisfiable under the pre-invariant, the operation's contract, and a synthesised frame:
+The file has three operations and one invariant. There is one check for the
+service, followed by three checks for each operation.
 
-$$
-\textit{VC} \;=\; I(s) \;\land\; \textit{req}(\textbf{x}, s) \;\land\; \textit{ens}(\textbf{x}, s, s', \textbf{y}) \;\land\; \textit{frame}(s, s') \;\land\; \lnot\, I(s')
-$$
+| Check | Question | Example of a failure |
+| --- | --- | --- |
+| `global` | Can all invariants hold together? | One invariant requires an empty catalog and another requires a copy. |
+| `Borrow.requires` | Can the preconditions hold together? | The same copy must be on loan and available. |
+| `Borrow.enabled` | Can they hold in a state satisfying the invariants? | A precondition requires a loan to a nonmember. |
+| `Borrow.preserves.validLoans` | Is there a permitted transition that breaks the invariant? | A new loan names a nonmember. |
 
-`unsat` $\Rightarrow$ the invariant is preserved; `sat` $\Rightarrow$ a counterexample exists and the reporter decodes
-it; `unknown` $\Rightarrow$ the solver gave up (treated as a failure).
+Each additional invariant adds a preservation check per operation. Each temporal
+declaration adds its own check. An enabled operation has a possible starting
+state. It may still be impossible to reach that state from an empty library.
 
-Total checks per spec, with $N$ operations, $M$ invariants, $T$ temporal declarations:
+## What counts as a counterexample
 
-$$
-\textit{checks} \;=\; \underbrace{1}_{\text{global}} \;+\; \underbrace{2N}_{\textit{requires}\,/\,\textit{enabled}} \;+\; \underbrace{N \times M}_{\text{preservation}} \;+\; \underbrace{T}_{\text{temporal (Alloy)}}
-$$
+For preservation the solver assumes the invariants before the call, the
+preconditions, the postconditions and the [rules for unchanged state](/pipelines/verification/encoding).
+It then looks for a state after the call where the chosen invariant fails.
 
-## Bounded Alloy scope
+This explains a subtle failure mode. If `Borrow` requires its result to be
+both copy 7 and copy 8, there is no such result. There is also no result that
+breaks the invariant. A successful preservation check alone cannot tell you
+whether the postconditions can be met. See [realizability](/synth/realizability).
 
-Alloy's decision procedure explores instances within a scope, an upper bound on the number of atoms
-per signature. The default is 5; tune it with `--alloy-scope N`. Finding a counterexample within
-scope means a real bug; finding none means no bug up to scope N, which is not an unbounded proof. The
-CLI line reads, for example:
+## How to use a result
 
-```text
-  OK [alloy] global              sat      23ms
-```
-
-The `sat` there means "a model was found within scope 5"; a larger `--alloy-scope` searches deeper
-but costs more. `--dump-alloy` (mirroring `--dump-smt`) writes the generated Alloy `.als` source to
-stdout or a file, which is useful for debugging translator output or feeding a standalone Alloy
-Analyzer.
-
-The rest of this section follows the pipeline: [encoding](/pipelines/verification/encoding) lowers
-temporal blocks, frame and cardinality synthesis, scalar types, and sets to SMT and Alloy;
-[diagnostics and CLI](/pipelines/verification/diagnostics) covers reading a failure, the options and
-exit codes, and JSON output; [certificates and trust](/pipelines/verification/certificates) is VC
-dumps, unsat cores, and the mechanically verified translator; and
-[verify-as-gate](/pipelines/verification/compile-gate) runs the engine as a pre-codegen gate in
-`compile`. For where this sits in the wider compiler see [Architecture](/design/architecture), the
-[Convention Engine](/design/convention-engine) is the other half of the M1-M10 pipeline, and the
-research note on [Spec Verification](/research/spec_verification/techniques) records the full design.
+Read the [diagnostic](/pipelines/verification/diagnostics) first. Check which
+solver ran and whether any checks were skipped. The verifier uses service
+invariants and operation contracts. You cannot assume that every service fact,
+conditional clause or behavior of a generated handler was included. See the
+[coverage notes](/roadmap) and [save the queries](/pipelines/verification/certificates)
+when you need to establish exactly what ran.

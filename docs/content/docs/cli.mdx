@@ -1,211 +1,125 @@
 ---
-title: CLI Reference
-description: Subcommands, flags, and exit codes for the Vowfox CLI
+title: CLI reference
+description: Choose a command, configure its inputs and interpret the process exit status.
 ---
 
-The Vowfox CLI is built from
-[`modules/cli`](https://github.com/HardMax71/vowfox/tree/main/modules/cli)
-and runs locally via `sbt "cli/run …"` or as a GraalVM native image.
-The [installation guide](/install) sets up the `vowfox` command used in the examples. Every
-subcommand exits with a numeric code; CI consumers should branch on these.
+[Install the CLI](/install) and save [library-loans.spec](/examples/library-loans.spec)
+in your working directory. To run from the repository root, use
+`sbt "cli/run check docs/public/examples/library-loans.spec"` in place of
+`vowfox check library-loans.spec`.
 
 ## Subcommands
 
-| Command | Purpose |
+| Command | Use it to |
 | --- | --- |
-| `check` | Parse, type-check, and lint a spec; no codegen. |
-| `verify` | Run the Z3 + Alloy verification engine on a spec. |
-| `compile` | Emit a project from a spec. Runs `verify` as a gate by default. |
-| `diff` | Show which files would change if `compile` ran against an existing output directory. |
-| `test` | Invoke the emitted conformance suite against a running service. |
-| `inspect` | Print the IR or Dafny prompt material for one operation (debugging). |
-| `synth try` / `synth verify` / `synth verify-all` | LLM-driven Dafny body synthesis (Phase 6). |
+| `check` | Parse, validate declarations and run structural lints. |
+| `inspect` | Read the service model or the input to synthesis. |
+| `verify` | Run consistency and preservation checks. |
+| `compile` | Generate a project or preview a file plan. |
+| `diff` | Detect drift from an existing output directory. |
+| `test` | Run the generated conformance suite against a live service. |
+| `synth try`, `verify`, `verify-all`, `accept` | [Generate or supply Dafny bodies](/synth/cli) and check them. |
 
-## Global flags
+Use `--help` after the relevant command, for example `vowfox synth accept --help`.
+Use `--verbose` (`-v`) for progress, `--quiet` (`-q`) to suppress ordinary output and
+`--color` or `--no-color` to control terminal colors.
 
-These flags are accepted by every subcommand:
+## Check and inspect
 
-- `--verbose` / `-v`: show stage timings and per-check breakdowns on stderr.
-- `--quiet` / `-q`: suppress everything except errors.
-- `--color` / `--no-color`: force ANSI color on or off. Default is auto: color
-  is enabled when stderr is a TTY and `NO_COLOR` is not set. `CLICOLOR_FORCE=1`
-  forces color even when piped.
-
-## `compile` flags
-
-```text
-sbt "cli/run compile [flags] <spec-file>"
+```bash
+vowfox check library-loans.spec
+vowfox inspect library-loans.spec
+vowfox inspect --format dafny-prompt --operation Borrow library-loans.spec
 ```
 
-- `--framework <id>` / `-f`: framework (default `fastapi`). Known:
-  [fastapi](/targets/python/fastapi/postgres), [chi](/targets/go/chi/postgres),
-  [express](/targets/ts/express/postgres).
-- `--db <id>`: database dialect, `postgres` (default), `sqlite`, or `mysql`.
-  The accepted set depends on the chosen framework.
-- `--lang <id>`: language (`python`, `go`, `ts`). Always accepted and
-  validated against the framework's supported languages; only _required_ when
-  the framework supports more than one language (otherwise inferred). Passing
-  a language the framework does not support (e.g. `--lang go --framework
-  fastapi`) is a hard error, not a silent fallback.
+`check` runs the [structural lints](/spec-language#structural-lints). Run it even if
+you plan to verify. The commands perform different checks. `inspect --format` (`-f`)
+accepts `summary` (default), `json`, `ir`, `dafny` and `dafny-prompt`. The operation
+filter applies to the prompt. Inspecting a prompt does not contact a model.
 
-Any unsupported `(language, framework, database)` combination is rejected
-with a typed error that lists what the chosen framework actually supports.
-The resolver never warns-and-falls-back to a default target.
-- `--out <dir>` / `-o`: output directory (required).
-- `--dry-run`: run the full pipeline (parse, verify, build, in-memory emit)
-  but do not write anything. Prints a manifest of `create` / `update` /
-  `unchanged` / `preserve` actions per file. Exits 0 even when the plan is
-  empty.
-- `--ignore-verify`: skip the verification gate. Emits unverified code with a
-  warning. Use only for spec exploration.
-- `--no-tests`: opt out of test emission. The behavioral + stateful +
-  structural test suite (`tests/` directory) and the conformance runner are
-  emitted **by default** for every supported target; pass `--no-tests` when
-  only the service skeleton is needed. Supported for all nine targets
-  (`python-fastapi-*`, `ts-express-*`, `go-chi-*` × postgres / sqlite /
-  mysql); the suite is emitted in each target's native language (pytest +
-  Hypothesis + Schemathesis / Vitest + fast-check / `go test` + rapid). See
-  [Test Generation](/pipelines/test-generation).
-- `--strict-strategies`: fail compile when default test emission would
-  produce incomplete property strategies. No-op when combined with
-  `--no-tests`. See [Test Generation](/pipelines/test-generation).
-- `--with-synthesis`: splice verified Dafny bodies (translated to the target
-  language) into the emitted project. Requires `synth verify` to have populated
-  the cache. See [Synthesis Pipeline](/synth).
-- `--allow-skeletons`: fall back to unverified skeleton bodies (from
-  `synth verify --fallback`) when the verified cache misses. Generated handlers
-  halt at runtime with a Dafny `HaltException` when invoked.
-- `--synthesis-partial`: use verified bodies where cached; for an
-  `LLM_SYNTHESIS` op with no verified body, emit a fail-loud stub (skipped by
-  testgen) instead of failing the build.
-- `--synthesis-model <name>`: model to look up in the cache (default
-  `claude-sonnet-4-6`).
-- `--synthesis-temperature <num>`: temperature to look up in the cache
-  (default `1.0`).
-- `--synthesis-cache-dir <path>`: override the cache root.
-- `--dafny-bin <path>`: path to the Dafny binary (defaults to `$DAFNY_BIN` or
-  `PATH`).
-- `--dafny-translate-timeout <sec>`: wall-clock timeout for `dafny translate`
-  (default 60s).
+## Verify
 
-### `--dry-run` example
-
-```text
-$ sbt "cli/run compile --framework fastapi --db postgres --ignore-verify \
-       --dry-run --out /tmp/svc fixtures/spec/url_shortener.spec"
-
-  create    .gitignore
-  create    Dockerfile
-  create    Makefile
-  create    alembic/env.py
-  create    app/main.py
-  create    app/routers/url_mappings.py
-  ...
-✔ dry-run: 26 files planned for /tmp/svc (create=26 update=0 unchanged=0 preserve=0)
+```bash
+vowfox verify --explain library-loans.spec
+vowfox verify --json-out report.json --dump-vc queries library-loans.spec
 ```
 
-## `diff` flags
+| Option | Effect |
+| --- | --- |
+| `--timeout MS` | Per-check limit in milliseconds, default 30000. Zero disables the limit. |
+| `--parallel N` | Bound concurrent checks. Zero selects serial execution. The default uses available processors. |
+| `--alloy-scope N` | Set the bounded Alloy scope, default 5. |
+| `--explain` | Request supporting source locations from unsatisfiable cores where available. |
+| `--no-suggestions`, `--no-narration` | Omit repair advice or the explanation of a diagnostic. |
+| `--json`, `--json-out FILE` | Write a report to stdout or a file. Inspect each check and the exit code. |
+| `--dump-smt`, `--dump-alloy` | Print solver input and exit. Use `--dump-smt-out FILE` or `--dump-alloy-out FILE` for a file. |
+| `--dump-vc DIR` | Save [per-check artifacts](/pipelines/verification/certificates) with the verification run. |
 
-```text
-sbt "cli/run diff --framework <id> --db <id> --out <dir> <spec-file>"
+## Compile and diff
+
+```bash
+vowfox compile --framework fastapi --db sqlite --out library library-loans.spec
+vowfox compile --dry-run --framework fastapi --db sqlite --out library library-loans.spec
+vowfox diff --framework fastapi --db sqlite --out library library-loans.spec
 ```
 
-- `--framework`/`--db`/`--lang`: same target axes as `compile`.
-- `--out <dir>` / `-o`: directory to compare against (required).
-- `--ignore-verify`: compare regardless of whether the spec verifies.
-- `--no-tests`: exclude test files from drift detection. Matches `compile`'s
-  default-on behaviour: test files are included by default; pass `--no-tests`
-  to skip them.
+Use the same target in all three commands. The defaults are `fastapi` and `postgres`.
+`--out` (`-o`) is required. `--framework` (`-f`) selects [fastapi](/targets/fastapi),
+[chi](/targets/chi) or [express](/targets/express). `--db` accepts `postgres`, `sqlite`
+or `mysql`. The language follows from the framework. An explicit `--lang` must match
+(`python`, `go` or `ts` respectively).
 
-`diff` exits 0 when the directory is in sync with what `compile` would
-produce, 1 when there is drift. The output lists only files that would be
-created or updated; unchanged and user-preserved files are summarised at the
-bottom.
+Both commands support `--no-tests` to omit generated conformance suites and
+`--ignore-verify` to bypass the [verification gate](/pipelines/verification/compile-gate).
+The latter leaves the result unverified.
 
-## `test` flags
+| Compile option | When to use it |
+| --- | --- |
+| `--dry-run` | Preview creates, updates, unchanged files and preserved files without writing the project. |
+| `--strict-strategies` | Fail on an incomplete test strategy without an override. Requires tests to have an effect. |
+| `--with-synthesis` | Translate previously verified cached bodies during generation. |
+| `--synthesis-model`, `--synthesis-temperature`, `--synthesis-cache-dir` | Match the earlier synthesis run. |
+| `--dafny-bin`, `--dafny-translate-timeout` | Select Dafny and the translation timeout in seconds. |
+| `--synthesis-partial`, `--allow-skeletons` | Explicitly permit [incomplete output](/synth/compile-and-fallback). |
 
-```text
-sbt "cli/run test --out <generated-dir> [--profile thorough] [--server-url ...]"
+`diff` exits nonzero for drift. It has no synthesis flags. Use `compile --dry-run`
+with the actual compile options to preview a project that includes synthesized code.
+
+## Test
+
+For a running FastAPI project with its test dependencies installed and isolated admin
+access configured, run the following command.
+
+```bash
+vowfox test --out library --profile smoke --server-url http://localhost:8000
 ```
 
-- `--out <dir>` / `-o`: directory containing the previously emitted project
-  (required). `test` globs `tests/run_conformance.*` and dispatches to the
-  single file it finds; the file's shebang line declares the interpreter
-  (`#!/usr/bin/env python3` / `node` / `bash`), so the wrapper carries no
-  per-language mapping.
-- `--profile <name>`: conformance profile, one of `smoke` (fast), `thorough`
-  (default), or `exhaustive` (multi-minute). Forwarded to the runner as
-  `argv[1]` and as `SPEC_TEST_PROFILE`.
-- `--server-url <url>`: base URL for the service under test. **Optional**;
-  if omitted, each runner picks its own per-target default
-  (`http://localhost:8000` for python-fastapi, `http://localhost:8080` for
-  ts-express / go-chi). When set, exported as `SPEC_TEST_BASE_URL`. The
-  service must be running with the same `ADMIN_TOKEN` that is exported to the
-  runner, so it can authenticate against `/admin/reset` between phases.
-- `--runner-bin <path>`: override the interpreter read from the runner's
-  shebang.
-
-`test` is a thin uniform wrapper around the per-target runner that
-`compile` emits, with the same exit-code contract (0 / 1 / 2) and the same
-`SPEC_TEST_*` env-var contract across all three languages. The runner
-itself is part of the [generated test suite](/pipelines/test-generation).
-For a project compiled with `--no-tests`, `test` exits 2 with a hint to
-re-compile.
-
-## `verify` flags
-
-See [Verification Pipeline](/pipelines/verification) for the full reference.
-The most useful flags for CI:
-
-- `--timeout <ms>`: per-check Z3/Alloy timeout (default 30000).
-- `--parallel <n>`: number of concurrent checks (`0` for serial; default is
-  the host's available processors).
-- `--json` / `--json-out <path>`: emit a machine-readable report to stdout or
-  a file (suppresses text output). The `--dump-*` flags print the translation
-  and exit before the solver runs.
-- `--explain`: extract Z3 unsat cores and surface contributing spec spans on
-  failures.
-- `--dump-smt` / `--dump-alloy`: write the translated SMT-LIB or Alloy source
-  and exit without running the solvers.
-
-## `check` flags
-
-`check` is the cheapest stage: parse → IR → lint. It does not invoke Z3 or
-Alloy. Use it as a fast pre-commit gate.
-
-```text
-sbt "cli/run check fixtures/spec/url_shortener.spec"
-```
-
-## `inspect` flags
-
-`inspect` dumps internal compiler state for debugging.
-
-- `--format <fmt>`: `summary` (default), `json` (full IR + synthesis tally),
-  `ir` (raw IR `toString`), `dafny` (Dafny module skeleton), `dafny-prompt`
-  (LLM prompt material per LLM_SYNTHESIS operation).
-- `--operation <name>`: filter `dafny-prompt` to a single operation.
+The launcher finds `tests/run_conformance.py`, `.mjs` or `.sh` and invokes `python3`,
+`node` or `bash`. Use `--runner-bin` to override the interpreter. Profiles are `smoke`,
+`thorough` (default) and `exhaustive`. The name describes a test budget. Every run
+samples a finite set of cases. The default URL uses port 8000 for Python and 8080
+for Go and TypeScript.
 
 ## Exit codes
 
-| Code | Meaning | Where it comes from |
-| ---- | ------- | ------------------- |
-| `0` | Success. | All commands. |
-| `1` | Spec violation: parse error, type error, lint error, verification failure, or `diff` drift. | `check`, `verify`, `compile`, `diff`. |
-| `2` | Generation / translator error: dafny translate failure, missing `run_conformance.py`, infra failure during `test`, translator coverage gap. | `compile`, `test`, `verify`. |
-| `3` | Backend or test failure: Z3/Alloy backend crash, conformance test failure (`pytest` non-zero). | `verify`, `test`. |
-| `4` | Trust limitation: a check completed but used a soundness-limited approximation. | `verify`. |
+| Code | Meaning | Example |
+| --- | --- | --- |
+| 0 | Command completed successfully | All scheduled checks passed. |
+| 1 | Violation or ordinary command failure | Invalid spec, failed or unknown check, file drift, failed conformance test or exhausted synthesis budget. |
+| 2 | Translation limit | A check could not be encoded or a candidate failed a structural check. |
+| 3 | Backend failure | Solver, provider, cache or runner infrastructure failed. |
+| 4 | Trust limit | Verification skipped a check outside the supported translation boundary. |
 
-CI consumers can treat `0` as pass, `1` as user error to surface verbatim,
-`2` and `3` as infrastructure problems requiring a retry or operator
-intervention, and `4` as a soft warning.
+For a mixed verification report the priority is backend failure, violation or unknown,
+translation limit, then trust limit. A skipped check can leave the JSON field `ok`
+true. Read the [diagnostic categories](/pipelines/verification/diagnostics) and the
+[exit mapping](https://github.com/HardMax71/vowfox/blob/main/modules/cli/src/main/scala/vowfox/cli/ExitCodes.scala)
+before setting a CI policy.
 
 ## Environment variables
 
-| Variable | Effect |
-| --- | --- |
-| `NO_COLOR` (any non-empty value) | Disable ANSI color in `--color=auto` mode. Honors [no-color.org](https://no-color.org). |
-| `CLICOLOR_FORCE` | Force color even when stderr is not a TTY. |
-| `DAFNY_BIN` | Default path for the Dafny binary used by `compile --with-synthesis` and `synth verify`. |
-| `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` | Required by `synth try` / `synth verify` for LLM calls. |
-| `SPEC_TEST_BASE_URL`, `SPEC_TEST_PROFILE` | Set by `test` when launching `run_conformance.py`; can also be exported manually if invoking the runner directly. |
+`NO_COLOR` and `CLICOLOR_FORCE` affect automatic color selection. `DAFNY_BIN` sets
+the Dafny executable. Set the appropriate provider variable (`ANTHROPIC_API_KEY`
+or `OPENAI_API_KEY`) only for synthesis requests. The test launcher sets
+`VOWFOX_TEST_PROFILE` and passes an explicit server URL as `VOWFOX_TEST_BASE_URL`.
+The runner and disposable test server need matching `ADMIN_TOKEN` values.

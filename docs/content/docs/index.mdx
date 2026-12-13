@@ -1,352 +1,86 @@
 ---
 title: Introduction
-description: Vowfox checks behavioral specifications and generates REST services in Python, Go, and TypeScript.
+description: Describe the rules of a service, check them and generate a REST project.
 ---
 
-import { Check, Minus, CircleX } from 'lucide-react';
+A library lends copy 7 to Ann. Ben wants to borrow the same copy. Who should the desk
+turn away, and what should it remember after Ann returns the book?
 
-<div className="not-prose mb-12 mt-2">
-  <h1 className="text-center text-4xl font-bold tracking-tight sm:text-5xl">Vowfox</h1>
-  <div className="mx-auto mt-4 max-w-2xl text-center text-base leading-relaxed text-fd-muted-foreground sm:text-lg">
-    Write a behavioral specification. Vowfox checks it with Z3 and Alloy, then
-    generates a REST service and conformance tests in Python, Go, or TypeScript.
-  </div>
-  <div className="mt-5 text-center text-sm">
-    <a className="underline underline-offset-4 hover:text-fd-primary" href="https://github.com/HardMax71/vowfox">GitHub</a>
-    <span className="mx-2 text-fd-muted-foreground">·</span>
-    <a className="underline underline-offset-4 hover:text-fd-primary" href="/install">Install</a>
-    <span className="mx-2 text-fd-muted-foreground">·</span>
-    <a className="underline underline-offset-4 hover:text-fd-primary" href="/spec-language">Spec language</a>
-    <span className="mx-2 text-fd-muted-foreground">·</span>
-    <a className="underline underline-offset-4 hover:text-fd-primary" href="/pipelines/verification">Verification</a>
-  </div>
-</div>
+Vowfox lets you write the rules of a service in a `.spec` file. You can check the rules
+for contradictions, generate a REST project and test the running service. The goal is
+to keep the decisions you made about behavior visible all the way from a conversation
+with the librarian to the code that handles a request.
 
-## Spec -> Verify -> Emit
+<Cards>
+  <Card title="Open the playground" href="/playground?example=library-loans&mode=check">
+    Edit the loan rules and see the compiler's response.
+  </Card>
+  <Card title="Install the CLI" href="/install">
+    Run checks locally or in a GitHub Actions workflow.
+  </Card>
+</Cards>
 
-A trimmed view of `fixtures/spec/url_shortener.spec`, the verifier's check list,
-and an excerpt of the FastAPI router emitted for the Python target (chi and
-Express render the same spec into their own stacks), all from one `compile`
-invocation:
+## Read one operation
 
-<div className="not-prose my-6 grid gap-4 lg:grid-cols-2">
-  <div className="flex flex-col overflow-hidden rounded-xl border bg-fd-card shadow-sm">
-    <div className="border-b bg-fd-muted/40 px-4 py-2 font-mono text-xs text-fd-muted-foreground">
-      url_shortener.spec
-    </div>
-
-<div className="flex-1 [&_figure]:m-0 [&_figure]:h-full [&_figure]:rounded-none [&_figure]:border-0 [&_figure]:shadow-none [&_pre]:h-full">
+In [library-loans.spec](/examples/library-loans.spec), the loan map is keyed by copy
+number. Each entry records who has that copy. Here is the full borrowing rule from
+the file.
 
 ```spec
-service UrlShortener {
-  type ShortCode = String where
-    len(value) >= 6 and len(value) <= 10
-
-  entity UrlMapping {
-    code: ShortCode
-    url: String where isValidURI(value)
-    click_count: Int where value >= 0
-  }
-
-  state {
-    store: ShortCode -> lone String
-    metadata: ShortCode -> lone UrlMapping
-  }
-
-  operation Shorten {
-    input:  url: String
-    output: code: ShortCode
-
-    requires: isValidURI(url)
-    ensures:
-      code not in pre(store)
-      store' = pre(store) + {code -> url}
-  }
-
-  invariant metadataConsistent:
-    dom(store) = dom(metadata)
+operation Borrow {
+  input: copy: CopyId, reader: ReaderId
+  output: loan: Loan
+  requires:
+    copy in copies
+    reader in members
+    copy not in loans
+  ensures:
+    loan.id = copy
+    loan.borrower = reader
+    loans' = pre(loans) + {copy -> loan}
+    members' = members
+    copies' = copies
 }
 ```
 
-</div>
-  </div>
-  <div className="flex flex-col overflow-hidden rounded-xl border bg-fd-card shadow-sm">
-    <div className="border-b bg-fd-muted/40 px-4 py-2 font-mono text-xs text-fd-muted-foreground">
-      verify
-    </div>
-    <div className="flex flex-1 flex-col p-4 font-mono text-xs leading-relaxed">
-      <div className="text-fd-muted-foreground">$ vowfox verify url_shortener.spec</div>
-      <div className="mt-2 space-y-0.5 text-fd-muted-foreground">
-        <div>Parsed in 3ms</div>
-        <div>Built IR in 2ms</div>
-        <div>Timeout: 5000ms</div>
-        <div>Alloy scope: 5</div>
-        <div>Max parallel: 8</div>
-      </div>
-      <div className="mt-3 space-y-1.5">
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> global <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Shorten.requires <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Shorten.enabled <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Shorten.preserves.<wbr/>allURLsValid <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Shorten.preserves.<wbr/>metadataConsistent <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Shorten.preserves.<wbr/>clickCountNonNegative <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Resolve.requires <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Resolve.enabled <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Resolve.preserves.<wbr/>allURLsValid <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Resolve.preserves.<wbr/>metadataConsistent <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Resolve.preserves.<wbr/>clickCountNonNegative <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Delete.requires <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Delete.enabled <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Delete.preserves.<wbr/>allURLsValid <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Delete.preserves.<wbr/>metadataConsistent <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> Delete.preserves.<wbr/>clickCountNonNegative <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> ListAll.requires <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> ListAll.enabled <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> ListAll.preserves.<wbr/>allURLsValid <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> ListAll.preserves.<wbr/>metadataConsistent <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-        <div className="flex items-start gap-2">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-500" />
-          <span><span className="text-fd-muted-foreground">[z3] [sound]</span> ListAll.preserves.<wbr/>clickCountNonNegative <span className="text-fd-muted-foreground">sat</span></span>
-        </div>
-      </div>
-      <div className="mt-auto border-t pt-3">
-        <div className="text-emerald-600 dark:text-emerald-400">✔ url_shortener.spec: 21/21 consistency checks passed (212ms)</div>
-        <div className="mt-1 text-fd-muted-foreground">exit 0</div>
-      </div>
-    </div>
-  </div>
-  <div className="flex flex-col overflow-hidden rounded-xl border bg-fd-card shadow-sm lg:col-span-2">
-    <div className="border-b bg-fd-muted/40 px-4 py-2 font-mono text-xs text-fd-muted-foreground">
-      app/routers/url_mapping.py (emitted)
-    </div>
+Read `requires` as the conditions at the desk. Ann must be a member. Copy 7 must
+exist and be available. Read `ensures` as the promise after a successful loan.
+A prime marks the new value. The update keeps the existing loans, so a reader with
+copy 8 still has it.
 
-<div className="[&_figure]:m-0 [&_figure]:rounded-none [&_figure]:border-0 [&_figure]:shadow-none">
+## See a rule fail
 
-```python
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
+[Open Verify](/playground?example=library-loans&mode=verify) and click Run. Then
+remove `reader in members` from `Borrow` and run again. The operation now admits a
+nonmember, but the service invariant still requires every borrower to be a member.
+Inspect the failed preservation check. Restore the condition or reset the draft.
 
-from app.database import get_session
-from app.schemas.url_mapping import (
-    ShortenRequest,
-    UrlMappingRead,
-)
-from app.services.url_mapping import UrlMappingService
+For a smaller example try [decrementing a counter at zero](/playground?example=broken_decrement&mode=verify).
+The counterexample shows both the starting and ending values.
 
-router = APIRouter(tags=["url_mapping"])
+## Inspect the project
 
+Download the [loan spec](/examples/library-loans.spec). From that directory run the
+following commands, or [generate the same project in the browser](/playground?example=library-loans&mode=compile&framework=fastapi&db=sqlite).
 
-@router.post("/shorten", status_code=201)
-async def shorten(
-    body: ShortenRequest,
-    session: AsyncSession = Depends(get_session),
-) -> UrlMappingRead:
-    svc = UrlMappingService(session)
-    return await svc.shorten(body)
-
-
-@router.get("/{code}", status_code=200)
-async def resolve(
-    code: str,
-    session: AsyncSession = Depends(get_session),
-) -> UrlMappingRead:
-    svc = UrlMappingService(session)
-    result = await svc.resolve(code)
-    if result is None:
-        raise HTTPException(status_code=404, detail="not found")
-    return result
+```bash
+vowfox check library-loans.spec
+vowfox verify library-loans.spec
+vowfox compile --framework fastapi --db sqlite --out library library-loans.spec
 ```
 
-</div>
-  </div>
-</div>
+Open `app/routers/loans.py` and follow the call to `app/services/loan.py`.
+`Lookup` reads the loan and `ReturnCopy` deletes it. `Borrow` still raises
+`NotImplementedError`. Verification examined the specification. You need to implement
+the missing behavior and test the service before anyone can borrow a book.
 
-If any check above had returned `unsat`, `compile` would exit non-zero and
-write nothing, not even an empty output directory. See
-[Verify-as-gate in `compile`](/pipelines/verification/compile-gate#verify-as-gate-in-compile).
+The [FastAPI guide](/targets/fastapi) also shows a difference between the generated
+OpenAPI schema and the handler. Compare it with [Go and chi](/targets/chi) or
+[TypeScript and Express](/targets/express). Each guide covers PostgreSQL, SQLite and MySQL.
 
-## What is a verifying compiler?
+## Where to go next
 
-Most code generators are scaffolds. They turn a schema into boilerplate and
-trust you to keep the runtime correct by hand. A verifying compiler treats the
-specification as a logical theory instead. Each operation becomes a verification
-condition, a first-order formula that has to be unsatisfiable for the operation
-to preserve every invariant, and Z3 must settle all of them before a single file
-is written. That holds for every input the spec admits, not just the cases a
-test happens to hit: the emitted handlers cannot leave an invariant broken.
-
-## How Vowfox compares
-
-<div className="not-prose my-6 overflow-x-auto rounded-md border">
-  <table className="w-full border-collapse text-sm">
-    <thead>
-      <tr className="border-b bg-fd-muted/40 text-left">
-        <th className="p-3 font-medium">Capability</th>
-        <th className="p-3 font-medium">Vowfox</th>
-        <th className="p-3 font-medium">Hand-written</th>
-        <th className="p-3 font-medium">JHipster / scaffolds</th>
-        <th className="p-3 font-medium">PostgREST / Hasura</th>
-        <th className="p-3 font-medium">AI agent</th>
-      </tr>
-    </thead>
-    <tbody className="text-xs">
-      <tr className="border-b">
-        <td className="p-3">Pre/post-condition language</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3 text-fd-muted-foreground">in tests</td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3 text-fd-muted-foreground">prompt only</td>
-      </tr>
-      <tr className="border-b">
-        <td className="p-3">First-order invariant verification</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /> Z3</td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3 text-fd-muted-foreground">DB constraints only</td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-      </tr>
-      <tr className="border-b">
-        <td className="p-3">Bounded temporal &amp; powerset checks</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /> Alloy</td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-      </tr>
-      <tr className="border-b">
-        <td className="p-3">Refuses codegen on failed proof</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3"><Minus className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><Minus className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-      </tr>
-      <tr className="border-b">
-        <td className="p-3">Counterexample narration</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3 text-fd-muted-foreground">stack trace</td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-      </tr>
-      <tr className="border-b">
-        <td className="p-3">OpenAPI 3.1 emission</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3 text-fd-muted-foreground">manual</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3 text-fd-muted-foreground">ad hoc</td>
-      </tr>
-      <tr className="border-b">
-        <td className="p-3">Mechanically verified translator (Isabelle/HOL)</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /> Isabelle/HOL, zero sorry</td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-        <td className="p-3"><CircleX className="inline h-4 w-4 text-fd-muted-foreground" /></td>
-      </tr>
-      <tr>
-        <td className="p-3">Backend portability</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /> Python/FastAPI, Go/chi, TS/Express &times; Postgres/SQLite/MySQL</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-        <td className="p-3 text-fd-muted-foreground">Postgres-locked</td>
-        <td className="p-3"><Check className="inline h-4 w-4 text-emerald-500" /></td>
-      </tr>
-    </tbody>
-  </table>
-</div>
-
-## Behind the compiler
-
-Five stages run on every invocation: Parse (ANTLR4) -> IR Build ->
-Verify (Z3 + Alloy) -> Map (M1-M10 conventions) -> Emit (Handlebars). A sixth
-stage, Testgen (per-target native conformance suite), runs by default and is
-suppressed only when `--no-tests` is passed. Each stage returns `IO`;
-failures land in `Either[VerifyError, _]`.
-
-A static classifier routes each proof obligation to the solver that fits.
-Z3 owns first-order invariants and preservation; Alloy owns powerset (`^`)
-and `always`/`eventually`. The two coverage areas do not overlap, and a
-construct that falls outside both surfaces as a `translator_limitation`
-diagnostic rather than slipping through as a silent pass.
-
-Per-check timeouts run inside the solver. SIGINT propagates through fiber
-cancel to `Z3 Context.interrupt()`. `--parallel n` dispatches via
-`parTraverseN`.
-
-When `verify` succeeds, `compile` emits the full project for the chosen
-target: source tree, migrations, `openapi.yaml`, `Dockerfile`,
-`docker-compose.yml`, and a CI workflow (the FastAPI layout is `app/` +
-`alembic/`; chi and Express emit their own idiomatic trees). When `verify`
-fails, each failing check is rendered in prose: which operation, which
-invariant, which contributing field, with concrete pre and post values lifted
-from the solver model.
-
-`--dump-vc <dir>` writes per-check `.smt2` and `.als` files alongside
-`verdicts.json`. `--explain` extracts the Z3 unsat core and surfaces the
-contributing spec spans. The translator itself is proved correct in Isabelle/HOL,
-by `translate_soundness_standalone` (`DirectSound.thy`) and
-`cat_h_progress_and_preservation_direct` (`DirectPreservation.thy`), both closing
-with zero `sorry`.
+- The [language reference](/spec-language) explains declarations, contracts and diagnostics.
+- [Core](/design/architecture) follows a spec through verification, generation and testing.
+- [Research](/research/prior_art_and_rationale) asks what changes when Ben reserves the book.
+- The [roadmap](/roadmap) lists open work and links to the [repository](https://github.com/HardMax71/vowfox).

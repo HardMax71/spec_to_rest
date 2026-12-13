@@ -1,180 +1,85 @@
 ---
 title: Architecture
-description: Compiler internals, IR design, module layout, and shipped vs. planned scope
+description: Follow one operation from source text to a verification result and a generated project.
 ---
 
-## Technology stack
-
-The compiler runs on Scala 3.6.3. ANTLR4 (Java runtime) parses the input via
-`sbt-antlr4`. The effect runtime is [Cats Effect 3.7](https://typelevel.org/cats-effect/);
-every pipeline stage returns `IO` and the CLI runs as a `decline-effect` `CommandIOApp`
-(see [Concurrency and Cancellation](/pipelines/concurrency)).
-
-Constraint solving uses Z3 Java bindings via `tools.aqua:z3-turnkey` 4.13, which bundles
-`libz3` natively so no system install is required. A second Z3-vs-cvc5 cross-check job
-runs in CI ([#131](https://github.com/HardMax71/vowfox/issues/131)). Bounded model
-checking uses Alloy 6.2 (powerset + temporal `always`/`eventually`).
-
-Translator soundness is mechanically verified in an Isabelle/HOL session under
-`proofs/isabelle/SpecRest/`. The universal `translate_soundness_standalone` theorem
-closes with zero `sorry`; `Code_Target_Scala` extracts the verified translator and the
-canonical IR ADT to
-`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala`. The track
-pivoted from Lean 4 in [#193](https://github.com/HardMax71/vowfox/issues/193); IR
-canonicalized in [#202](https://github.com/HardMax71/vowfox/issues/202); the
-two-level IR collapsed into one verified `expr` in
-[#391](https://github.com/HardMax71/vowfox/issues/391).
-
-Code generation uses Handlebars templates (`handlebars.java`) for the
-`python-fastapi-postgres`, `go-chi-postgres`
-([#33](https://github.com/HardMax71/vowfox/issues/33)), and
-`ts-express-postgres` ([#35](https://github.com/HardMax71/vowfox/issues/35))
-targets. Test generation emits a native behavioral/stateful/structural conformance
-suite under `tests/` by default (opt out with `compile --no-tests`), in the target's
-own language (pytest+Hypothesis+Schemathesis / Vitest+fast-check / `go test`+rapid) via
-the `Backend.scala` seam, with the Python path held byte-identical as the differential
-oracle.
-
-Distribution is via GraalVM native-image (`sbt-native-image`), built by the `native.yml`
-workflow. The day-to-day entry point is `sbt cli/run ...`.
+Run `vowfox inspect library-loans.spec` on [the loan model](/examples/library-loans.spec).
+The summary calls `Borrow` a synthesis candidate. Run `compile` and you'll also find a
+route, a request type and a stub. To understand why, follow the decisions the compiler
+makes between the two commands.
 
 ## Compiler pipeline
 
-The `compile` pipeline is parse -> IR build -> verify -> convention map -> emit. Property-test
-generation runs as a sixth stage by default (opt out via `--no-tests`). The
-`--with-synthesis` flag invokes the M6 LLM-synthesis loop: `dafny verify`-driven CEGIS
-over LLM-generated bodies ([#28](https://github.com/HardMax71/vowfox/issues/28),
-[#29](https://github.com/HardMax71/vowfox/issues/29)) substitutes the verified
-Dafny output for the `raise NotImplementedError` stubs in the emitted project
-([#27](https://github.com/HardMax71/vowfox/issues/27)). Graduated fallback
-([#30](https://github.com/HardMax71/vowfox/issues/30)) and DafnyPro-style hint
-augmentation ([#229](https://github.com/HardMax71/vowfox/issues/229)) cover the
-cases where verification needs help. The standalone `synth verify` subcommand runs the
-same loop without committing changes back to a project tree.
-
 ```mermaid
-flowchart LR
-  Parse["Parse<br/>(ANTLR4)"] --> Build["IR build<br/>(Scala 3 ADT)"]
-  Build --> Verify["Verify<br/>(Z3 + Alloy)"]
-  Verify --> Map["Convention map<br/>(M1-M10)"]
-  Map --> Emit["Emit<br/>(Handlebars)"]
-  Map -.->|"default (--no-tests to skip)"| Tests["Testgen<br/>(native: pytest / Vitest / go test)"]
-  Map -.->|--with-synthesis| Synth["Synthesis<br/>(LLM + Dafny CEGIS)"]
+flowchart TD
+  A["Parse source"] --> B["Build service model"]
+  B --> C["Validate routes and security"]
+  C --> D{"Verification passes?"}
+  D -->|no| E["Report diagnostics"]
+  D -->|yes| F["Resolve conventions and target"]
+  F --> G["Render project and tests"]
+  H["Optional cached bodies"] --> G
+  G --> I["Preview or write files"]
 ```
 
-1. Parse. ANTLR4 grammar (`Spec.g4`) produces a CST that the builder lowers to a typed IR.
-   The parser auto-injects a short preamble (`isValidURI`, `isValidEmail`). See
-   [Parser Implementation Notes](/pipelines/parser-implementation).
-2. IR build. CST becomes `ServiceIR`, a Scala 3 enum/case-class ADT, with span tracking.
-3. Verify. `verify` runs structural lints (L01-L07; see
-   [structural lints](/spec-language#structural-lints)) and then translates each obligation
-   to either Z3 SMT-LIB or Alloy (non-overlapping routing) and checks it. The translator's
-   correctness is mechanically validated by the universal `translate_soundness_standalone`
-   theorem in `proofs/isabelle/SpecRest/soundness/DirectSound.thy`. The `compile` command
-   treats `verify` as a hard gate (`--ignore-verify` to bypass).
-4. Convention map. The convention engine applies M1-M10 operation-classification
-   rules; user-supplied `conventions { ... }` overrides win where present. See
-   [Convention Engine](/design/convention-engine).
-5. Emit. Handlebars templates produce the FastAPI project: `app/`, `db/`, `alembic/`,
-   `tests/`, `Dockerfile`, `docker-compose.yml`, `openapi.yaml`, `.github/workflows/ci.yml`,
-   `Makefile`, `pyproject.toml`.
-6. Testgen (default; opt out with `--no-tests`). Adds a conformance suite under
-   `tests/` derived from the same `requires`/`ensures`/`invariant` clauses, rendered in
-   the target's native language behind the `Backend.scala` seam (single shared
-   derivation, pluggable `ExprBackend`/`StrategyBackend`/`HarnessTemplates`); the Python
-   rendering is the byte-identical differential oracle. Coverage and skip rates are
-   asserted by `SkipRateProbeTest`; per-language rendering parity by `BackendTest`.
+This is the default compile path. `--ignore-verify` bypasses the verifier. Run
+`check` separately for structural lints. `compile --with-synthesis` consumes cached
+work. It doesn't request a new implementation from a provider.
 
-## Internal representation
+## Source and service model
 
-The IR is a Scala 3 ADT (sealed abstract classes + final case classes) **extracted from
-Isabelle** by `Code_Target_Scala`. The source-of-truth definitions live in
-[`proofs/isabelle/SpecRest/core/IR.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/core/IR.thy)
-and are extracted to
-[`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala)
-on every `isabelle build SpecRest`.
+[Spec.g4](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/main/antlr4/Spec.g4)
+defines the language. ANTLR generates a Java parser. A Scala builder turns each rule
+context into part of the service's intermediate representation (IR).
+[Parser notes](/pipelines/parser-implementation) show how the builder sees
+`copy not in loans` and the following postconditions.
 
-There is one expression datatype: `expr`, 27 constructors covering the full input
-language (`BoolLitF`, `IntLitF`, `IdentifierF`, `BinaryOpF(op, l, r, span)`, `UnaryOpF`,
-`QuantifierF`, `WithF`, `LambdaF`, `MapLiteralF`, `SetComprehensionF`, and so on),
-mutually recursive with `field_assign`, `map_entry`, and `quantifier_binding`. The
-parser emits it and every consumer module reads it. Until
-[#391](https://github.com/HardMax71/vowfox/issues/391) the repo carried a second,
-23-constructor subset datatype plus a `lower` projection between the two; that twin
-pipeline is gone. The verified subset is now carved out by the extracted translator
-itself: `translate :: String.literal list => expr => smt_term option` (the first
-argument is the service's enum names) returns `Some` exactly on the subset the
-soundness theorem covers, and the extracted `trustGlobal` / `trustRequires` /
-`trustEnabled` / `trustPreservation` classifiers drive the per-check `trust` dimension
-from that same boundary. The capstone theorem is `translate_soundness_standalone` in
-`proofs/isabelle/SpecRest/soundness/DirectSound.thy`; see
-[Isabelle proofs, session layout](/design/isabelle-proofs/session-layout).
+The [IR definitions](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/core/IR.thy)
+live in Isabelle. The Scala build uses the checked-in export
+`modules/ir/src/main/scala/vowfox/ir/generated/VowfoxGenerated.scala`.
+The module also contains naming utilities and JSON codecs. Use
+`inspect --format json` for machine-readable data and `inspect --format ir` when
+debugging individual constructors.
 
-The top-level `service_ir` plus the `*_decl` sub-declarations (`entity_decl`,
-`field_decl`, `operation_decl`, `invariant_decl`, `function_decl`, `predicate_decl`,
-`transition_decl`, `conventions_decl`, `state_decl`, ...) carry the surrounding
-declaration shape; constructors keep a `Full`/`F` suffix (`ServiceIRFull`,
-`FieldDeclFull`, `BoolLitF`). Extracted case-class fields are positional letters (`a`,
-`b`, `c`, ...) since the extractor doesn't preserve English names, but named selector
-functions (`svcName`, `svcOperations`, `fldName`, ...) are extracted alongside, so
-hand-written code never needs the letter mapping.
+## Checks and proofs
 
-The same IR feeds the verifier (Z3 + Alloy translators), the convention engine, the codegen,
-and the testgen. IR canonicalization shipped
-in [#202](https://github.com/HardMax71/vowfox/issues/202); the one-IR collapse
-in [#391](https://github.com/HardMax71/vowfox/issues/391).
+`check` validates conventions, routes and security and runs the
+[structural lints](/spec-language#structural-lints). `verify` plans checks for
+consistency, preconditions, enabled operations, invariant preservation and temporal
+clauses. The [verification guide](/pipelines/verification) covers backend choice,
+including the difference between finding a witness and ruling out a counterexample.
 
-## Project layout
+The [soundness theorem](/research/translator_soundness/theorem) concerns the translation
+of expressions to abstract SMT terms under stated assumptions. The parser, construction
+of complete queries, concrete solver calls and generated service have separate
+correctness concerns. See [the proof sessions](/design/isabelle-proofs/session-layout)
+when changing the translation.
 
-```tree
-modules/
-├── ir/         # IR ADT (Isabelle-extracted SpecRestGenerated.scala), circe Serialize, PrettyPrint, VerifyError
-├── parser/     # ANTLR4 grammar, Parse, Builder, Preamble injection
-├── lint/       # Structural lints L01-L07
-├── convention/ # M1-M10 classifier, naming, path, schema, validate, Builtins registry (single source of truth for spec-language builtin functions)
-├── profile/    # Deployment profiles, type mapping, annotation
-├── verify/     # Z3 + Alloy translators, backends, Consistency, Diagnostic, Narration
-├── codegen/    # Engine (handlebars.java), Emit, OpenAPI, Alembic
-├── testgen/    # Backend seam (ExprBackend/StrategyBackend/HarnessTemplates), Strategies, Stateful/Structural/Behavioral + Ts*/Go* emitters; dispatches builtin calls through convention.Builtins
-├── synth/      # LLM integration, PromptBuilder, DiffChecker, DafnyVerifier, CegisLoop, Cache, Tracker
-├── cli/        # decline-effect CommandIOApp: check / inspect / verify / compile / synth try / synth verify
-└── bench/      # JMH benchmarks (ParallelVerifyBench, parallel verify CSV golden)
+## From model to files
 
-proofs/
-└── isabelle/   # Isabelle/HOL session: IR, Semantics, Smt, Translate, Soundness, Codegen
-```
+The [convention engine](/design/convention-engine) derives the method, path, status,
+storage model and synthesis strategy. The profile supplies framework-specific choices.
+The code generator combines them with templates, migrations and optional translated
+Dafny methods. The [test generator](/pipelines/test-generation) adds conformance
+files unless you pass `--no-tests`.
 
-Each module is a separate sbt subproject with test isolation; `sbt <module>/test` runs one
-module's tests. Every public entry point in `verify/` returns `IO[Either[VerifyError, _]]`.
+For `Borrow` those choices yield `POST /loans` and a table. The existence of the
+route tells us nothing about whether membership is checked. Inspect the
+[handler and schema](/targets/fastapi#http-contract) before testing the behavior.
 
-## Effect system layer
+## Where to make a change
 
-Every IO-returning stage (parse, IR build, Z3/Alloy translation, backend `check`, top-level
-`Consistency.runConsistencyChecks`) composes via `IO.flatMap`, and the whole pipeline is one
-fiber tree rooted at `CommandIOApp.main`. Backends are acquired as `Resource[IO, _]` so
-finalizers run on success, failure, and cancellation alike. The `--parallel` flag maps to
-`parTraverseN(n)`; `--timeout` is enforced natively inside each backend (Z3's `timeout`
-solver param; Alloy's `Future.get(timeout, ...)`). See
-[Concurrency and Cancellation](/pipelines/concurrency) for the full model, JMH numbers,
-and the cancellation contract.
+| Change | Start under `modules/` | Check next |
+| --- | --- | --- |
+| New syntax | `parser`, `ir` | Source locations, codecs and language examples |
+| New diagnostic | `lint` or `verify` | CLI exit status and JSON reports |
+| New HTTP default | `convention`, `profile` | Routes, OpenAPI and test expectations |
+| A change to generated SQL | `codegen` | [Migrations](/pipelines/migrations) and all three dialects |
+| A new proof obligation for a body | `dafny`, `synth` | [Method contracts](/synth/realizability) and caches |
+| A new test strategy | `testgen` | Skip ledger and native runners |
+| Parallel scheduling | `verify`, `cli` | [Resource lifetime](/pipelines/concurrency) and `bench` |
 
-## CI surface
-
-Ten workflows live under `.github/workflows/`:
-
-| Workflow                | What it gates                                                                  |
-|-------------------------|--------------------------------------------------------------------------------|
-| `ci.yml`                | full `sbt test` matrix + cvc5 cross-check on a curated subset                  |
-| `isabelle-build.yml`    | `isabelle build SpecRest`: universal soundness theorem + extracted Scala drift gate |
-| `mutation-testing.yml`  | `mutmut` against the generated Python services for selected fixtures           |
-| `bench.yml`             | JMH parallel-verify regression vs. golden CSV                                  |
-| `native.yml`            | GraalVM native-image build smoke                                               |
-| `docs.yml`              | Fumadocs production build + link check                                         |
-| `quality.yml`           | scalafmt, scalafix, wartremover, coverage floor                                |
-| `dependency-submission.yml` / `branch-name.yml` / `lint-workflows.yml` | repo hygiene |
-
-## Roadmap status
-
-For the project-level phase ledger, the per-program milestone history (M_CE.\* / M_L.\*
-/ M5.\* / M6.\*), the verifier capability inventory, and the closed-not-planned
-decisions, see **[Roadmap](/roadmap)**. Architecture stays scoped to system design.
+[build.sbt](https://github.com/HardMax71/vowfox/blob/main/build.sbt) records the
+module dependencies, compiler options and native image settings. The `arch` tests
+check architectural restrictions. Start with a focused module test, then run
+`sbt test` to exercise the boundaries between modules.

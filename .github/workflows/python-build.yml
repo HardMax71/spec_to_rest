@@ -5,17 +5,17 @@ on:
     paths:
       - ".github/workflows/python-build.yml"
       - "build.sbt"
-      - "modules/profile/src/main/scala/specrest/profile/Targets.scala"
-      - "modules/profile/src/main/scala/specrest/profile/Registry.scala"
-      - "modules/profile/src/main/scala/specrest/profile/TypeMap.scala"
-      - "modules/profile/src/main/scala/specrest/profile/Annotate.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/python/**"
-      - "modules/codegen/src/main/scala/specrest/codegen/Emit.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/Compose.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/ComposeYaml.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/EnvExample.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/migration/**"
-      - "modules/codegen/src/main/scala/specrest/codegen/alembic/**"
+      - "modules/profile/src/main/scala/vowfox/profile/Targets.scala"
+      - "modules/profile/src/main/scala/vowfox/profile/Registry.scala"
+      - "modules/profile/src/main/scala/vowfox/profile/TypeMap.scala"
+      - "modules/profile/src/main/scala/vowfox/profile/Annotate.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/python/**"
+      - "modules/codegen/src/main/scala/vowfox/codegen/Emit.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/Compose.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/ComposeYaml.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/EnvExample.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/migration/**"
+      - "modules/codegen/src/main/scala/vowfox/codegen/alembic/**"
       - "modules/codegen/src/main/resources/templates/python/fastapi/**"
       - "modules/testgen/src/main/**"
       - "fixtures/spec/url_shortener.spec"
@@ -27,13 +27,13 @@ on:
     paths:
       - ".github/workflows/python-build.yml"
       - "modules/codegen/src/main/resources/templates/python/fastapi/**"
-      - "modules/codegen/src/main/scala/specrest/codegen/python/**"
-      - "modules/codegen/src/main/scala/specrest/codegen/Compose.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/ComposeYaml.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/EnvExample.scala"
-      - "modules/codegen/src/main/scala/specrest/codegen/migration/**"
-      - "modules/codegen/src/main/scala/specrest/codegen/alembic/**"
-      - "modules/profile/src/main/scala/specrest/profile/Targets.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/python/**"
+      - "modules/codegen/src/main/scala/vowfox/codegen/Compose.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/ComposeYaml.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/EnvExample.scala"
+      - "modules/codegen/src/main/scala/vowfox/codegen/migration/**"
+      - "modules/codegen/src/main/scala/vowfox/codegen/alembic/**"
+      - "modules/profile/src/main/scala/vowfox/profile/Targets.scala"
       - "modules/testgen/src/main/**"
 
 permissions:
@@ -204,8 +204,8 @@ jobs:
       - name: Run native conformance suite (smoke profile)
         working-directory: out
         env:
-          SPEC_TEST_BASE_URL: http://localhost:8080
-          SPEC_TEST_PROFILE: smoke
+          VOWFOX_TEST_BASE_URL: http://localhost:8080
+          VOWFOX_TEST_PROFILE: smoke
         run: uv run pytest tests/ -q
 
       - name: Server log (on failure)

@@ -1,92 +1,51 @@
 ---
-title: "Generated project"
-description: "What a compile run emits: the project layout, its infrastructure, and its observability"
+title: "What belongs in a generated project?"
+description: "Start with the change a developer needs to make after the first build."
 ---
 
-A `compile` run does not emit a single file; it emits a whole project, ready to run, test, and
-deploy. The exact files differ by target, and the per-target references under
-[deployment targets](/targets/python/fastapi/postgres) are the authoritative listing. This page is the shape they share and
-the infrastructure they carry.
+Imagine opening the library project for the first time. A librarian wants to find out who
+borrowed copy 7. A developer wants to know why the answer was 404. What needs to be
+in the directory for each of them to make progress?
 
-## What a project contains
+## Follow a request
 
-The application is laid out in the target's idiomatic style. The FastAPI target's URL shortener comes
-out like this:
+Start with the [loan model](/examples/library-loans.spec). The operation is called
+`Lookup`. The HTTP client knows it as `GET /loans/7`. The database knows about the row
+with `id = 7`. The useful property of the generated project is that a developer can trace
+one question through all three representations.
 
-```text
-url_shortener/
-├── app/
-│   ├── main.py
-│   ├── config.py
-│   ├── database.py
-│   ├── db/base.py
-│   ├── models/url_mapping.py
-│   ├── schemas/url_mapping.py
-│   ├── services/url_mapping.py
-│   ├── routers/
-│   │   ├── url_mappings.py
-│   │   └── admin.py
-│   ├── security.py
-│   ├── pagination.py
-│   ├── redaction.py
-│   └── extensions/
-├── alembic/
-│   ├── env.py
-│   └── versions/001_initial_schema.py
-├── tests/
-│   ├── test_health.py
-│   └── test_log_redaction.py
-├── openapi.yaml
-├── Dockerfile
-├── docker-compose.yml
-├── docker-compose.staging.yml
-├── docker-compose.prod.yml
-├── .github/workflows/ci.yml
-├── Makefile
-├── .env.example
-├── pyproject.toml
-└── .spec-snapshot.json
+```mermaid
+flowchart TD
+  O["Lookup a copy"] --> H["Route and response schema"]
+  O --> M["Loan model and migration"]
+  H --> A["Handler and service method"]
+  M --> A
+  H --> T["Contract test"]
+  A --> T
 ```
 
-The layering is idiomatic for the target: configuration and database setup, the SQLAlchemy models,
-the Pydantic schemas, a service layer (where a synthesized or stubbed body lands), and the routers,
-including a bearer-guarded admin surface. `redaction.py` and `security.py` are the cross-cutting
-pieces. `extensions/` holds hand-written code, and `.spec-snapshot.json` records the last generation,
-so the next one can regenerate without clobbering either (see
-[regeneration](/research/code_generation_pipeline/regeneration)). The Go and TypeScript targets
-mirror the same separation in their own idioms.
+An API description can explain the shape of the response. A migration can explain which
+values the database accepts. A test can insert a loan, look it up, return the copy and
+look it up again. Each supplies a different piece of the explanation.
 
-## Infrastructure
+## Make the first failure useful
 
-The Dockerfile is multi-stage: a builder stage installs dependencies and builds, then a slim runtime
-stage copies only what runs and drops to a non-root user. It carries a `HEALTHCHECK` against the
-generated `GET /health` route. The `docker-compose.yml` wires the application to a PostgreSQL
-container with a health check, a one-shot migration runner, and a persistent volume, and the
-`.staging` and `.prod` variants layer environment-specific overrides on top.
+There are several ways the lookup can fail. The process might be down. The process
+might be up with no connection to the database. The database might be empty. Or the
+borrow operation might never have written the loan.
 
-A `.github/workflows/ci.yml` ships with the project: it stands up Postgres, lints, type-checks, runs
-the migrations, runs the test suite, runs the conformance suite against the live service, and builds
-and smoke-tests the image. The Makefile gives every target the same verbs, `run`, `test`, `lint`,
-`build`, `migrate`, `docker-up`, and `docker-down`, so moving between a Python, Go, or TypeScript
-project does not change the commands. The `.env.example` documents each variable the service reads,
-with safe defaults.
+That is why a useful starter project includes a way to run the database and migrations,
+a readiness check, a small example and a record of what still needs work. It should be
+possible to distinguish an empty database from an unfinished operation before reading
+the compiler source.
 
-## Observability
+## Decide what the developer owns
 
-Each service logs through structlog, and a
-redaction processor replaces any field the spec marks sensitive, or whose name matches a pattern like
-`password`, `api_key`, or `session_token`, with `***REDACTED***` before the line is written:
+The library might put its campus identity middleware around every route. It needs a
+place to keep that code when the next version of the spec adds `Reserve`. A good test
+for the project structure is to install that middleware, regenerate, and see exactly
+what changed.
 
-```json
-{ "event": "login_failed", "email": "a@b.com", "password": "***REDACTED***" }
-```
-
-`email` is not sensitive and passes through; `password` matches and is redacted. The generated
-`tests/test_log_redaction.py` locks that in. Three infrastructure routes ship alongside the spec
-routes: `GET /health` is the liveness signal the Dockerfile probes, `GET /ready` reports readiness
-by probing the database (200 or 503), and `GET /metrics` exposes
-Prometheus text format with `http_requests_total` and `http_request_duration_seconds`, labelled by
-method, route template, and status code. Tracing is generated but opt-in: with
-`OTEL_EXPORTER_OTLP_ENDPOINT` set, every request produces an OpenTelemetry server span named by
-its route template and exported over OTLP/HTTP (`OTEL_SERVICE_NAME` overrides the default service
-name); without it, nothing is wired and no exporter dials out.
+Compare the concrete layouts for [Python](/targets/fastapi), [Go](/targets/chi) and
+[TypeScript](/targets/express). [Template design](/research/code_generation_pipeline/templates)
+asks where their shared decisions should live.

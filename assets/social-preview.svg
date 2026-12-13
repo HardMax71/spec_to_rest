@@ -21,6 +21,6 @@
     </g>
   </g>
   <text x="640" y="456" text-anchor="middle" font-family="'DejaVu Sans Mono', 'Liberation Mono', monospace" font-size="92" font-weight="700" letter-spacing="-2" fill="#f8fafc">Vowfox</text>
-  <text x="640" y="518" text-anchor="middle" font-family="'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="33" fill="#cbd5e1">Compile formal specs into verified REST services</text>
+  <text x="640" y="518" text-anchor="middle" font-family="'DejaVu Sans', 'Liberation Sans', sans-serif" font-size="33" fill="#cbd5e1">Check service rules and generate a REST project</text>
   <text x="640" y="590" text-anchor="middle" font-family="'DejaVu Sans Mono', monospace" font-size="25" letter-spacing="2" fill="#64748b">Scala 3 &#183; Z3 &#183; Alloy &#183; Isabelle/HOL</text>
 </svg>

@@ -1,95 +1,49 @@
 ---
-title: "What can go wrong"
-description: "The classes of design defect a spec can hide, and why verification exists"
+title: "What can go wrong in a spec?"
+description: "Four ways to write a plausible rule that fails before anyone builds a service."
 ---
 
-A spec can typecheck cleanly and still describe something impossible, contradictory, or dead. Closing
-that gap, the one between a well-formed spec and a satisfiable one, is what the verification engine is
-for. It checks that the invariants can hold at all and that every operation preserves them, and when
-something is off it reports one of four design-error categories defined in
-[`modules/verify`](https://github.com/HardMax71/vowfox/tree/main/modules/verify). How it proves
-these is the [techniques](/research/spec_verification/techniques) page; the exact diagnostics and the
-CLI are the live [verification pipeline](/pipelines/verification).
+The librarian says every active loan has a member as its borrower. We check the database
+and find no exceptions. Then we learn there are no loans.
 
-## An operation that breaks an invariant
+That result tells us something true. It tells us very little about whether anyone can
+borrow a book. To review a spec, ask several smaller questions.
 
-The central check. For each operation the engine asks whether the precondition and the operation's
-effect together guarantee the invariants still hold afterward. When they do not, the operation can
-drive the service into a state the spec forbids.
+## Is any state possible?
 
-```spec
-operation Withdraw {
-  input: account_id: AccountId, amount: Money
-  requires: account_id in accounts
-  ensures:
-    accounts'[account_id].balance = accounts[account_id].balance - amount
-}
-```
+Imagine two rules. Every copy number must be positive. Every copy number must be
+negative. Can both hold? Yes, if the catalogue is empty. Add a third rule requiring
+at least one copy and there is no solution.
 
-If a service invariant says `balance >= 0`, this operation violates it: the `requires` checks only
-that the account exists, not that it holds enough, so a large `amount` drives the balance negative.
-The engine reports `invariant_violation_by_operation` with the offending operation and a
-counterexample state. The fix is in the spec, tighten the precondition to
-`amount <= accounts[account_id].balance`.
+The third rule supplies a *witness*, a copy to which the other two rules apply. When
+you expect a contradiction and the solver finds a model, inspect the sizes of the sets
+in that model. Try the experiment again with one member and one copy.
 
-## Invariants that contradict each other
+## Can the desk accept a request?
 
-```spec
-state { items: Item -> lone Price }
+Suppose `Reserve` requires both `copy in loans` and `copy not in loans`. Those two
+conditions already conflict. Now try something subtler. Require that a loan exists
+and its borrower is a nonmember. That is a possible entry in a map until we add the
+invariant that every borrower is a member.
 
-invariant: all i in items | items[i] > 100
-invariant: all i in items | items[i] < 50
-```
+Check the preconditions alone, then check them together with the invariants. Even a
+successful second check leaves a question. Can a library starting with an empty loan
+book reach the state the solver picked?
 
-No price is both above 100 and below 50, so no valid state exists at all. Every operation preserves
-the invariants vacuously, and the service can never even be initialized. The engine reports
-`contradictory_invariants` rather than letting the contradiction hide behind vacuous proofs.
+## Is a result possible?
 
-## A precondition that can never hold
+Require that after `Return` there is no loan for copy 7. Also require the entire loan
+map to stay unchanged. Start with a valid loan for 7. No result can meet both promises.
 
-```spec
-operation Refund {
-  input: order_id: OrderId
-  requires:
-    orders[order_id].status = SHIPPED
-    and orders[order_id].status = CANCELLED
-}
-```
+An inconsistent promise is surprisingly easy to miss. If there are no allowed results,
+there are no allowed results that violate an invariant either. This is called a
+*vacuous* success.
 
-An order cannot be SHIPPED and CANCELLED at once, so the conjunction is unsatisfiable and `Refund` is
-dead, no input ever passes its gate. This is `unsatisfiable_precondition`, found by checking each
-`requires` for satisfiability on its own.
+## Does every allowed result keep the rules?
 
-## An operation that can never fire
+A loan desk can also make too few promises. Remove `reader in members` from `Borrow`.
+A nonmember can now ask for a loan, and the specified update puts that reader in the map.
+The resulting state breaks the membership rule.
 
-The subtler cousin: a precondition that is fine in isolation but contradicts the invariants on every
-reachable state.
-
-```spec
-invariant: all o in orders | o.status != FROZEN
-
-operation Thaw {
-  input: order_id: OrderId
-  requires: orders[order_id].status = FROZEN
-  ensures: orders'[order_id].status = ACTIVE
-}
-```
-
-Nothing is wrong with requiring a frozen order in the abstract, but the invariant guarantees no order
-is ever frozen, so no valid pre-state satisfies the precondition and `Thaw` can never run. The engine
-reports `unreachable_operation`, kept separate from the always-false case because the cause and the
-fix differ: relax the invariant or drop the operation.
-
-## What other tools catch
-
-These four are what the solver reports, and they are not the whole story. Type and scope errors, a
-multiplicity mismatch, an undeclared field, a primed variable in a global invariant, a quantifier
-over the wrong set, never reach the solver, because the typechecker rejects them first. The obvious
-smells are lint warnings rather than solver findings: an `ensures: true` that forgets to say
-anything, a tautological invariant like `all c in store | c = c`, an entity no operation ever touches.
-And some defects the engine does not catch at all yet, two operations that are secretly identical, an
-invariant strictly subsumed by another, a precondition stronger than the invariants require. Those
-need the cross-operation equivalence reasoning the current four checks do not attempt, so they stay
-design goals rather than shipped diagnostics. When the engine cannot decide a construct rather than
-disprove it, it says so outright, as a `translator_limitation` or `soundness_limitation`, never a
-false all-clear.
+Try a smaller [counterexample](/playground?example=broken_decrement&mode=verify) and
+follow [the solver questions](/research/spec_verification/techniques).

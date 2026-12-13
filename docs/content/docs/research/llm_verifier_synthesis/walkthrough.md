@@ -1,156 +1,72 @@
 ---
-title: "Walkthrough"
-description: "Synthesizing the URL shortener's Shorten operation, from skeleton to verified body"
+title: "Two implementations of Borrow"
+description: "A single change to a map update can erase every other loan. Try it in Dafny."
 ---
 
-This page follows one operation, `Shorten` from the URL shortener, through the whole loop: the
-generated skeleton, a first attempt the verifier rejects, two repairs, and the verified result.
+Ann wants copy 7. Ben already has copy 8. After the loan, the desk should be able to
+look up either reader. What would let us catch a program that remembers only Ann?
 
-## The spec
+## Start with the spec
+
+In [library-loans.spec](/examples/library-loans.spec), one line describes the whole
+map after a successful call.
 
 ```spec
-operation Shorten {
-  input:  url: LongURL
-  output: code: ShortCode, short_url: String
-
-  requires:
-    isValidURI(url)
-
-  ensures:
-    code not in pre(store)
-    store' = pre(store) + {code -> url}
-    short_url = base_url + "/" + code
-    #store' = #pre(store) + 1
-    metadata'[code].url = url
-    metadata'[code].click_count = 0
-}
+loans' = pre(loans) + {copy -> loan}
 ```
 
-## The skeleton
+The new loan goes under the copy number. The old map supplies all the other entries.
+By contrast, `loans'[copy] = loan` alone would allow the rest to disappear.
 
-`inspect --format dafny` turns the operation into a complete Dafny file. The spec-derived parts, the
-type predicates, the state class, and the method contract, are fixed; only the body is the model's to
-write. The pieces that matter here, with the full file living in `fixtures/golden/dafny/`:
+## Inspect the obligation
 
-```csharp
-type ShortCode = string
-predicate ShortCodeWhere(value: string)
-{ |value| >= 6 && |value| <= 10 && matches___a_zA_Z0_9___(value) }
+Open [the Dafny translation](/playground?example=library-loans&mode=dafny) and run it.
+Here is the part of the method that fixes the result and the state change.
 
-type LongURL = string
-predicate LongURLWhere(value: string) { |value| > 0 && isValidURI(value) }
-
-class ServiceState {
-  var store: map<ShortCode, LongURL>
-  var metadata: map<ShortCode, UrlMapping>
-  var base_url: BaseURL
-}
-
-predicate ServiceStateInv(st: ServiceState)
-  reads st
-{
-  (forall c :: c in st.store ==> isValidURI(st.store[c]))
-  && st.store.Keys == st.metadata.Keys
-  && (forall c :: c in st.metadata ==> st.metadata[c].click_count >= 0)
-}
-
-predicate isValidURI(x: string) { true }   // axiomatized placeholder
-
-method Shorten(st: ServiceState, url: LongURL) returns (code: ShortCode, short_url: string)
-  modifies st
-  requires ServiceStateInv(st)
-  requires LongURLWhere(url)
-  ensures code !in old(st.store)
-  ensures st.store == old(st.store)[code := url]
-  ensures short_url == old(st.base_url) + "/" + code
-  ensures |st.store| == |old(st.store)| + 1
-  ensures code in st.metadata && st.metadata[code].url == url
-  ensures code in st.metadata && st.metadata[code].click_count == 0
+```text
+  ensures loan.id == copy
+  ensures loan.borrower == reader
+  ensures st.loans == old(st.loans)[copy := loan]
+  ensures st.members == old(st.members)
+  ensures st.copies == old(st.copies)
   ensures ServiceStateInv(st)
-{
-  // YOUR CODE HERE
-}
 ```
 
-A few of the spec-to-Dafny moves show up here: `code not in pre(store)` is `code !in old(st.store)`,
-`store' = pre(store) + {code -> url}` is the map update `st.store == old(st.store)[code := url]`, and
-`#store'` is `|st.store|`. The refinement on `ShortCode` rides along as the `ShortCodeWhere`
-predicate, and `isValidURI` is axiomatized to `true`, a placeholder the verifier treats as opaque.
+The full declaration allows the method to modify `st`. Before it runs, the state must
+satisfy its invariant. Both identifiers must be valid, the copy and reader must exist,
+and the copy must have no current loan. The method can rely on those conditions.
+A caller has to establish them.
 
-## First attempt, and why it fails
+## Try it yourself
 
-Asked for a body, the model reaches for the obvious and hardcodes a code:
-
-```csharp
-{
-  code := "abcdef";
-  st.store := st.store[code := url];
-  short_url := st.base_url + "/" + code;
-}
-```
-
-The verifier rejects it:
+Download [borrow.dfy](/examples/borrow.dfy). It contains the generated declarations
+through `Borrow`, with this hand-written body. We left out the other operations to
+keep their empty bodies out of the result.
 
 ```text
-candidate.dfy(...): Error: a postcondition could not be proved on this return path
-  Related location: ensures code !in old(st.store)
+loan := Loan(copy, reader);
+st.loans := st.loans[copy := loan];
 ```
 
-A fixed string is not provably fresh: nothing rules out `"abcdef"` already being a key in
-`old(st.store)`, so the freshness postcondition fails. The body has not set the metadata entry
-either, but freshness is the first wall.
+Run `dafny verify borrow.dfy`. With Dafny 4.11.0 the file gives six verified and zero
+errors. These counts include supporting declarations. They count verification work,
+not library operations.
 
-## Second attempt
-
-The feedback says the code must be provably fresh, so the model switches to Dafny's assign-such-that:
-
-```csharp
-{
-  code :| code !in st.store;
-  st.store := st.store[code := url];
-  short_url := st.base_url + "/" + code;
-}
-```
-
-`code :| P` picks some value satisfying `P`, but Dafny will not take it on faith; it must first prove
-such a value exists, and it cannot:
+Now change the second line to start with an empty map.
 
 ```text
-candidate.dfy(...): Error: cannot establish the existence of LHS values that satisfy the such-that predicate
+st.loans := map[][copy := loan];
 ```
 
-Nothing in scope tells the verifier that the space of valid codes outruns any finite `store`.
+The same run gives five verified and one error. Dafny points to the equality with
+`old(st.loans)[copy := loan]`. It doesn't need us to suggest Ben. We can use his
+loan to explain the failure.
 
-## Third attempt, verified
+| Starting loans | Expected after Ann borrows 7 | Starting from an empty map |
+| --- | --- | --- |
+| None | 7 belongs to Ann | 7 belongs to Ann |
+| 8 belongs to Ben | 7 belongs to Ann, 8 to Ben | 7 belongs to Ann |
 
-The fix is a lemma supplying exactly that fact, called before the assign-such-that:
-
-```csharp
-{
-  FreshCodeExists(st.store);
-  code :| code !in st.store;
-  st.store := st.store[code := url];
-  st.metadata := st.metadata[code := UrlMapping(code, url, 0, 0)];
-  short_url := st.base_url + "/" + code;
-}
-
-lemma FreshCodeExists(m: map<string, string>)
-  ensures exists c :: c !in m
-{ /* the code space is unbounded; a finite map cannot hold all of it */ }
-```
-
-With the lemma in scope the existence obligation discharges. Inserting a fresh key gives
-`|st.store| == |old(st.store)| + 1` for free, the metadata assignment settles the two metadata
-clauses, and `ServiceStateInv` still holds because the new URL is valid and the key sets line up.
-Dafny reports no errors:
-
-```text
-Dafny program verifier finished with 2 verified, 0 errors
-```
-
-## Compiling the result
-
-Once a body verifies, the ghost parts, the lemma and any assertions, are erased, and the rest
-compiles to the target language. How a verified Dafny body becomes Python, Go, or TypeScript, and
-what the runtime needs, is on the [Dafny](/research/llm_verifier_synthesis/dafny) page. The
-convention engine then wraps that body in the HTTP handler, the validation, and the database calls.
+The second row is a useful regression test for the service too. A correct map update
+could still be followed by a database write that replaces the entire table.
+[What survives compilation?](/research/llm_verifier_synthesis/dafny#what-survives-compilation)

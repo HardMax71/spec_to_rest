@@ -1,54 +1,56 @@
 ---
-title: "The verified subset"
-description: "Which constructs the soundness theorem covers, and how their sorts are encoded"
+title: "Where the premises apply"
+description: "Distinguish readable syntax, a defined expression, successful translation and a checked query."
 ---
 
-The soundness theorem is conditional: it guarantees meaning preservation for any expression that
-`translate` actually handles. So the verified subset is not a separate type. It is the set of IR
-expressions `translate` accepts, and the progress half of the proof
-([`cat_h_progress_and_preservation_direct`](/research/translator_soundness/theorem)) pins it down
-exactly, every well-typed expression translates. An expression is in the subset precisely when the
-type checker accepts it.
+`holds[copy]` looks like an ordinary lookup. What value does it have if nobody has
+reserved that copy?
 
-## What it covers
+The [soundness theorem](/research/translator_soundness/theorem) starts with a successful
+evaluation. A useful review asks how that premise gets established at the point where
+the expression occurs.
 
-The subset started as a minimal first-ship set, a handful of boolean and integer operators, and was
-widened construct by construct until it covers every canonical fixture spec; the round-trip oracle
-test now exercises two dozen in-subset shapes end to end with none skipped, against a green proof
-build ([`STATUS.md`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/STATUS.md)).
-What is in:
+## Read the enclosing expression
 
-- boolean logic, and integer arithmetic with its comparisons
-- equality, and membership in a state relation
-- all four quantifier kinds (`all`, `some`, `no`, `exists`) over both enum domains and relation domains
-- state, including the pre- and post-state coupling that `pre(...)` and primed variables introduce
-- entity field access, enum members, and record updates
-- set and sequence operations, and cardinality on relations
-- the lifted builtins: string predicates like `matches`, and the integer functions behind durations
+Compare these two fragments.
 
-That breadth was a deliberate lifting campaign rather than a single design: each construct a real spec
-needed was added to the verified semantics and re-proved, instead of being left to a trusted fallback.
+```spec
+holds[copy] = reader
+```
 
-## What is out, and why that is safe
+```spec
+copy in holds implies holds[copy] = reader
+```
 
-A few constructs stay outside, the ones genuinely undecidable in first-order SMT (the powerset
-operator), the higher-order ones (arbitrary lambdas), and any not yet lifted. The safety comes from
-how the boundary is enforced. When `translate` meets an expression it does not handle, it returns
-`None`, and the verify layer turns that into an `unknown` verdict, never an `unsat`. An out-of-subset
-construct can only make the engine admit it cannot decide; it cannot produce a false all-clear. The
-soundness theorem together with this fail-closed boundary is what makes the in-subset guarantee
-unconditional.
+The second says what the rule demands when a hold exists. It lets us ask whether
+the translation respects the guard. If the encoding supplies a default reader for
+absent keys and tests the equality unconditionally, it has changed the rule. Include
+a case with an absent key alongside the usual cases for Ben and Ann.
 
-## How the sorts are encoded
+## Follow the decisions
 
-The encoding the proof reasons about, and the one the extracted translator emits, models each kind of
-value like this:
+| Step | Evidence to inspect |
+| --- | --- |
+| Read the source | The parser's expression tree and source location |
+| Resolve names and helpers | The expression after substitutions, including its binders |
+| Apply a theorem | The derivation or the specific evaluation and translation premises |
+| Construct a query | The declarations, domains, assumptions and goal |
+| Run a solver | Which backend ran, with what scope and outcome |
 
-- entities: an uninterpreted sort plus one accessor function per field (`Entity_field : Entity -> FieldSort`)
-- enums: an uninterpreted sort with a constant per member and a distinctness axiom
-- options: flattened to the inner type
-- sets: an SMT-LIB set sort with store and select
-- strings: an uninterpreted sort with a fresh distinct constant per literal
-- state relations: a pair of functions, `field_dom : K -> Bool` and `field_map : K -> V`
-- scalar state fields: a single constant function
-- the post-state: the same encoding under a `_post` suffix, toggled by the translator's state mode
+A list of supported keywords is a poor substitute for this trace.
+[Translate.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/semantics/Translate.thy)
+has rules for particular combinations of constructors. An enclosing operation can
+give a comprehension a useful translation even if the comprehension alone has none.
+
+## Keep alternative encodings visible
+
+An optional value needs a way to distinguish absence from a present value. A partial
+relation needs a domain and a way to look up its values. An enumeration needs enough
+constraints to exclude unintended values if the argument depends on exhaustiveness.
+Showing that its named constants are distinct only rules out collisions.
+
+A bounded search over sets can be useful on its own terms. Record its scope and
+assumptions separately from a proof about a translated term. See
+[the encoding reference](/pipelines/verification/encoding) for the concrete choices
+and [the IR decision](/research/translator_soundness/ir-canonicalization) for how
+to keep the input to each path visible.

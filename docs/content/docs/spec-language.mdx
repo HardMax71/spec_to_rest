@@ -1,111 +1,90 @@
 ---
-title: Spec Language Reference
-description: Live grammar, type system, and structural lints for the specification DSL
+title: Spec language reference
+description: Declare a service, describe valid states and specify what can change during an operation.
 ---
 
 ## Overview
 
-The spec language is a purpose-built DSL for describing REST service behavior formally. It combines
-ideas from Alloy (relational modeling), TLA+ (state machine semantics), and Dafny (pre/post
-conditions).
-
-Looking for the design rationale (why these constructs, what was surveyed, how the type system
-was chosen)? See the [spec language foundations](/research/spec_language_design/survey).
-
-The semantics on this page are English-prose. The matching formal denotational semantics
-ships in [`Semantics_Reference.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/semantics/Semantics_Reference.thy)
-(an `eval` mutual function block over the IR ADT), and the universal translator-soundness
-theorem (`translate_soundness_standalone`) closes in
-[`DirectSound.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/soundness/DirectSound.thy)
-with zero `sorry` over the verified subset. Production `verify` routes in-subset
-shapes through the Isabelle-extracted Scala translator at
-`modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala` ([#192](https://github.com/HardMax71/vowfox/issues/192)).
-For the trust-chain framing, the 2026 prior-art survey, and milestone history, see
-[Mechanically Verified Translator Soundness](/research/translator_soundness/theorem);
-issue [#88](https://github.com/HardMax71/vowfox/issues/88) (decomposed into
-M_L.0-M_L.4 + the [#170](https://github.com/HardMax71/vowfox/issues/170)
-global-proof umbrella) closed 2026-04-26, with the Isabelle/HOL pivot
-[#193](https://github.com/HardMax71/vowfox/issues/193) sealing the production cutover.
-
-The authoritative grammar lives at
-[`modules/parser/src/main/antlr4/Spec.g4`](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/main/antlr4/Spec.g4);
-when in doubt, that file wins over this prose.
+Read [library-loans.spec](/examples/library-loans.spec) alongside this page or
+[edit it in the playground](/playground?example=library-loans&mode=check).
+Examples below are fragments of a service. See the [grammar](/research/spec_language_design/grammar)
+for precedence and the [formal definitions](https://github.com/HardMax71/vowfox/tree/main/proofs/isabelle/Vowfox/semantics)
+for expression semantics.
 
 ## Core concepts
 
 ### Services
 
-A `service` is the top-level unit. Each service maps to one REST API.
+A file contains one `service`. Give the service, entities, type aliases, enums and
+operations names starting with an uppercase letter. Use lowercase initials for fields,
+parameters, functions and predicates. A line comment starts with `//`.
+
+The grammar accepts `import "path"` before the service. It records the path without
+loading declarations. Keep each file self-contained for now. The
+[sharing proposal](/research/spec_language_design/grammar#sharing-declarations-across-files)
+explains the intended resolution rules.
+
+### Entities and types
 
 ```spec
-service MyService {
-  // entities, enums, type aliases, state, operations, invariants, conventions
+type CopyId = Int where value > 0
+type ReaderId = Int where value > 0
+
+entity Loan {
+  id: CopyId
+  borrower: ReaderId
 }
 ```
 
-### Entities
-
-Entities define the data model. Each entity maps to a database table and a REST resource. Field
-constraints attach via a `where` clause rather than a default-value `=`. Per-entity `invariant:` clauses
-constrain the entity's own fields.
-
-```spec
-entity Url {
-  code: ShortCode
-  target: String where isValidURI(value)
-  click_count: Int where value >= 0
-
-  invariant: click_count >= 0
-}
-```
-
-Primitive types: `String`, `Int`, `Bool`, `Float`, `DateTime`, `Duration`, `UUID`. Collection
-constructors use `[ ]` (not `< >`): `Set[T]`, `Map[K, V]`, `Seq[T]`, `Option[T]`. User-defined
-`enum` and `entity` names are also valid types. Type aliases (`type ShortCode = String where ...`)
-let you name a constrained primitive once and reuse it.
+An alias gives a type a name. Inside a `where` condition, `value` is the proposed
+value. An entity groups fields and can have invariants of its own. `extends` names
+a parent entity. Use an `enum` for a fixed choice of cases. A declared refinement
+can have different coverage in the solver, request validator and database. Inspect
+each [generated representation](/design/convention-engine#library-examples).
 
 ### State
 
-The `state { ... }` block declares the named, mutable fields the operations read and write. State
-fields can be scalars, sets, sequences, or relations (`A -> [one|lone|some|set] B`).
-
 ```spec
 state {
-  store:    ShortCode -> lone String
-  metadata: ShortCode -> lone UrlMapping
-  base_url: String
+  loans: CopyId -> lone Loan
+  members: Set[ReaderId]
+  copies: Set[CopyId]
 }
 ```
 
-Inside `requires` / `ensures`, a bare state name (e.g. `store`) refers to the pre-state; a
-primed name (e.g. `store'`) refers to the post-state, following the TLA+ convention. `pre(e)`
-is an explicit pre-state cast for sub-expressions inside an `ensures` clause.
+A relation reads from left to right. `lone` means at most one result per key.
+`one` means exactly one, `some` at least one, and `set` any number. The declaration
+expresses the intended multiplicity. SQL constraints can enforce only part of it.
+
+Use `Set[T]` for distinct values, `Seq[T]` for an ordered sequence and `Map[K, V]`
+for keyed values. `Option[T]` can be `none` or `some(x)`. In the
+[copy model](/examples/library-copies.spec), a copy with no borrower still has a row.
+In the loan model, the absence of a loan is represented by a missing key.
 
 ### Operations
 
-Operations declare state transitions with pre/post conditions. There is **no** function-style
-signature; inputs and outputs go in their own clauses, and contract clauses use `requires:` /
-`ensures:` (with the colon).
-
 ```spec
-operation Shorten {
-  input:  url: String
-  output: code: ShortCode
-
+operation ReturnCopy {
+  input: copy: CopyId
   requires:
-    isValidURI(url)
-
+    copy in loans
   ensures:
-    code not in pre(store)
-    store' = pre(store) + {code -> url}
-    metadata'[code].url = url
-    metadata'[code].click_count = 0
+    loans' = loans - {copy}
+    copy not in loans'
+    members' = members
+    copies' = copies
 }
 ```
 
-`input:` and `output:` are optional comma-separated `name: type` lists.
-`requires:` lists preconditions; `ensures:` lists postconditions. Each takes
-one or more expressions, conjoined.
+`input` and `output` take comma-separated declarations. Each is optional. Conditions
+within `requires` or `ensures` are conjoined. The unprimed name denotes the old value.
+`pre(loans)` names it explicitly. `loans'` is the resulting value. Write equalities
+for fields that must stay unchanged, especially when comparing different backends.
+
+The first postcondition removes just one entry. The second makes the absence explicit
+and helps the [convention engine](/design/convention-engine) recognize deletion.
+A precondition describes an admitted call. Choose how your service handles a rejected
+call and test that separately.
 
 ### Security schemes
 
@@ -121,29 +100,23 @@ security {
 
 operation GetProfile {
   requires_auth: bearer, api_key
-
   output: profile: User
-
   ensures:
     true
 }
 ```
 
-Three scheme kinds exist. `Bearer` takes an optional `bearer_format`; `ApiKey`
-takes exactly one location argument (`header`, `query`, or `cookie`) whose value
-is the parameter name; `Basic` takes no arguments. A comma list in
-`requires_auth:` means the schemes are alternatives (a client may satisfy any
-one of them - OpenAPI security-array semantics). Operations without the clause
-are public. Referencing an undeclared scheme or declaring two schemes with the
-same name is a compile-time error.
+This fragment assumes a declared `User`. The tautology illustrates syntax only.
+A real lookup should relate the output to the authenticated user and stored profile.
 
-Operation classification and verification ignore auth: it changes neither the
-CRUD/synthesis routing nor the state-machine invariants the proofs cover. Codegen
-does consume it. Declared schemes emit into OpenAPI `securitySchemes`
-([#54](https://github.com/HardMax71/vowfox/issues/54)), and operations with
-`requires_auth:` are enforced by per-scheme Bearer/ApiKey/Basic guards in the
-generated FastAPI, Go/chi, and TS/Express services
-([#55](https://github.com/HardMax71/vowfox/issues/55)).
+`Bearer` accepts an optional `bearer_format`. `ApiKey` takes one of `header`, `query`
+or `cookie` with the corresponding name. `Basic` takes no arguments. A list of names
+gives alternatives. Omitting the clause leaves the operation public. `check` validates
+references and duplicate scheme declarations.
+
+Inspect the generated guards and OpenAPI security definitions. The state checker
+doesn't prove that the caller owns the supplied reader number. Connect the credential
+to the identity used in the rule before relying on an ownership check.
 
 ### Invariants
 
@@ -151,32 +124,38 @@ Invariants are properties that must hold across all states. The body comes after
 is no brace-block form. Invariants may be named or anonymous.
 
 ```spec
-invariant unique_codes:
-  all c1, c2 in dom(store) |
-    store[c1] = store[c2] implies c1 = c2
+invariant validLoans:
+  all c in loans | c in copies and loans[c].id = c and loans[c].borrower in members
 ```
 
-Quantifiers use the keywords `all`, `some`, `no`, `exists`. Bindings can be membership
-(`x in expr`) or type-named (`x: TypeName`). The body is separated from the bindings by a pipe
-(`|`) rather than a colon. Logical operators are word-form: `and`, `or`, `not`, `implies`, `iff`.
-Comparison is single `=` (`==` is invalid); inequality is `!=`.
+In this relation the binder `c` ranges over keys. Check membership before looking up
+a possibly absent key. Quantifiers include `all`, `some`, `no` and `exists`. A binding
+can use membership or a type name. Separate the body with `|`. Use `=` for equality,
+`!=` for inequality and `and`, `or`, `not`, `implies` and `iff` for logical expressions.
+
+A service invariant must hold before and after a valid step. A `fact` declaration
+and a transition's `when` guard need separate review. Neither should be assumed to
+constrain every verification query. See [verification limits](/roadmap#verification-capabilities).
 
 ### Functions and predicates
 
-User-defined helpers reduce duplication and feed both the verifier (inlined into VCs) and testgen
-(rendered as Python functions).
-
 ```spec
-function days_until(deadline: DateTime, now: DateTime): Duration =
-  deadline - now
-
-predicate is_active(u: User) =
-  u.status = Status.Active and u.deleted_at = none
+function successor(n: Int): Int = n + 1
+predicate positive(n: Int) = n > 0
 ```
 
-The standard preamble auto-injects two predicates so every spec can use them without declaring
-them: `isValidURI(s: String)` and `isValidEmail(s: String)`. Recognized built-ins translate
-directly into Python and SMT-LIB: `len`, `dom`, `ran`, `max`, `min`, `now`, `days`, `sum`.
+A function declares a result type. A predicate expresses a condition. The verifier
+can inline calls to user helpers. The parser supplies `isValidURI` and `isValidEmail`
+from its preamble when needed. Check support for individual calls in the target
+backend, particularly format predicates in [Dafny](/synth/realizability).
+
+### Transitions and time
+
+A `transition` names an entity and an enum-valued field, then lists changes such as
+`Available -> OnLoan via Borrow`. An optional `when` introduces a guard.
+`temporal` introduces a named temporal expression. Read the
+[encoding guide](/pipelines/verification/encoding) before interpreting `always` or
+`eventually` as statements about an execution.
 
 ## Structural lints
 
@@ -193,118 +172,83 @@ succeeds. Each diagnostic carries a stable code; warnings allow exit `0`, errors
 | L06  | error   | Mutually-recursive predicates / functions; verifier inlining would diverge            |
 | L07  | warning | Operation declares outputs but its success status resolves to `204 No Content`, so they never reach the response |
 
-L01 is intentionally narrow: it only fires on literals whose class admits no operator overload
-(e.g., `flag and 5`, `count + true`, `count > true`). The DSL uses `+`/`-` for set/map union and
-diff and `+` for string concatenation, so arithmetic-on-collection mismatches are not flagged
-without full type inference. A future ticket may add a richer typechecker.
+L01 catches cases such as `count + true`. Operator overloading makes other mistakes
+harder to diagnose. Passing `check` does not establish that every expression is
+well typed.
 
-L04 is a syntactic over-approximation of the broader "ambiguous dispatch" question. It catches
-duplicate-operation authoring bugs (same `input`/`output`, same `requires` modulo top-level `and`
-ordering and redundant `true` literals). It deliberately does **not** flag subsumption cases like
-`requires: true` against `requires: count > 0`; those are common idioms in correct specs (the
-caller picks the operation by name; ambiguity only matters at the dispatch layer). A SAT-based
-overlap check on `requires_A and requires_B` is candidate work for `verify` and is tracked
-separately.
+L04 compares signatures and normalized preconditions. Reordering top-level `and`
+terms or adding `true` may still trigger it. A broader condition that merely overlaps
+a stricter one is a different case.
 
-L07 resolves the success status the same way the convention engine does: a per-operation
-`http_status_success` override wins, otherwise the default follows from the resolved HTTP method
-and operation kind (DELETE and delete-like operations default to `204`). A single `Bool` output is
-exempt because that is the designed delete pattern: the flag selects 204-versus-404 and never
-becomes a response body. For anything else, set `<Op>.http_status_success = 200` in the
-`conventions` block.
+For L07 the operation's status override wins. A single `Bool` output is exempt because
+a deletion can use the flag to choose 204 or 404. When you need a response body,
+choose a status that allows it and inspect the generated handler.
 
 ## Test-generation coverage
 
-`vowfox compile` (test emission is on by default; opt out with `--no-tests`) walks
-each `ensures`/`requires`/`invariant` clause and translates it to a Python assertion. The translator covers every IR `Expr` constructor;
-no translator coverage gaps remain. Clauses that still emit a skip fall into one of three
-categories: (a) user errors in the spec, unbound identifier (typo), reserved-name
-binding, call to a function that's neither a built-in nor declared via
-`function`/`predicate`, wrong arity on a user-declared call; (b) `Quantifier` typed-bindings
-(`Colon`), which need type-name -> instance enumeration not yet wired; (c) parser-side
-gaps that surface as translation skips, currently the multi-clause `let ... in` body in
-ecommerce. Skipped clauses are recorded in `tests/_testgen_skips.json` and omitted from
-the generated tests rather than emitted as `pytest.skip` notes.
-
-| Translated | Remaining skip categories |
-|---|---|
-| literals, `Identifier`, `BinaryOp`, `UnaryOp` (Not / Negate / Cardinality / Power) | unbound identifier (typo) |
-| `Pre`, `Prime`, `FieldAccess`, `Index`, `EnumAccess` | reserved-name `Identifier` / `Let` / `Lambda` / `With` field |
-| `If`, `Let`, `SetLiteral`, `SeqLiteral`, `MapLiteral`, `Constructor`, `With` | `Quantifier` with `Colon` typing |
-| `Quantifier` (`All`/`Some`/`Exists`/`No` over `in`-bindings) | `Call` to an undeclared function (neither built-in nor in `ir.functions`/`ir.predicates`) |
-| `SetComprehension`, `Lambda`, `Matches`, `The`, `SomeWrap` | (none) |
-| recognized built-ins: `len`, `dom`, `ran`, `max`, `min`, `now`, `days`, `sum`, plus preamble `isValidURI` / `isValidEmail` and user-declared `function` / `predicate` calls | (none) |
-| bare enum-member identifiers resolve to string literals | (none) |
-
-Empirical skip rates on the canonical fixtures (locked in
-[`SkipRateProbeTest`](https://github.com/HardMax71/vowfox/blob/main/modules/testgen/src/test/scala/specrest/testgen/SkipRateProbeTest.scala)):
-`safe_counter` 60.0% (3 / 5), `url_shortener` 4.8% (1 / 21), `todo_list` 4.0% (2 / 50),
-`edge_cases` 10.3% (3 / 29) - all from unbacked scalar state the admin `/state`
-endpoint projects as null; `ecommerce` 6.6% (5 / 76, mostly unbacked-scalar + 2 from
-a parser scope leak); `auth_service` 9.8% (4 / 41, all unbacked scalar-state - `hash`,
-time-unit, and `recentFailedAttempts` builtins translate as of #307). See
-[Test Generation pipeline](/pipelines/test-generation) for the full surface.
+A valid expression can fail to become an executable assertion. For example, a test
+generator needs a way to enumerate instances for a type-bound quantifier. Missing
+bindings, unsupported calls and unobservable state can also prevent a check.
+Review `tests/_testgen_skips.json` alongside the emitted tests. The
+[coverage guide](/pipelines/test-generation/coverage-and-limits) distinguishes
+translation counts from execution.
 
 ## Convention overrides
 
-Default REST/DB mappings are overridden in a service-wide `conventions { ... }` block (per-operation
-`with` clauses are not part of the grammar). Each rule has the shape
-`Target.property [qualifier] = value`, where `qualifier` is a string literal used by
-`http_header` and `test_strategy`.
+Put overrides inside the service's `conventions` block. The last name after a
+dot is the property. A qualifier can come before it, as in `Borrow.reader.test_strategy`,
+or after it as a quoted string, as in `Borrow.test_strategy "reader"`. Choose one spelling
+per rule. Both identify the same input.
+
+Here are two extra rules for the [copy model](/examples/library-copies.spec).
 
 ```spec
 conventions {
-  Shorten.http_method         = "POST"
-  Shorten.http_path           = "/shorten"
-  Shorten.http_status_success = 201
-
-  Resolve.http_method         = "GET"
-  Resolve.http_path           = "/{code}"
-  Resolve.http_status_success = 302
-  Resolve.http_header "Location" = output.url
-
-  UrlMapping.db_table = "url_mappings"
-  UrlMapping.plural   = "url_mappings"
-  ShortCode.strategy  = "tests.strategies_user:short_code"
+  Copy.partial_index "held_for" = "held_for IS NOT NULL"
+  Borrow.reader.test_strategy = "live"
 }
 ```
 
 Each property applies to a specific target kind.
 
-**Operation**
+### Operation properties
 
 <TypeTable
   type={{
-    http_method: { type: 'enum', description: 'HTTP verb: GET, POST, PUT, PATCH, or DELETE.' },
-    http_path: { type: 'string', description: 'Route path; `{param}` placeholders allowed.' },
-    http_status_success: { type: 'int', description: 'Success status code; inferred from the operation classification when unset.' },
-    http_header: { type: 'string', description: 'Response header. Requires a header-name qualifier, e.g. `http_header "Location" = output.url`.' },
+    http_method: { type: 'enum', description: 'GET, POST, PUT, PATCH or DELETE.' },
+    http_path: { type: 'string', description: 'Start with a slash. Each {param} must name an input.' },
+    http_status_success: { type: 'int', description: 'Override the success status. The checker accepts integers from 100 to 599.' },
+    http_header: { type: 'expression', description: 'Qualify with a header name, as in Resolve.http_header "Location" = output.url.' },
+    test_strategy: { type: 'enum', description: 'Choose "live" or "redacted" for an operation input, as in Borrow.reader.test_strategy = "live".' },
   }}
 />
 
-**Entity**
+### Entity properties
 
 <TypeTable
   type={{
-    db_table: { type: 'string', description: 'Override the generated SQL table name.' },
-    db_timestamps: { type: 'bool', description: 'Toggle generated timestamp columns.' },
-    plural: { type: 'string', description: 'Pluralized URL segment and collection name.' },
-    partial_index: { type: 'string', description: 'Partial-index predicate; requires a column qualifier, e.g. `partial_index "active" = "active = true"`.' },
-    test_strategy: { type: 'string', description: 'Field-level Hypothesis strategy `"module:fn"`; requires a field qualifier (`Entity.test_strategy.field`). Also valid on operations.' },
+    db_table: { type: 'string', description: 'Override the SQL table name.' },
+    db_timestamps: { type: 'bool', description: 'Add or suppress automatic timestamp columns.' },
+    plural: { type: 'string', description: 'Accepted plural name. To change the route, set http_path on the operation.' },
+    partial_index: { type: 'string', description: 'Qualify the index with a column name and supply the predicate. Support depends on the SQL dialect.' },
+    test_strategy: { type: 'enum', description: 'Choose "live" or "redacted" for a field, as in User.password.test_strategy = "redacted".' },
   }}
 />
 
-**Type alias / Enum**
+### Type alias and enum properties
 
 <TypeTable
   type={{
-    strategy: { type: 'string', description: 'Hypothesis strategy `"module:symbol"` for generated values.' },
+    strategy: { type: 'string', description: 'Import a test data generator by its "module:symbol" name.' },
   }}
 />
 
-The `strategy` and `test_strategy` properties point testgen at user-supplied Hypothesis
-strategies. See
-[Test Generation pipeline, Custom strategies](/pipelines/test-generation) for the
-integration with the default-on test emission and the `--strict-strategies` CI gate.
+A [custom strategy](/pipelines/test-generation/strategies#custom-strategies)
+supplies values for a type. A [field override](/pipelines/test-generation/strategies#per-field-overrides)
+selects between generated values (`"live"`) and a placeholder (`"redacted"`).
+For an operation input the operation-specific setting wins over an entity rule
+with the same field name. Conflicting entity rules for that name are an error.
 
-See [Convention Engine](/design/convention-engine) for the full mapping rules.
+Run `vowfox check` to validate the property, target, qualifier and value. See
+the [Convention Engine reference](/design/convention-engine#override-system) for
+route validation and the effects of changing a success status.

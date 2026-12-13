@@ -25,6 +25,7 @@ project/project
 
 # Legacy local synth-cache scratch (committed cache now under fixtures/synth-cache)
 .spec-to-rest
+.vowfox
 
 # Editor / OS
 .DS_Store

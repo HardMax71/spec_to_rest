@@ -2,7 +2,7 @@ import { createOpenAPI } from "fumadocs-openapi/server";
 import type { OpenAPIV3_2, OperationItem } from "fumadocs-openapi";
 import { OpenAPIPage } from "./openapi-page";
 
-const SCHEMA_ID = "public/openapi/url_shortener.yaml";
+const SCHEMA_ID = "public/openapi/library-loans.yaml";
 
 const HTTP_METHODS = [
   "get",

@@ -1,0 +1,106 @@
+---
+title: Python with FastAPI
+description: Generate the loans API, choose a database and compare the OpenAPI contract with the Python service.
+---
+
+import { APIPage } from '@/lib/openapi';
+
+Download [library-loans.spec](/examples/library-loans.spec) and run this command in the
+download directory. You can also [generate the project in the playground](/playground?example=library-loans&mode=compile&framework=fastapi&db=postgres).
+
+```bash
+vowfox compile --framework fastapi --db postgres --out library-fastapi library-loans.spec
+```
+
+## Choose a database
+
+| `--db` | Async SQLAlchemy URL | What starts in Compose |
+| --- | --- | --- |
+| `postgres` | `postgresql+asyncpg://…@db:5432/library` | PostgreSQL, migrations, app |
+| `mysql` | `mysql+aiomysql://…@db:3306/library` | MySQL, migrations, app |
+| `sqlite` | `sqlite+aiosqlite:////data/library.db` | Migrations and app sharing `/data` |
+
+The generated `.env.example` gives the complete connection string. SQLite is the
+shortest path to a local experiment. Its `app/database.py` enables foreign keys
+on connection. The absolute path in the URL belongs to the container. Choose a
+writable path if you run Python on the host.
+
+To start a new local project with Docker Compose, run these commands once you have
+reviewed the generated files and selected a disposable database.
+
+```bash
+cd library-fastapi
+cp .env.example .env
+docker compose up --build
+```
+
+The migrations service runs `alembic upgrade head`. The app waits for it to finish
+and listens on port 8000. In another terminal try `curl http://localhost:8000/health`.
+
+## Follow a request
+
+Ann wants to borrow copy 7. The library stores one row per active loan, keyed by the
+copy number. Compare these files before adding any code.
+
+| File | Question to ask |
+| --- | --- |
+| `app/routers/loans.py` | What method, path, status and request type does the handler use? |
+| `app/schemas/loan.py` | What does Pydantic accept and what can it return? |
+| `app/services/loan.py` | Which state changes have bodies? |
+| `app/models/loan.py` | Which fields does SQLAlchemy persist? |
+| `alembic/versions/001_initial_schema.py` | What does the database enforce? |
+
+`Lookup` selects the row with `Loan.id == copy`. A missing row becomes 404.
+`ReturnCopy` deletes it, commits and checks the affected row count. The router returns
+204 on success. `Borrow` raises `NotImplementedError`. The declaration that the reader
+must be a member still needs an implementation and a source of membership data.
+
+## HTTP contract
+
+The emitted `openapi.yaml` describes `POST /loans` with a `LoanCreate` body
+(`borrower`) and a `LoanRead` response. The generated Python route takes a
+`BorrowRequest` (`copy` and `reader`) and declares a `None` return. An OpenAPI client
+built from the file would send the wrong body. Decide on the wire format, reconcile
+the schema and handler, and add an integration test that checks both directions.
+The same discrepancy in request fields appears in the Go and TypeScript projects.
+
+The reference below reads the [generated YAML](/openapi/library-loans.yaml).
+It includes infrastructure and admin paths. Compare this snapshot with the schema
+your running FastAPI app serves at `/openapi.json`.
+
+### Live OpenAPI reference
+
+<APIPage document="public/openapi/library-loans.yaml" />
+
+## Type mapping
+
+The copy ID and borrower both appear as Python `int`. In the PostgreSQL migration
+the ID is a `BigInteger` with automatic generation disabled, and the borrower is an
+`Integer`. The migration also checks positivity. Look at the actual DDL whenever
+you change a refinement or the database. The Python type alone cannot tell you
+the range of values the table accepts. See [migrations](/pipelines/migrations).
+
+## Extension points
+
+`app/main.py` calls `register(app)` from `app/extensions/__init__.py` before including
+the generated loan router. Use it for extra routes and middleware. Keep changes to
+the generated service under version control so that you can review regeneration.
+
+The emitted workflow installs dependencies with `uv sync --all-extras`, checks the
+app with Ruff and mypy and runs Alembic. Read `tests/test_behavioral_library.py`
+and `tests/test_stateful_library.py` before running pytest against a test database.
+
+## Before you deploy
+
+The project includes a Dockerfile, Compose files for local use, staging and production,
+and a GitHub Actions workflow. Read `.env.example` before you copy it to `.env`. The sample
+credentials and the hostname `db` are for the local Compose network. Check the volume
+mounts and run migrations against the same database the app uses.
+
+Probe `/health` for liveness, `/ready` for database readiness and `/metrics` for
+measurements. Test `Borrow`, `Lookup` and `ReturnCopy` in order with the same copy number.
+Then repeat the borrow while the loan is active. A green health check tells you nothing
+about that second borrow.
+
+Review the [generated tests](/pipelines/test-generation) and their `_testgen_skips.json`.
+Keep the admin reset and state endpoints isolated from live data.

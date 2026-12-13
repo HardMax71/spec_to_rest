@@ -1,8 +1,8 @@
-# Isabelle SpecRest: Speedup Log
+# Isabelle build measurements
 
-This file documents an end-to-end pass to speed up the build of `proofs/isabelle/SpecRest`. It is a
-working journal: every attempted change is logged with its measured impact and a verdict
-(**Completed / Failed / Dropped / Deferred**). Keep adding to it.
+These are historical measurements of individual changes. Session names, paths and export lists
+reflect the layout at the time of each experiment. Use the [current build instructions](README.md)
+to repeat an experiment on this checkout.
 
 ## Baseline (clean rebuild, local, 4 vCPU, Isabelle2025-2)
 
@@ -14,7 +14,7 @@ working journal: every attempted change is logged with its measured impact and a
 | `Soundness.thy` | 10.5 s    |
 | `Codegen.thy`   | 3.7 s     |
 | `Translate.thy` | 1.1 s     |
-| `SpecRest.thy`  | 0.2 s     |
+| `Vowfox.thy`    | 0.2 s     |
 
 **Total: 2 m 48 s wall, 5 m 05 s CPU, 20.0 s GC, parallelism factor 1.93.**
 
@@ -29,9 +29,9 @@ Empirical sweep (clean rebuilds, same box):
 
 **Conclusion (overturns the obvious guesses):** more cores and bigger heap each buy ~0 s. The
 dominant time is **single-threaded work inside the `fun` and `datatype` packages**: see the build
-log line `command "fun" running for 28.843s (line 144 of theory "SpecRest.Semantics")`. ~94 of the
-168 elapsed seconds (56 %) are inside three sequential package commands. Knobs that don't attack
-that work don't move the needle.
+log line `command "fun" running for 28.843s (line 144 of theory "Vowfox.Semantics")`. ~94 of the 168
+elapsed seconds (56 %) are inside three sequential package commands. Knobs that don't attack that
+work don't move the needle.
 
 ## Hot spots (with line refs)
 
@@ -126,24 +126,23 @@ Source: [Datatypes manual §"Selecting Plugins"](https://isabelle.in.tum.de/doc/
 **Verified Scala extraction is byte-identical** by running the CI drift check locally:
 
 ```text
-isabelle export -d proofs/isabelle/SpecRest -O ... -x 'SpecRest_Codegen.Codegen:code/*' SpecRest_Codegen
-diff -u modules/ir/.../SpecRestGenerated.scala $exported  →  DRIFT OK
+isabelle export -d proofs/isabelle/Vowfox -O ... -x 'Vowfox_Codegen.Codegen:code/*' Vowfox_Codegen
+diff -u modules/ir/.../VowfoxGenerated.scala $exported  →  DRIFT OK
 ```
 
-### Tier 2.1 follow-up: codegen datatypes (2026-06-25), **`SpecRest_Codegen` −11 s (~20 %)**
+### Tier 2.1 follow-up: codegen datatypes (2026-06-25), **`Vowfox_Codegen` −11 s (~20 %)**
 
-Tier 2.1 pruned the `IR` / `Semantics` / `Smt` datatypes but never reached the `SpecRest_Codegen`
+Tier 2.1 pruned the `IR` / `Semantics` / `Smt` datatypes but never reached the `Vowfox_Codegen`
 session: all **53** codegen datatypes still derived the full plugin set. Extended
 `(plugins only: code size)` to every one. Codegen uses no `quickcheck` / `nitpick` /
 `lift_definition` / `transfer_rule` and no local-datatype `map_/set_/rel_` BNF combinators
 (verified), so the skipped derivations are genuinely unused.
 
-| Metric                     | Before | After | Δ             |
-| -------------------------- | ------ | ----- | ------------- |
-| `SpecRest_Codegen` session | 51 s   | 40 s  | −11 s (~20 %) |
+| Metric                   | Before | After | Δ             |
+| ------------------------ | ------ | ----- | ------------- |
+| `Vowfox_Codegen` session | 51 s   | 40 s  | −11 s (~20 %) |
 
-`SpecRestGenerated.scala` byte-identical (the `code` plugin is kept, so code equations are
-unchanged).
+`VowfoxGenerated.scala` byte-identical (the `code` plugin is kept, so code equations are unchanged).
 
 ### Tier 2.2: `primrec` audit (2026-05-13), **negligible (in noise)**
 
@@ -273,7 +272,7 @@ first. Profiling beats guessing. Always extract the trace.
 
 ```bash
 # After a clean build, pull per-command timings from the session DB:
-DB="$HOME/.isabelle/Isabelle2025-2/heaps/polyml-*/log/SpecRest.db"
+DB="$HOME/.isabelle/Isabelle2025-2/heaps/polyml-*/log/Vowfox.db"
 sqlite3 "$DB" "SELECT writefile('/tmp/cmd.blob', command_timings) FROM isabelle_session_info LIMIT 1"
 zstd -dq /tmp/cmd.blob -o /tmp/cmd.yxml
 # YXML format: \x05 separates entries, \x06 separates k=v fields.
@@ -287,9 +286,9 @@ it from a failed perf-regression PR to see which command spiked without rebuildi
 ### Tier 2.4: Hand-written termination on `lower` (2026-05-13), **additional −11 s**
 
 After Tier 2.3, IR.thy became the new bottleneck at 52.7 s. The build log fingered
-`command "fun" running for 21.687s (line 319 of theory "SpecRest.IR")`: the `lower` /
-`lower_set_list` / `lower_with_assigns` mutually-recursive cluster that lowers `expr_full` to the
-verified-subset `expr`.
+`command "fun" running for 21.687s (line 319 of theory "Vowfox.IR")`: the `lower` / `lower_set_list`
+/ `lower_with_assigns` mutually-recursive cluster that lowers `expr_full` to the verified-subset
+`expr`.
 
 Same pattern as Tier 2.3: `function (sequential)` + explicit `measures`. Measure on the sum-typed
 argument:
@@ -340,12 +339,12 @@ The build log now interleaves Sem and Smt `fun`-elaboration messages, confirming
 
 Files touched:
 
-- `proofs/isabelle/SpecRest/IR.thy`: added `datatype state_mode = SmPre | SmPost`.
-- `proofs/isabelle/SpecRest/Semantics.thy`: removed the duplicate `state_mode` declaration.
-- `proofs/isabelle/SpecRest/Smt.thy`: `imports Semantics` → `imports IR`.
-- `proofs/isabelle/SpecRest/Soundness.thy`: `imports Translate` → `imports Translate Semantics`
+- `proofs/isabelle/Vowfox/IR.thy`: added `datatype state_mode = SmPre | SmPost`.
+- `proofs/isabelle/Vowfox/Semantics.thy`: removed the duplicate `state_mode` declaration.
+- `proofs/isabelle/Vowfox/Smt.thy`: `imports Semantics` → `imports IR`.
+- `proofs/isabelle/Vowfox/Soundness.thy`: `imports Translate` → `imports Translate Semantics`
   (Soundness uses `eval` directly).
-- `proofs/isabelle/SpecRest/Codegen.thy`: added `Semantics` to imports (it exports `eval` to Scala).
+- `proofs/isabelle/Vowfox/Codegen.thy`: added `Semantics` to imports (it exports `eval` to Scala).
 
 ### Tier 2.7 - Shallow `case` bodies for widening-triggered `fun` blowups (2026-06-02)
 
@@ -385,7 +384,7 @@ Two pre-existing funs with the identical disease got the same flattening: `keyEx
 | Full build (cached HOL) | ~14:40  | 2:45   |
 
 The four helpers are new top-level functions and the four rewritten bodies are restructured, so
-`SpecRestGenerated.scala` was regenerated. Verified behaviour-preserving: zero `sorry`,
+`VowfoxGenerated.scala` was regenerated. Verified behaviour-preserving: zero `sorry`,
 `sbt ir/compile` clean, 106 testgen behavioural / stateful / structural tests green.
 
 **Generalises Tier 2.6:** widening a datatype can silently re-detonate any _existing_ `fun` that
@@ -441,13 +440,13 @@ the calculus changed once the widenings pushed the cluster to 58 s):
 | Full build (cold)     | 212 s  | **182 s** | **-30 s, -14 %** |
 
 `peel_relation_ref` and its new `identName` helper are reachable from the `export_code` roots, so
-`SpecRestGenerated.scala` was regenerated (the old extracted Scala literally enumerated the
+`VowfoxGenerated.scala` was regenerated (the old extracted Scala literally enumerated the
 `TPre(BLit) ... TPre(TMapCons)` cross-product, which was the cost). `rel_ref_shape`/`wf_z3` live in
 the Soundness session and are not extracted. Verified: zero `sorry`, drift-clean, `sbt ir/compile`
 clean.
 
 **Profiling-visibility gap (fixed).** `isabelle-build.yml` previously extracted only
-`SpecRest_Codegen.db`, so the critical-path `SpecRest_Core` and `SpecRest_Soundness` sessions never
+`Vowfox_Codegen.db`, so the critical-path `Vowfox_Core` and `Vowfox_Soundness` sessions never
 appeared in the CI `isabelle-timing-trace` artifact - all four bottlenecks above were invisible
 there - and its byte-slicing line mapper under-reported lines by ~15 (the `command_timings` offset
 counts Isabelle _symbols_, where `\<dots>` is one symbol, not its byte length). The timing-extract
@@ -457,7 +456,7 @@ merged across all sessions plus per-session detail. Run it locally with:
 
 ```bash
 python3 proofs/isabelle/timing_trace.py \
-  "$(isabelle getenv -b ISABELLE_HOME_USER)/heaps" proofs/isabelle/SpecRest /tmp/trace.txt
+  "$(isabelle getenv -b ISABELLE_HOME_USER)/heaps" proofs/isabelle/Vowfox /tmp/trace.txt
 ```
 
 ### CI `-j 2` + the 89s preservation proof + theory splits (2026-06-06)
@@ -466,13 +465,12 @@ Post-`eval_full` (#392) pass: the `isabelle-build` workflow had crept to ~15 min
 proof files exceeded 500 lines.
 
 **1. `-j 2` + collapse the redundant preflight/build double-step.** The `isabelle build -S -b`
-preflight step was doing the _entire_ build, while the separately-tuned "Build SpecRest session"
-step (carrying `-o process_policy=...`) then ran as a 7 s no-op. Merged into one source-change-gated
-step that carries the tuned flags AND `-j 2`. `SpecRest_Soundness` and `SpecRest_Codegen` are
-independent siblings over `SpecRest_Core` (see "Multi-session ROOT split"); at the default `-j 1`
-they built sequentially. Also fixed a latent bug: the "Save Isabelle heaps" gate still referenced
-the deleted `steps.preflight` id, which would have disabled heap caching on `main` (every run a cold
-rebuild).
+preflight step was doing the _entire_ build, while the separately-tuned "Build Vowfox session" step
+(carrying `-o process_policy=...`) then ran as a 7 s no-op. Merged into one source-change-gated step
+that carries the tuned flags AND `-j 2`. `Vowfox_Soundness` and `Vowfox_Codegen` are independent
+siblings over `Vowfox_Core` (see "Multi-session ROOT split"); at the default `-j 1` they built
+sequentially. Also fixed a latent bug: the "Save Isabelle heaps" gate still referenced the deleted
+`steps.preflight` id, which would have disabled heap caching on `main` (every run a cold rebuild).
 
 | Phase (local, Core cached) | `-j 1` (sequential) | `-j 2` |
 | -------------------------- | ------------------- | ------ |
@@ -663,31 +661,31 @@ becomes natural when also doing the Lifting/Transfer or locale rework; it can ri
 
 ### Multi-session ROOT split: **implemented** (#358 follow-up)
 
-An earlier attempt split `ROOT` into `SpecRest_IR` + `SpecRest` while keeping every `.thy` in one
+An earlier attempt split `ROOT` into `Vowfox_IR` + `Vowfox` while keeping every `.thy` in one
 directory, and Isabelle rejected it:
 
 ```text
-*** Duplicate use of directory ".../proofs/isabelle/SpecRest"
-***   for session "SpecRest_IR" vs. session "SpecRest"
+*** Duplicate use of directory ".../proofs/isabelle/Vowfox"
+***   for session "Vowfox_IR" vs. session "Vowfox"
 ```
 
 The fix it identified (one session per directory) is in place. The base was later split again along
 the IR/meaning seam (the datatype + analysis layer never imports the meaning layer), giving four
-sessions, each `in` its own subdirectory: `SpecRest_IR` → `SpecRest_Semantics` → independent
-siblings `SpecRest_Soundness` and `SpecRest_Codegen`.
+sessions, each `in` its own subdirectory: `Vowfox_IR` → `Vowfox_Semantics` → independent siblings
+`Vowfox_Soundness` and `Vowfox_Codegen`.
 
-- `core/` → `SpecRest_IR` (IR datatypes + IR_Helpers, IR_Recognizers, IR_Lint, IR_FreeVars,
+- `core/` → `Vowfox_IR` (IR datatypes + IR_Helpers, IR_Recognizers, IR_Lint, IR_FreeVars,
   IR_Analysis)
-- `semantics/` → `SpecRest_Semantics` (Smt(\_Fresh), Semantics(\_Eval/\_Typing),
-  Semantics_Reference, Semantics_Inlining, Translate)
-- `soundness/` → `SpecRest_Soundness`
-- `codegen/` → `SpecRest_Codegen` (schema/OpenAPI/Alloy/classify helpers + `Codegen.thy` export)
+- `semantics/` → `Vowfox_Semantics` (Smt(\_Fresh), Semantics(\_Eval/\_Typing), Semantics_Reference,
+  Semantics_Inlining, Translate)
+- `soundness/` → `Vowfox_Soundness`
+- `codegen/` → `Vowfox_Codegen` (schema/OpenAPI/Alloy/classify helpers + `Codegen.thy` export)
 
-Cross-session imports are session-qualified (`imports SpecRest_IR.IR_Helpers` from `semantics/`,
-`SpecRest_Semantics.Translate` from `codegen/`); same-session imports stay bare. Measured cold
-times: IR ≈ 60 s, Semantics ≈ 110 s, Codegen ≈ 50 s, Soundness ≈ 25 s. A `codegen/` edit (the common
-codegen-lift case) rebuilds only `SpecRest_Codegen` (~50 s), reusing the IR + Semantics heaps
-(`SpecRest_Soundness` is a sibling, not a dependency: it is left untouched, not rebuilt); a
+Cross-session imports are session-qualified (`imports Vowfox_IR.IR_Helpers` from `semantics/`,
+`Vowfox_Semantics.Translate` from `codegen/`); same-session imports stay bare. Measured cold times:
+IR ≈ 60 s, Semantics ≈ 110 s, Codegen ≈ 50 s, Soundness ≈ 25 s. A `codegen/` edit (the common
+codegen-lift case) rebuilds only `Vowfox_Codegen` (~50 s), reusing the IR + Semantics heaps
+(`Vowfox_Soundness` is a sibling, not a dependency: it is left untouched, not rebuilt); a
 `semantics/` edit (translate / eval lifts) reuses the ~60 s IR heap instead of re-elaborating it.
 `restore-keys` partial-hit reuse still applies on top. See `README.md` → Session structure.
 

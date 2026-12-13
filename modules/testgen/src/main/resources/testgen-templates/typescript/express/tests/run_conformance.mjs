@@ -7,25 +7,25 @@
 // this process sees.
 //
 // Usage: node tests/run_conformance.mjs [smoke|thorough|exhaustive]
-// Profile precedence: argv[2] > SPEC_TEST_PROFILE > "thorough".
+// Profile precedence: argv[2] > VOWFOX_TEST_PROFILE > "thorough".
 // Exit codes: 0 all passed | 1 test failures | 2 invalid profile / runner error.
 
 import { spawnSync } from "node:child_process";
 
 const PROFILES = ["smoke", "thorough", "exhaustive"];
-const profile = process.argv[2] ?? process.env.SPEC_TEST_PROFILE ?? "thorough";
+const profile = process.argv[2] ?? process.env.VOWFOX_TEST_PROFILE ?? "thorough";
 
 if (!PROFILES.includes(profile)) {
   console.error(`invalid profile '${profile}'; expected one of ${PROFILES.join(", ")}`);
   process.exit(2);
 }
 
-const baseUrl = process.env.SPEC_TEST_BASE_URL ?? "http://localhost:8080";
+const baseUrl = process.env.VOWFOX_TEST_BASE_URL ?? "http://localhost:8080";
 console.log(`Running conformance tests against ${baseUrl} (profile: ${profile})`);
 
 const res = spawnSync("npx", ["vitest", "run"], {
   stdio: "inherit",
-  env: { ...process.env, SPEC_TEST_PROFILE: profile, SPEC_TEST_BASE_URL: baseUrl },
+  env: { ...process.env, VOWFOX_TEST_PROFILE: profile, VOWFOX_TEST_BASE_URL: baseUrl },
 });
 
 if (res.error) {

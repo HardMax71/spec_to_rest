@@ -1,78 +1,49 @@
 ---
-title: "Techniques"
-description: "SMT and bounded model checking, and which backend handles what"
+title: "How to ask the solver"
+description: "Turn consistency, availability and preservation into separate searches."
 ---
 
-The engine runs on two solvers, and the split between them is the whole technique. Z3 decides
-first-order formulas over integers, strings, and arrays; Alloy searches a finite universe for the
-sets, relations, and reachability that first-order logic cannot pin down decidably. Each check is
-routed to whichever backend can actually decide it, with no overlap.
+The library has a counter for available study rooms. Can a checkout make it negative?
+The [counter example](/playground?example=broken_decrement&mode=verify) calls the
+counter `clicks` and the operation `Decrement`. We can examine it without any database
+or HTTP conventions.
 
-## The proof obligation
+## Write down what can vary
 
-Almost everything reduces to one question, asked per operation: given that the invariants hold
-before, does the operation's contract guarantee they hold after? Written out, that is the implication
+Let $s$ be the state before an operation, $x$ its inputs and $t$ the result, including
+the new state. Write $I(s)$ for the invariants, $P(s,x)$ for the preconditions and
+$Q(s,x,t)$ for the postconditions. Include in $Q$ the fields that must stay unchanged.
+Use $I(t)$ for the invariants on the resulting state.
 
-`invariants(s) and requires(in, s) and ensures(in, s, s', out)  =>  invariants(s')`
+| Question | What the solver should look for |
+| --- | --- |
+| Is the state consistent? | A state satisfying $I(s)$ |
+| Could the operation be enabled? | A state and input satisfying $I(s) \land P(s,x)$ |
+| Does every admitted call have a result? | A call satisfying $I(s) \land P(s,x)$ for which no $t$ satisfies $Q(s,x,t)$ |
+| Can an operation break a rule? | A witness to $I(s) \land P(s,x) \land Q(s,x,t) \land \neg I(t)$ |
 
-and the trick is to check it by trying to break it. The engine asserts the negation, that the
-pre-state is valid, the operation runs, and an invariant still fails afterward, then hands it to Z3:
+In the first two rows, finding a witness is good news. In the last two it identifies a
+problem. The third row is especially demanding. Finding *one* workable input and result
+falls short of establishing that every allowed input has one.
 
-```spec
-entity Account {
-  balance: Money
-  invariant: balance >= 0
-}
+## Read the direction of the answer
 
-operation Withdraw {
-  input: account_id: AccountId, amount: Money
-  requires: account_id in accounts
-  ensures: accounts'[account_id].balance = accounts[account_id].balance - amount
-}
-```
+For `Decrement` the invariant is $s \ge 0$, the precondition is true, and the update is
+$t = s - 1$. The last query has a solution. Choose $s = 0$ and $t = -1$.
+A solver reports the formula as satisfiable. The operation has failed its preservation
+check. Add $s > 0$ to the precondition and no integer solution remains.
 
-```lisp
-; assert the negation of "Withdraw preserves balance >= 0" and look for a model
-(assert (>= (balance acc) 0))                          ; invariant holds before
-(assert (member acc accounts))                         ; requires
-(assert (= (balance_post acc) (- (balance acc) amt)))  ; ensures
-(assert (not (>= (balance_post acc) 0)))               ; invariant broken after
-(check-sat)
-```
+The distinction explains why a tool may invert the solver status when reporting a
+verdict. See [the report format](/pipelines/verification/diagnostics) before interpreting
+a raw value in automation. A timeout is a different outcome again.
 
-If Z3 finds a model, that model is a counterexample: a concrete balance and amount that drive the
-account negative, reported as `invariant_violation_by_operation`. If it cannot, no such state exists
-and the operation is safe. The same negate-and-search shape produces the other three findings, an
-unsatisfiable invariant set (`contradictory_invariants`), a self-contradictory precondition
-(`unsatisfiable_precondition`), and a precondition no invariant-respecting state can satisfy
-(`unreachable_operation`).
+## Choose a search space
 
-## Z3, for first-order facts
+A solver that reasons about mathematical integers can rule out a negative result for
+all positive inputs in this example. For a relation between readers and copies we might
+instead ask for a small instance within a scope. Finding no such instance leaves larger
+ones open. Both conclusions depend on how the source expressions were translated.
 
-Z3's value is that on its decidable fragments, linear arithmetic, strings, arrays, uninterpreted
-functions, an `unsat` result is a proof, not a sample. That covers the bulk of a spec: scalar and
-refinement invariants, arithmetic in postconditions, equality and membership. The translation models
-each entity field as an accessor function and the state as a domain predicate plus a mapping
-function, with pre-state and post-state as separate symbols, then states the invariants as
-definitions and the verification condition as an assertion. The exact SMT-LIB the engine emits, and
-how to dump and read it, are on the live [verification pipeline](/pipelines/verification) page.
-
-## Alloy, for sets and time
-
-Some properties sit outside what Z3 can decide: quantifying over subsets, transitive closure, whether
-a state is reachable through some sequence of operations. Those go to Alloy 6, which does bounded
-model checking, it searches a finite universe of a bounded number of entities and steps for a
-counterexample. The tradeoff is worth stating plainly: a clean Alloy result means no counterexample
-exists up to that scope, strong evidence rather than a universal proof, whereas Z3's `unsat` on a
-decidable fragment holds for all sizes. State-machine and temporal questions run through Alloy too in
-this pragmatic first version, whether some sequence of operations can reach a forbidden state, or
-deadlock.
-
-## Picking a backend
-
-The router sends each check to the one backend that can decide it: first-order and arithmetic
-obligations to Z3, powerset, transitive-closure, and temporal ones to Alloy, with the two sets
-disjoint so nothing is checked twice or slips between them. A fuller temporal logic like TLA+ was
-considered for the time-based properties and left out as too heavy for this stage, the
-[comparison](/research/spec_verification/comparison) page covers why. The exact routing rules are on
-the [verification pipeline](/pipelines/verification) page.
+To ask whether Ben *eventually* gets the book we need a starting state, possible steps
+and assumptions about what the desk and readers will do. One snapshot where Ben has
+the book cannot settle it. [Compare the tools](/research/spec_verification/comparison).

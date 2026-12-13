@@ -4,7 +4,7 @@ from fastapi import FastAPI
 def register(app: FastAPI) -> None:
     '''Register custom routes, middleware, and lifecycle hooks.
 
-    This file is never overwritten by `spec-to-rest compile`. The generated
+    This file is never overwritten by `vowfox compile`. The generated
     `app/main.py` calls this once BEFORE mounting any spec-derived router,
     so middleware added here wraps every generated endpoint and routes
     declared here take precedence on path collisions.

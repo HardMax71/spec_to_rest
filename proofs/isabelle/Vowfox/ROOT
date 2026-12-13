@@ -1,0 +1,68 @@
+chapter Vowfox
+
+session Vowfox_IR in core = HOL +
+  options [document = false, threads = 0]
+  theories
+    Names
+    IR
+    IR_Helpers
+    IR_Recognizers
+    IR_Lint
+    IR_FreeVars
+    IR_Analysis
+
+session Vowfox_Semantics in semantics = Vowfox_IR +
+  options [document = false, threads = 0]
+  theories
+    Smt
+    Semantics_Eval
+    Semantics_Typing
+    Semantics
+    Semantics_Reference
+    Translate
+
+session Vowfox_Soundness in soundness = Vowfox_Semantics +
+  options [document = false, threads = 0]
+  sessions
+    Vowfox_Codegen
+  theories
+    Soundness_Framework
+    Preservation_Wf
+    Preservation_WellTyped
+    DirectSound_Smt
+    DirectSound_Desugar
+    DirectSound
+    DirectTotality
+    DirectPreservation
+    Semantics_Inlining
+    CandidateLowering_Sound
+
+session Vowfox_Codegen in codegen = Vowfox_Semantics +
+  options [document = false, threads = 0]
+  sessions
+    "HOL-Library"
+  theories
+    TopoSort
+    Schema
+    MigrationOps
+    SchemaDiff
+    SchemaTraversal
+    SchemaDerive
+    DialectSchema
+    Methods
+    RouteKind
+    ParsePath
+    ParseTemporal
+    Strategies
+    CandidateLowering
+    LintAnalysis
+    Classify
+    VerifierDispatch
+    OpenApiConstraints
+    OpenApiSchema
+    ValidateConventions
+    AlloyTypes
+    AlloyBuildSigs
+    TargetExpr
+    DafnyTransform
+    Codegen

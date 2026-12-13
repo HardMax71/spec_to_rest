@@ -7,7 +7,7 @@
 
 <h1 align="center">Vowfox</h1>
 
-<p align="center">Compile formal behavioral specs (<code>.spec</code> DSL) into verified REST services.</p>
+<p align="center">Check service rules and generate a REST project from a <code>.spec</code> file.</p>
 
 <p align="center">
   <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&label=CI" alt="CI" /></a>
@@ -17,24 +17,38 @@
   <a href="https://deepwiki.com/HardMax71/vowfox"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki" /></a>
 </p>
 
-Given a `.spec` file describing entities, operations, invariants, and preconditions, Vowfox runs a
-Z3-backed verification pass against the spec itself and, if verification passes, generates a
-complete, runnable service: models, schemas, routers, migrations, Docker / docker-compose / Makefile
-/ CI workflow, and an OpenAPI 3.1 document. Three target stacks are supported (Python/FastAPI,
-Go/chi, TypeScript/Express), each across PostgreSQL, SQLite, and MySQL.
+Vowfox checks rules about what a service can do and how its state changes. It generates a REST
+project with models, handlers, migrations, an OpenAPI description and conformance tests. Choose
+Python with FastAPI, Go with chi or TypeScript with Express. Each works with PostgreSQL, SQLite and
+MySQL.
 
-The `verify` command is **mechanically validated in Isabelle/HOL**: a zero-`sorry` soundness
-meta-theorem ties the SMT translator to the spec's denotational semantics, and the Scala translator
-is code-extracted from that proof rather than hand-written. Every target additionally gets a native
-conformance suite in its own language by default (pass `--no-tests` to opt out): pytest +
-Hypothesis + Schemathesis / Vitest + fast-check / `go test` + rapid, single-sourced from the spec
-with the Python path held byte-identical as a differential oracle.
+Try [the library example](docs/public/examples/library-loans.spec) from the repository root.
+
+```bash
+sbt "cli/run check docs/public/examples/library-loans.spec"
+sbt "cli/run verify docs/public/examples/library-loans.spec"
+sbt "cli/run compile --framework fastapi --db sqlite --out library docs/public/examples/library-loans.spec"
+```
+
+Read `library/app/services/loan.py`. Lookup and deletion have bodies. Borrowing needs an
+implementation. Review the [wire contract](docs/content/docs/targets/fastapi.mdx) and test the
+running service separately from verification of the spec.
 
 ## Documentation
 
-Read the [Vowfox documentation](https://spec-to-rest-site.fly.dev/), try the
-[playground](https://spec-to-rest-site.fly.dev/playground), or browse the
-[documentation source](docs/content/docs/).
+Start with the [introduction](docs/content/docs/index.mdx) or browse the
+[documentation source](docs/content/docs/). To run the site with live reload and the local
+playground, use Node 22.12 or newer and JDK 21.
+
+```bash
+sbt "show cli/Runtime/fullClasspath"
+cd docs
+npm ci
+npm run dev -- --hostname 127.0.0.1
+```
+
+Open [the playground](http://127.0.0.1:3000/playground). Set `VOWFOX_BIN` to the absolute path of a
+native CLI to run that build instead.
 
 - [Install](docs/content/docs/install.mdx): native binary, Docker image, GitHub Action, build from
   source

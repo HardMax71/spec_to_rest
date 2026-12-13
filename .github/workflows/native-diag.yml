@@ -6,10 +6,10 @@ on:
     paths:
       - ".github/workflows/native-diag.yml"
       - "build.sbt"
-      - "modules/cli/src/main/scala/specrest/cli/DiagInit.scala"
-      - "modules/cli/src/main/scala/specrest/cli/Main.scala"
-      - "modules/ir/src/main/scala/specrest/ir/generated/**"
-      - "proofs/isabelle/SpecRest/Codegen.thy"
+      - "modules/cli/src/main/scala/vowfox/cli/DiagInit.scala"
+      - "modules/cli/src/main/scala/vowfox/cli/Main.scala"
+      - "modules/ir/src/main/scala/vowfox/ir/generated/**"
+      - "proofs/isabelle/Vowfox/codegen/Codegen.thy"
 
 permissions:
   contents: read
@@ -27,13 +27,13 @@ jobs:
         include:
           - os: macos-latest
             platform: macos-arm64
-            binary: spec-to-rest
+            binary: vowfox
           - os: macos-26-intel
             platform: macos-amd64
-            binary: spec-to-rest
+            binary: vowfox
           - os: windows-latest
             platform: windows-amd64
-            binary: spec-to-rest.exe
+            binary: vowfox.exe
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

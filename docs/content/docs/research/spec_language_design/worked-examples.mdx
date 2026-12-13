@@ -1,0 +1,180 @@
+---
+title: "Who gets the book?"
+description: "Follow a reservation through four operations, change one rule and see which test can tell the difference."
+---
+
+Ann has just put copy 7 on the returns counter. Ben reserved it yesterday. Ann would
+like to borrow it again. The librarian can see that the copy is in. To answer Ann,
+she also needs to know whether Ben's reservation survived the return.
+
+Let's follow the library that sets the book aside for Ben. There are two copies,
+7 and 8, and two members, Ann (reader 1) and Ben (reader 2). The library takes one
+hold per copy. A hold lasts until the next checkout of that copy.
+
+[Download the library specification](/examples/library.spec) or open it below. The
+four operations share a catalogue, a membership list and two relations. The example
+assumes the library already knows its copies and members. The numbers above are the
+starting data for this exercise.
+
+<Collapsible title="Read the complete library specification">
+
+```spec file="docs/public/examples/library.spec"
+```
+
+</Collapsible>
+
+## Follow the book
+
+Start with no loans or holds. Lend copy 8 to Ann as well. That gives us an unrelated
+loan to check after every step.
+
+| Call | Borrower of 7 | Hold on 7 | Borrower of 8 |
+| --- | --- | --- | --- |
+| `Borrow(8, 1)` | Nobody | None | Ann |
+| `Borrow(7, 1)` | Ann | None | Ann |
+| `Reserve(7, 2)` | Ann | Ben | Ann |
+| `Lookup(7)` returns 1 | Ann | Ben | Ann |
+| `Return(7)` | Nobody | Ben | Ann |
+
+The third row is the reason we kept two relations. Ben's reservation and Ann's loan
+are both valid at the same time. If the record had space for just one reader, the
+desk could lose track of who has the book as soon as someone else asks for it.
+
+`Lookup` gives us an independent way to see the mistake. It must still name Ann.
+The lookup itself must leave Ben's hold alone.
+
+## Try both readers
+
+Pause at the last row. Ann and Ben both meet the first three conditions of `Borrow`.
+Copy 7 belongs to the library, both readers are members and the copy is back.
+
+```spec
+copy in holds implies holds[copy] = reader
+```
+
+For Ann the last condition is false. For Ben it's true. Try each request from the
+same snapshot so that one checkout doesn't affect the other.
+
+If Ben collects the book, two things change together.
+
+```spec
+loans' = loans + {copy -> reader}
+holds' = holds - {copy}
+```
+
+The first line records his loan. The second removes the hold by its key. Why bother
+clearing it now? Let Ben return the book and ask Ann to try again. A leftover hold
+would keep turning her away long after Ben had finished reading.
+
+That last visit tests a promise we can't see in the first receipt.
+
+## Change one rule
+
+At the second library a reservation only gets Ben a notice. Someone else may borrow
+the book first. To compare the two checkout policies, remove the implication from
+`Borrow`. Leave the effect on `holds` alone. We can study who gets the book without
+modeling how the library sends a notice.
+
+Replay the first five calls against each version. Then make the same request to both.
+
+| Observation | Ben has priority | First reader at the desk wins |
+| --- | --- | --- |
+| Can Ann borrow 7 immediately after returning it? | No | Yes |
+| Can Ben borrow 7 next if Ann tried first? | Yes, assuming the refusal changed nothing | No, Ann has it |
+| Who has copy 8? | Ann | Ann |
+
+Both policies preserve the two invariants. All loans and holds still refer to known
+copies and current members. A consistency check can accept both. To decide whether
+the service follows the policy we chose, we need a test that expects different
+answers to Ann's request.
+
+There is one more decision in the second row. The contract describes successful
+operations. For a test that keeps going after a refusal, we'd also want an explicit
+promise that the refusal changes nothing. A particular HTTP response code would be
+another part of that agreement.
+
+## What if both readers reach the desk together?
+
+Take a free copy with no hold. Both readers qualify. Either can win. If we model
+each checkout as one indivisible step, the second reader will find the book on loan.
+A test that always expects Ann to win would reject a perfectly good service.
+
+Now imagine two desks that both check availability before either records the loan.
+Both might issue receipts even if only one name survives in the database. Keep both
+replies. After the calls finish, look up the borrower. We want one successful loan
+and a name that agrees with that receipt. The [P monitor](/research/spec_language_design/survey#p)
+illustrates why the order and meaning of the observed events matter.
+
+## Does the reasoning travel?
+
+The library gives us a way to ask sharper questions about other services. The
+following examples come from the project's sample specifications. Each has a
+particular rule worth reading on its own.
+
+### Can a list leave something out?
+
+If we ask for all of Ann's loans, a reply containing only copy 7 passes the test
+"every item belongs to Ann." So does an empty reply.
+
+`ListTodos` in the todo example checks that each returned task exists and matches the
+filters. In the order example, `ListOrders` also goes through the stored orders and
+asks for a result with each matching ID. That second direction catches omissions.
+It still lets an order appear twice and says nothing about sorting.
+
+<Collapsible title="Todo list with filters and a task lifecycle">
+
+```spec file="fixtures/spec/todo_list.spec"
+```
+
+</Collapsible>
+
+### When can we pick exactly one item?
+
+`Lookup` can name one borrower because the copy is on loan and `lone` rules out
+a second borrower. In `RemoveLineItem` the order has a set of items. Two different
+records could carry the same item ID. The precondition establishes that a matching
+item exists and `lineItemIdsUnique` rules out a second match in that order. Together
+they justify picking `the` matching item.
+
+Read the order model as a design example. Its transition guards assume the business
+can answer questions such as whether a payment cleared or a return is still in time.
+The list and item rules above can be read independently of those guards.
+
+<Collapsible title="Order model with line items, payments and illustrative transition guards">
+
+```spec file="fixtures/spec/ecommerce.spec"
+```
+
+</Collapsible>
+
+### Does the last second count?
+
+Imagine a hold that expires fifteen minutes after a book comes back. Try a checkout
+at exactly fifteen minutes. The authentication example makes a similar choice in
+`LoginFailed`. The old window still counts at fifteen minutes. After that, the next
+failure starts a new window. `Login` uses the opposite side of the same boundary
+when deciding whether the window has elapsed.
+
+<Collapsible title="Authentication with sessions and a window for failed attempts">
+
+```spec file="fixtures/spec/auth_service.spec"
+```
+
+</Collapsible>
+
+### Can looking something up change it?
+
+The library promises that `Lookup` leaves its records alone. In the shortener example
+`Resolve` keeps the destination but increments a click count. A second lookup returns
+the same URL even though the state has changed. Its `GET` route and `302` redirect
+are explicit choices in the `conventions` block.
+
+<Collapsible title="URL shortener with a click counter and redirect">
+
+```spec file="fixtures/spec/url_shortener.spec"
+```
+
+</Collapsible>
+
+Back at the library, try deleting the membership condition instead of the reservation
+condition. [What should the compiler tell us?](/research/spec_language_design/developer-experience)

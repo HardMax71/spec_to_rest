@@ -34,14 +34,14 @@ const ROOT_FILES = new Set([
 ]);
 
 function shortenLabel(p: string): string {
-  // modules/<m>/src/main/scala/specrest/[<m>/]<rest>  →  <m>/<rest>
+  // modules/<m>/src/main/scala/vowfox/[<m>/]<rest>  →  <m>/<rest>
   const scalaMain = p.match(
-    /^modules\/([^/]+)\/src\/main\/scala\/specrest\/(?:\1\/)?(.+)$/,
+    /^modules\/([^/]+)\/src\/main\/scala\/vowfox\/(?:\1\/)?(.+)$/,
   );
   if (scalaMain) return `${scalaMain[1]}/${scalaMain[2]}`;
-  // modules/<m>/src/test/scala/specrest/[<m>/]<rest>  →  <m>/test/<rest>
+  // modules/<m>/src/test/scala/vowfox/[<m>/]<rest>  →  <m>/test/<rest>
   const scalaTest = p.match(
-    /^modules\/([^/]+)\/src\/test\/scala\/specrest\/(?:\1\/)?(.+)$/,
+    /^modules\/([^/]+)\/src\/test\/scala\/vowfox\/(?:\1\/)?(.+)$/,
   );
   if (scalaTest) return `${scalaTest[1]}/test/${scalaTest[2]}`;
   // modules/<m>/src/main/resources/<rest>             →  <m>/resources/<rest>

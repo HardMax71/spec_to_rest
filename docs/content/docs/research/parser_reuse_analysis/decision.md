@@ -1,66 +1,48 @@
 ---
-title: "The decision"
-description: "The comparison and why the compiler builds its own parser"
+title: "Why keep a service grammar?"
+description: "Reuse a parser generator while keeping ownership of service syntax and meaning."
 ---
 
-The per-construct coverage is on the [formal-methods](/research/parser_reuse_analysis/formal-methods)
-and [API-language](/research/parser_reuse_analysis/api-languages) pages; lined up on the criteria that
-actually decide a reuse question, the six candidates fall out like this:
+In a library spec, a field declaration, a borrowing rule and an HTTP override can all
+refer to the same operation. We want an author to be able to rename the operation
+and get a useful error at any reference left behind.
 
-| Criterion               | Alloy 6      | Quint          | Dafny        | TypeSpec     | Smithy         | Ballerina    |
-| ----------------------- | ------------ | -------------- | ------------ | ------------ | -------------- | ------------ |
-| Constructs covered      | 8.5/14       | 6.5/14         | 8/14         | 3.5/14       | 4/14           | 4.5/14       |
-| Integration effort      | high         | med-high       | very high    | very high    | high           | very high    |
-| Parser extensibility    | low, CUP     | medium, ANTLR  | low, C#      | low, TS      | low, Java      | low, Java    |
-| Fork-maintenance burden | high         | high           | very high    | very high    | high           | very high    |
-| Verification backend    | Kodkod / SAT | Apalache / SMT | Z3 / Boogie  | none         | none           | none         |
-| Code generation         | none         | none           | many targets | via emitters | smithy-codegen | JVM bytecode |
-| HTTP awareness          | none         | none           | none         | excellent    | excellent      | excellent    |
+## The deciding test
 
-## The core tension
+Try porting the [reservation example](/examples/library.spec) to another frontend.
+Keep a record of what survives as a first-class node, what needs an annotation and
+what must be parsed a second time. Count the adapters required for the round trip.
 
-One split runs through the whole table. The languages strong on behavior, Alloy, Quint, and Dafny,
-have no HTTP awareness and little or no path to a running service. The languages strong on HTTP and
-API modeling, TypeSpec, Smithy, and Ballerina, have no behavioral specification at all. No existing
-language sits on both sides of that line, which is the gap this project was built to fill, so no
-single parser was ever going to cover it.
+A score based on the number of familiar keywords would give an enum declaration and
+an expression with nested binders the same weight. In this project a lost binder can
+change the result of verification. A different spelling of `enum` is much cheaper
+to accommodate.
 
-## Build it, and reuse the rest
+## What to reuse
 
-So the parser is built from scratch, and the existing tools are kept as pipeline components rather
-than as a base to extend. The reasoning is cumulative. No candidate covers more than 61% of the
-constructs, and the missing ones are foundational rather than additive: adding HTTP conventions to
-Alloy, or behavioral contracts to TypeSpec, changes what the language is for, not just what it can
-say. Extending a grammar is roughly 5% of the work; the other 95% is the AST, the type checker, and
-every downstream phase, none of which a foreign codebase hands you. Forking any of these actively
-developed languages is a permanent merge-conflict tax, and each one locks you into its stack (Alloy to
-the JVM and SAT, Dafny to C# and Boogie, Quint to TypeScript and Apalache). A purpose-built parser was
-estimated at two to three months against four to nine for extending any of them, at lower risk and
-with a clean AST shaped for the pipeline.
-
-What shipped follows that plan, with one correction from a later decision: the parser is an ANTLR4
-grammar compiled through `sbt-antlr4` inside the [Scala 3 compiler](/research/implementation_architecture/host-language),
-not the TypeScript-targeted port the research originally assumed. ANTLR4's `ALL(*)` algorithm handles
-the grammar's operator precedence and quantifiers without the ambiguity trouble an LALR generator like
-CUP would hit. The tools that earned their place stay in the pipeline: Dafny as the verification and
-synthesis backend, Z3 and Alloy for spec checking, and OpenAPI emitted alongside the generated code,
-with Smithy and TypeSpec export available as future targets.
+[ANTLR](https://www.antlr.org/) can generate a lexer and parser from the service
+grammar. We can reuse its parsing machinery while defining the relationship between
+a source clause and a service operation ourselves.
 
 ```mermaid
-flowchart TD
-  P["Own parser<br/>ANTLR4 via sbt-antlr4"] --> IR["Verified IR<br/>Scala ADT"]
-  IR --> V["Z3 and Alloy<br/>spec verification"]
-  IR --> D["Dafny<br/>synthesis backend"]
-  IR --> C["Code generator<br/>FastAPI, go-chi, ts-express"]
-  C --> O["OpenAPI<br/>emitted alongside"]
+flowchart LR
+  S["Spec text"] --> P["Generated parser"]
+  P --> B["Build service model"]
+  B --> D["Check declarations"]
+  B --> E["Translate expressions"]
 ```
 
-## The Langium reconsideration
+This choice leaves work for us. A parser can consistently pick a reading that
+surprises the author. Write paired examples for precedence, check associativity,
+and compare the resulting trees with explicitly grouped expressions. Keep a negative
+case for a misspelled field and one for a missing delimiter.
 
-After the survey settled on ANTLR4, a separate evaluation weighed Langium, a TypeScript language
-workbench that bundles parser, AST, and LSP, and briefly preferred it before reversing back. The short
-version: Langium's companion type system cannot express refinement types, relations, or quantified
-expressions, so most of the type checker has to be hand-built whichever way the choice goes, which
-erases Langium's main productivity argument; ANTLR's community dwarfs it; and ANTLR keeps the parser
-independent of any one framework. The full back-and-forth is the
-[DSL frameworks](/research/dsl_compiler_frameworks/decision) survey.
+## What would change the decision?
+
+If the primary input became an existing Smithy service, preserving that service's
+names, traits and tooling could outweigh the costs of a separate contract language.
+An importer could feed the same intermediate representation. We would still need
+the author to supply missing state and behavioral rules.
+
+See the [grammar rationale](/research/spec_language_design/grammar) for the notation
+and [parser implementation](/pipelines/parser-implementation) for its translation.

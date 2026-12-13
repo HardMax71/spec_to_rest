@@ -122,13 +122,13 @@ function extractSnippets(file, source) {
 }
 
 function locateCli() {
-  if (process.env.SPEC_TO_REST_BIN) {
-    if (!existsSync(process.env.SPEC_TO_REST_BIN)) {
-      fail(`SPEC_TO_REST_BIN points at non-existent path: ${process.env.SPEC_TO_REST_BIN}`);
+  if (process.env.VOWFOX_BIN) {
+    if (!existsSync(process.env.VOWFOX_BIN)) {
+      fail(`VOWFOX_BIN points at non-existent path: ${process.env.VOWFOX_BIN}`);
     }
-    return { kind: "native", path: process.env.SPEC_TO_REST_BIN };
+    return { kind: "native", path: process.env.VOWFOX_BIN };
   }
-  const native = path.join(REPO_ROOT, "modules/cli/target/native-image/spec-to-rest");
+  const native = path.join(REPO_ROOT, "modules/cli/target/native-image/vowfox");
   if (existsSync(native)) return { kind: "native", path: native };
 
   const cpExport = path.join(
@@ -156,7 +156,7 @@ function runCli(cli, snippet, specFile) {
   } else {
     proc = spawnSync(
       "java",
-      ["-cp", cli.classpath, "specrest.cli.Main", ...argv],
+      ["-cp", cli.classpath, "vowfox.cli.Main", ...argv],
       spawnOptions,
     );
   }
@@ -199,7 +199,7 @@ function loadGolden(id) {
 }
 
 function executeSnippet(cli, snippet) {
-  const tmp = path.join(os.tmpdir(), `specrest-snippet-${snippet.id}.spec`);
+  const tmp = path.join(os.tmpdir(), `vowfox-snippet-${snippet.id}.spec`);
   writeFileSync(tmp, snippet.specText);
   try {
     const raw = runCli(cli, snippet, tmp);
@@ -277,7 +277,7 @@ function main() {
   const cli = locateCli();
   if (!cli) {
     fail(
-      "cannot locate CLI binary. Set SPEC_TO_REST_BIN, or build with `sbt cli/nativeImage`, or compile classpath with `sbt cli/compile`.",
+      "cannot locate CLI binary. Set VOWFOX_BIN, or build with `sbt cli/nativeImage`, or compile classpath with `sbt cli/compile`.",
     );
   }
   vlog(`using CLI: ${cli.kind}`);

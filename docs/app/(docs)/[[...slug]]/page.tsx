@@ -5,7 +5,9 @@ import {
   DocsPage,
   DocsTitle,
   EditOnGitHub,
+  PageLastUpdate,
 } from "fumadocs-ui/page";
+import { BookOpen } from "lucide-react";
 import { notFound } from "next/navigation";
 import { getMDXComponents } from "@/components/mdx";
 import { getGitLastModified } from "@/lib/git-timestamp";
@@ -24,39 +26,45 @@ export default async function Page(props: {
 
   const isHome = !params.slug || params.slug.length === 0;
   const MDX = page.data.body;
+  const playground = page.url === "/playground";
   const repoRel = `docs/content/docs/${page.path}`;
-  const lastModified = getGitLastModified(repoRel);
-
   const editUrl = `https://github.com/${REPO_OWNER}/${REPO_NAME}/edit/${REPO_BRANCH}/${repoRel}`;
-
-  const lastUpdatedLabel = lastModified
-    ? lastModified.toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "long",
-        day: "numeric",
-      })
-    : null;
+  const lastModified = playground ? null : getGitLastModified(repoRel);
 
   return (
-    <DocsPage toc={page.data.toc} full={page.data.full}>
-      {!isHome && (
-        <>
-          <div className="flex items-start justify-between gap-4">
-            <DocsTitle>{page.data.title}</DocsTitle>
-            <EditOnGitHub href={editUrl} className="shrink-0 mt-1" />
-          </div>
-          <DocsDescription>{page.data.description}</DocsDescription>
-          {lastUpdatedLabel && (
-            <p className="-mt-2 text-xs text-fd-muted-foreground">
-              Last updated:{" "}
-              <time dateTime={lastModified?.toISOString()}>{lastUpdatedLabel}</time>
-            </p>
+    <DocsPage
+      toc={page.data.toc}
+      full={page.data.full}
+      className="xl:pt-12"
+      {...(playground && { footer: { enabled: false }, breadcrumb: { enabled: false } })}
+    >
+      <header className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <DocsTitle id={isHome ? "vowfox" : undefined} className="text-2xl tracking-tight sm:text-3xl">
+            {isHome ? "Vowfox" : page.data.title}
+          </DocsTitle>
+          {playground && (
+            <a
+              href="/spec-language"
+              className="inline-flex items-center gap-2 text-sm font-medium text-fd-muted-foreground hover:text-fd-foreground"
+            >
+              <BookOpen className="size-4" /> Language reference
+            </a>
           )}
-        </>
-      )}
-      <DocsBody>
+        </div>
+        {!isHome && !playground && (
+          <DocsDescription className="mb-0 text-base leading-7">{page.data.description}</DocsDescription>
+        )}
+      </header>
+      <DocsBody className="docs-content">
         <MDX components={getMDXComponents()} />
       </DocsBody>
+      {!playground && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <EditOnGitHub href={editUrl} className="text-sm" />
+          {lastModified && <PageLastUpdate date={lastModified} />}
+        </div>
+      )}
     </DocsPage>
   );
 }

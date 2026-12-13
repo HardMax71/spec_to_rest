@@ -6,7 +6,7 @@ import (
 )
 
 // Register installs custom routes and middleware. This file is never
-// overwritten by `spec-to-rest compile`.
+// overwritten by `vowfox compile`.
 //
 // The generated cmd/server/main.go calls Register BEFORE wiring any
 // spec-derived route — required because chi panics on r.Use(...) after

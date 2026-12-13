@@ -64,6 +64,7 @@ Thumbs.db
 # lives at fixtures/synth-cache/ and is tracked; keep this ignored so older
 # checkouts don't accidentally commit stale local-cache files.
 .spec-to-rest/
+.vowfox/
 
 # Lean / Lake (proofs/lean sidecar)
 proofs/lean/.lake/

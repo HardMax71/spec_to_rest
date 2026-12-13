@@ -1,78 +1,52 @@
 ---
-title: "Reusing a formal-methods parser"
-description: "Alloy, Quint, and Dafny as the parser front end"
+title: "Starting from a formal language"
+description: "What Alloy, Quint and Dafny already express about a loan."
 ---
 
-The three formal-specification languages closest to this DSL each already parse about half of what it
-needs, and each falls down on a different half. Lined up against the fourteen constructs:
+If we could borrow just one part of a formal language, the expression grammar would
+be a good candidate. It has to handle binding, precedence and references to state.
+Can we also use the resulting tree?
 
-| Construct                 | Alloy           | Quint             | Dafny             |
-| ------------------------- | --------------- | ----------------- | ----------------- |
-| Entity declarations       | full, `sig`     | partial           | partial, `class`  |
-| State declarations        | partial, `var`  | full              | partial           |
-| Operations with contracts | partial, `pred` | partial, `action` | full, `method`    |
-| Invariants and facts      | full            | full              | full              |
-| Transition declarations   | none            | none              | none              |
-| Convention blocks         | none            | none              | none              |
-| Multiplicity annotations  | full            | none              | none              |
-| Quantified expressions    | full            | full              | full              |
-| Primed and pre-state      | full            | full              | partial, `old()`  |
-| Relational types          | full            | none              | none              |
-| Refinement types          | partial         | none              | full, subset      |
-| Cardinality operator      | full            | full              | full              |
-| Collection types          | partial         | partial           | full              |
-| Enum declarations         | full            | full              | full              |
+## Alloy gives us relations
 
-## Alloy 6
+In [Alloy](https://alloytools.org/spec.html), a field can connect one copy to at most
+one reader. A relation with no pair for copy 7 naturally describes an unreserved copy.
 
-Alloy is the natural first look: relational modeling and multiplicities are its native tongue, and
-they are this DSL's most distinctive feature. The parser is CUP plus JFlex, in Java, in
-[AlloyTools/org.alloytools.alloy](https://github.com/AlloyTools/org.alloytools.alloy), and it is
-genuinely embeddable, `CompUtil.parseOneModule(...)` returns a typed `CompModule` with every
-signature, fact, and predicate:
-
-```java
-CompModule module = CompUtil.parseOneModule("sig User { name: one String }");
+```text
+sig Reader {}
+sig Copy { var heldBy: lone Reader }
 ```
 
-The table tells the story. Signatures, multiplicities, relations, facts, `#`, quantifiers, and `enum`
-are all native, but there is no structured operation with `requires` and `ensures` (only commented
-predicates), no transition or convention syntax, no `Map` or `Seq`, and no inline `where`. Bolting
-those onto an older LALR grammar that conflicts easily, against an AST welded to the SAT analyzer, is
-most of a parser rewrite, and Alloy's string support is too weak to reason about URLs or regexes at
-all. The bounded-checking backend it would buy can be invoked separately. Not recommended.
+The Alloy Java API can parse a module into a tree. The next question is whether to
+adopt Alloy's way of describing a change as a predicate over states. Turning that
+predicate back into a named service operation with inputs, a result and HTTP metadata
+would require conventions of our own. Alloy also has [sequences](https://alloytools.org/quickguide/seq.html).
+Their encoding matters when translating indexing and bounds.
 
-## Quint
+## Quint gives us actions
 
-Quint is the closest on ergonomics and state. It is TypeScript, parsed with ANTLR4 into a
-JSON-serializable IR through a cleanly phased pipeline (parse, resolve, typecheck, effect-check,
-simulate, model-check via Apalache), and lives in
-[informalsystems/quint](https://github.com/informalsystems/quint). Primed state, quantifiers,
-sum-type enums, and `Set` and `Map` are native, and the readable syntax is its selling point. But it
-has no relations and no multiplicities, the center of this DSL's entity modeling, and no entity
-concept; adding them means extending the type checker, the effect checker, and every downstream
-consumer, after which Quint's non-determinism, temporal formulas, and TLA+ translation are mostly
-dead weight here. Forking an actively-evolving language is the deciding cost: free tooling now, paid
-back indefinitely in merge conflicts. Interesting, but a poor fit.
+[Quint](https://quint-lang.org/docs/lang) has state variables, actions and primed
+references. We can describe a loan as a map update and keep other state fixed. A
+[Quint map](https://quint-lang.org/docs/builtin) and an arbitrary relation offer
+different operations. To represent several readers waiting for a copy we need to
+choose whether to store a set or an ordered list. That choice should be visible to
+the service author.
 
-## Dafny
+## Dafny gives us contracts
 
-Dafny's contracts match exactly. A `method` with `requires` and `ensures` is the operation shape,
-subset types give refinement directly, and `set`, `map`, `seq`, quantifiers, and `|s|` cardinality
-are native, the best behavioral coverage of the three.
+A method already has parameters, preconditions, postconditions and a place for a body.
+A [subset type](https://dafny.org/v4.11.0/DafnyRef/DafnyRef) can express a positive
+identifier. Here the witness shows that at least one such integer exists.
 
-```csharp
-type Pos = x: int | x > 0
-method Shorten(url: string) returns (code: string)
-  requires |url| > 0
-  ensures  |code| >= 6
+```text
+type CopyId = n: int | n > 0 witness 1
 ```
 
-Its parser, though, is hand-written C# in the two-million-line
-[dafny-lang/dafny](https://github.com/dafny-lang/dafny), with no grammar to extend, so every new
-construct would be hand-coded all the way through resolver, translator, and Boogie. It also has no
-relations or multiplicities, uses `old()` for the pre-state rather than a primed post-state, and
-expects the programmer to write the method body, where this compiler wants to synthesize it from the
-contract. The telling precedent is smithy-dafny: AWS generates Dafny from an external model and
-verifies it, but does not extend Dafny's parser. That is the lesson this project took, Dafny is the
-verification and synthesis backend, never the front end.
+The [Dafny grammar](https://github.com/dafny-lang/dafny/blob/master/Source/DafnyCore/Dafny.atg)
+has to serve an entire programming and proof language. Reusing the whole frontend
+would tie our notation to those decisions. A method declaration alone also gives no
+proof of an implementation.
+
+All three have useful ways to express a policy. None of these examples has answered
+how to expose `Borrow` to a client. [API languages](/research/parser_reuse_analysis/api-languages)
+start there.

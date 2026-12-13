@@ -7,11 +7,11 @@
 # process sees (the test files themselves build with `-tags conformance`).
 #
 # Usage: bash tests/run_conformance.sh [smoke|thorough|exhaustive]
-# Profile precedence: $1 > SPEC_TEST_PROFILE > "thorough".
+# Profile precedence: $1 > VOWFOX_TEST_PROFILE > "thorough".
 # Exit codes: 0 all passed | 1 test failures | 2 invalid profile / runner error.
 set -euo pipefail
 
-profile="${1:-${SPEC_TEST_PROFILE:-thorough}}"
+profile="${1:-${VOWFOX_TEST_PROFILE:-thorough}}"
 case "$profile" in
   smoke | thorough | exhaustive) ;;
   *)
@@ -20,8 +20,8 @@ case "$profile" in
     ;;
 esac
 
-base="${SPEC_TEST_BASE_URL:-http://localhost:8080}"
+base="${VOWFOX_TEST_BASE_URL:-http://localhost:8080}"
 echo "Running conformance tests against ${base} (profile: ${profile})"
 
-SPEC_TEST_PROFILE="$profile" SPEC_TEST_BASE_URL="$base" \
+VOWFOX_TEST_PROFILE="$profile" VOWFOX_TEST_BASE_URL="$base" \
   exec go test -tags conformance -count=1 ./tests/...

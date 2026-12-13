@@ -6,6 +6,16 @@ const withMDX = createMDX();
 /** @type {import('next').NextConfig} */
 const config = {
   output: "standalone",
+  async redirects() {
+    return ["python/fastapi", "go/chi", "ts/express"].flatMap((stack) =>
+      ["postgres", "mysql", "sqlite"].map((db) => ({
+        source: `/targets/${stack}/${db}`,
+        destination: `/targets/${stack.split("/")[1]}#choose-a-database`,
+        permanent: true,
+      })),
+    );
+  },
+  devIndicators: false,
   reactStrictMode: true,
   images: { unoptimized: true },
   turbopack: {
