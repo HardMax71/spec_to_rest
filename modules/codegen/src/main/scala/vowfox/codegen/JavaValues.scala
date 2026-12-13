@@ -20,16 +20,15 @@ private[codegen] trait JavaValues:
     Some(out)
 
   final private[codegen] def toJava(v: Any): Option[AnyRef] = Option(v).flatMap {
-    case _: None.type         => None
-    case Some(x)              => toJava(x)
-    case s: String            => Some(s)
-    case b: Boolean           => Some(java.lang.Boolean.valueOf(b))
-    case i: Int               => Some(java.lang.Integer.valueOf(i))
-    case l: Long              => Some(java.lang.Long.valueOf(l))
-    case d: Double            => Some(java.lang.Double.valueOf(d))
-    case f: Float             => Some(java.lang.Float.valueOf(f))
-    case n: java.lang.Number  => Some(n)
-    case b: java.lang.Boolean => Some(b)
+    case _: None.type        => None
+    case Some(x)             => toJava(x)
+    case s: String           => Some(s)
+    case b: Boolean          => Some(java.lang.Boolean.valueOf(b))
+    case i: Int              => Some(java.lang.Integer.valueOf(i))
+    case l: Long             => Some(java.lang.Long.valueOf(l))
+    case d: Double           => Some(java.lang.Double.valueOf(d))
+    case f: Float            => Some(java.lang.Float.valueOf(f))
+    case n: java.lang.Number => Some(n)
     case m: Map[?, ?] =>
       val out = new java.util.LinkedHashMap[String, AnyRef]()
       m.foreach: (k, v) =>
@@ -39,5 +38,4 @@ private[codegen] trait JavaValues:
     case arr: Array[?]   => Some(arrayValue(arr))
     case p: Product      => productValue(p)
     case x: AnyRef       => Some(x)
-    case other           => Some(other.toString)
   }

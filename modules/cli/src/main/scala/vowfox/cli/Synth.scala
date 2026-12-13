@@ -546,20 +546,8 @@ object Synth:
       maxCostUsd = opts.maxCostUsd,
       maxOutputTokens = opts.maxOutputTokens
     )
-    val verifyOpts = SynthVerifyOptions(
-      operation = "",
-      model = opts.model,
-      temperature = opts.temperature,
-      maxTokens = opts.maxTokens,
-      noCache = opts.noCache,
-      cacheDir = opts.cacheDir,
-      dafnyBin = opts.dafnyBin,
-      dafnyTimeoutSec = opts.dafnyTimeoutSec,
-      maxIter = opts.maxIter,
-      maxCostUsd = opts.maxCostUsd,
-      maxOutputTokens = opts.maxOutputTokens
-    )
-    val ladder = modelLadder(opts.model, opts.escalateTo)
+    val verifyOpts = opts.forOperation("", fallback = false)
+    val ladder     = modelLadder(opts.model, opts.escalateTo)
     val resources =
       for
         provider  <- routerResource(ladder)

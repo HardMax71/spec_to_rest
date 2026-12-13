@@ -133,10 +133,11 @@ object TypeMap:
     MappedType(domain, validation, ormFieldFor(profile, domain))
 
   private def wrapList(inner: MappedType, profile: DeploymentProfile): MappedType =
-    def collection(tpe: String): String = profile.language match
-      case "go" => "[]" + tpe
-      case "ts" => tpe + "[]"
-      case _    => s"list[$tpe]"
+    def collection(tpe: String): String =
+      profile.language match
+        case "go" => "[]" + tpe
+        case "ts" => tpe + "[]"
+        case _    => s"list[$tpe]"
     val domain = collection(inner.domain)
     MappedType(domain, collection(inner.validation), ormFieldFor(profile, domain))
 

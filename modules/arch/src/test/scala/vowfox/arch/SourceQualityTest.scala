@@ -48,8 +48,8 @@ class SourceQualityTest extends CatsEffectSuite:
                    |  def text: String =
                    |    "def falsePositive = 1"
                    |""".stripMargin
-      inspect(code).isEmpty
-    .assertEquals(true)
+      inspect(code)
+    .assertEquals(Vector.empty[String])
 
   private def method(name: String, edits: Int): String =
     // The block has 100 tokens. Each changed integer contributes one edit.

@@ -36,4 +36,7 @@ class JavaValuesTest extends CatsEffectSuite:
     IO:
       val engine = new TemplateEngine
       val schema = SchemaObject(ref = Some("Item"), includeNullInEnum = true)
-      assertEquals(engine.render("{{ref}} {{includeNullInEnum}}", schema), "Item true")
+      assertEquals(
+        engine.render("{{ref}} {{includeNullInEnum}} [{{minLength}}]", schema),
+        "Item true []"
+      )

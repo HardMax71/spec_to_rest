@@ -42,7 +42,14 @@ private[testgen] object NativeBehavioral:
         svcOperations(ir).find(o => operName(o) == pop.operationName) match
           case Some(opDecl) =>
             val ensures =
-              Behavioral.ensuresTests(pop, opDecl, ir, Set.empty, t.expr, t.testNamePrefix)(
+              Behavioral.ensuresTests(
+                pop,
+                opDecl,
+                ir,
+                coveredByTransit = Set.empty,
+                t.expr,
+                t.testNamePrefix
+              )(
                 TestFormat.inputArbs(pop, ir, t.strategy)
               )(buildPositiveTest)
             ensures :+
