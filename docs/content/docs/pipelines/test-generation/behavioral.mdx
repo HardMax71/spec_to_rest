@@ -35,9 +35,25 @@ loan map. It calls `GET /loans/{copy}` and checks for a 4xx response. A
 similar test sends `DELETE` for `ReturnCopy`.
 
 Those tests would accept a 400 as well as a 404. If a client relies on 404,
-add an assertion for that status and the error body. To test a successful
-lookup you also need an existing loan. A random positive number rarely
-identifies a row, even in a populated database.
+add an assertion for that status and the error body.
+
+## Start with an existing row
+
+In the [lending example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/lending.spec),
+`Lookup` needs a book. The Python suite creates one through the test-only
+`POST /admin/seed/book` endpoint. It takes the ID from the reply, reads
+`/admin/state` and checks `book_id in books` before calling `GET /books/{book_id}`.
+A rejected request now fails the positive test. A successful response must
+contain the book that was in the snapshot.
+
+This setup works for membership in a single-valued entity relation keyed
+by its primary key. Each membership key identifies one row. When two keys
+use the same table, the suite draws distinct IDs for those rows.
+The suite can fix a field or input to a literal and evaluate simple Boolean
+predicates. Two different required values for the same field are infeasible.
+A comparison the generator cannot solve is unsupported. The
+[skip report](/pipelines/test-generation/coverage-and-limits) names the
+affected clauses in either case.
 
 ## Check a status change
 
@@ -54,6 +70,12 @@ need [input strategies](/pipelines/test-generation/strategies). A guard adds
 another condition to the seed. For example, the two timestamps for `Reopen`
 must have the required order. If the generator cannot construct a suitable
 row, inspect the recorded reason and supply a case yourself.
+
+For a single guarded edge, the Python suite can also prepare related rows.
+`Reserve` needs a book in `READY`, approval and an active reader. One test
+checks the transition to `HELD`. Two more tests remove approval or deactivate
+the reader while keeping the other conditions true. Both require a conflict
+response and compare the entire state with the snapshot taken before the call.
 
 A seed bypasses earlier operations. It tests that one transition in isolation.
 Use [sequences](/pipelines/test-generation/stateful-and-structural) to check

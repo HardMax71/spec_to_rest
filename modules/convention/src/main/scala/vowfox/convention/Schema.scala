@@ -28,9 +28,8 @@ object Schema:
   )
 
   def deriveSchema(ir: ServiceIRFull): database_schema =
-    val ix          = ir.idx
-    val entities    = ix.entities
-    val entityNames = ix.entityNames
+    val ix       = ir.idx
+    val entities = ix.entities
     val cctx = ClassifierCtx(
       aliasAList = ix.aliasAList,
       enumAList = ix.enumAList,
@@ -40,16 +39,12 @@ object Schema:
 
     val tables = List.newBuilder[table_spec]
     for entity <- entities do
-      tables += deriveTable(entity, ir, entityNames, cctx, entityRefs)
+      tables += deriveTable(entity, ir, cctx, entityRefs)
 
-    svcState(ir) match
-      case Some(sd) =>
-        for sf <- stdFields(sd) do
-          stfType(sf) match
-            case RelationTypeF(_, _: (MultSome | MultSet), _, _) =>
-              deriveJunctionTable(sf, entityNames).foreach(tables += _)
-            case _ => ()
-      case None => ()
+    for link <- RelationStorage.links(ir) do
+      val from = entityRefs(link.source)
+      val to   = entityRefs(link.target)
+      tables += link.table(from.idFkSqlType, to.idFkSqlType)
 
     ScalarState.stateTable(ir).foreach(tables += _)
 
@@ -82,7 +77,6 @@ object Schema:
   private def deriveTable(
       entity: entity_decl,
       ir: ServiceIRFull,
-      entityNames: Set[String],
       cctx: ClassifierCtx,
       entityRefs: Map[String, EntityRef]
   ): table_spec =
@@ -126,34 +120,6 @@ object Schema:
     for inv <- entInvariants(entity) do
       checks ++= extractInvariantChecks(inv, fields)
 
-    svcState(ir) match
-      case Some(sd) =>
-        for sf <- stdFields(sd) do
-          stfType(sf) match
-            case RelationTypeF(from, mult, to, _)
-                if typeName(to).contains(entName(entity)) && (mult match
-                  case _: (MultSome | MultSet) => false; case _ => true
-                ) =>
-              typeName(from).filter(entityNames.contains) match
-                case Some(fromName) =>
-                  val fkCol      = Naming.toColumnName(fromName) + "_id"
-                  val fkRefTable = Naming.toTableName(fromName)
-                  val nullable = mult match
-                    case _: MultLone => true
-                    case _           => false
-                  if !columns.exists(c => columnName(c) == fkCol) then
-                    columns += ColumnSpec(fkCol, "BIGINT", nullable, None)
-                    foreignKeys += ForeignKeySpec(fkCol, fkRefTable, "id", "CASCADE")
-                    indexes += IndexSpec(
-                      s"idx_${tableName}_$fkCol",
-                      List(fkCol),
-                      false,
-                      None
-                    )
-                case None => ()
-            case _ => ()
-      case None => ()
-
     val tsOverride    = Path.getConvention(svcConventions(ir), entName(entity), "db_timestamps")
     val addTimestamps = !tsOverride.contains("false")
     if addTimestamps && !columns.exists(c => columnName(c) == "created_at") then
@@ -170,49 +136,6 @@ object Schema:
       checks.toList,
       indexes.toList
     )
-
-  private def deriveJunctionTable(
-      stateField: state_field_decl,
-      entityNames: Set[String]
-  ): Option[table_spec] =
-    stfType(stateField) match
-      case RelationTypeF(from, _, to, _) =>
-        for
-          fromName <- typeName(from) if entityNames.contains(fromName)
-          toName   <- typeName(to) if entityNames.contains(toName)
-        yield
-          val fromTable = Naming.toTableName(fromName)
-          val toTable   = Naming.toTableName(toName)
-          val tableName = s"${fromTable}_$toTable"
-          val fromCol   = Naming.toColumnName(fromName) + "_id"
-          val toCol     = Naming.toColumnName(toName) + "_id"
-          TableSpec(
-            tableName,
-            s"${fromName}_$toName",
-            List(
-              ColumnSpec("id", "BIGSERIAL", false, None),
-              ColumnSpec(fromCol, "BIGINT", false, None),
-              ColumnSpec(toCol, "BIGINT", false, None),
-              ColumnSpec("created_at", "TIMESTAMPTZ", false, Some("NOW()"))
-            ),
-            "id",
-            List(
-              ForeignKeySpec(fromCol, fromTable, "id", "CASCADE"),
-              ForeignKeySpec(toCol, toTable, "id", "CASCADE")
-            ),
-            Nil,
-            List(
-              IndexSpec(
-                s"idx_${tableName}_${fromCol}_$toCol",
-                List(fromCol, toCol),
-                true,
-                None
-              ),
-              IndexSpec(s"idx_${tableName}_$fromCol", List(fromCol), false, None),
-              IndexSpec(s"idx_${tableName}_$toCol", List(toCol), false, None)
-            )
-          )
-      case _ => None
 
   private def mapFieldToColumn(
       field: field_decl,

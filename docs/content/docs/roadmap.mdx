@@ -47,7 +47,7 @@ distinguishes a completed run from one with skipped or undecided checks.
 | Borrow and return routes with explicit parent resources | [Nested creation](/design/convention-engine#nested-creation) |
 | The same refusal across frameworks | [Precondition failures](https://github.com/HardMax71/vowfox/issues/575) |
 | A clear inventory of missing service bodies | [Operation coverage](https://github.com/HardMax71/vowfox/issues/576) |
-| Consistent checks from input to persistence | [Refinement coverage](/spec-language#refinement-coverage) and [relation constraints](https://github.com/HardMax71/vowfox/issues/563) |
+| Consistent checks from input to persistence | [Refinement coverage](/spec-language#refinement-coverage) and [relation constraints](/pipelines/migrations#relation-constraints) |
 | Retries and long-running work | [Idempotency](https://github.com/HardMax71/vowfox/issues/571) and [asynchronous operations](https://github.com/HardMax71/vowfox/issues/573) |
 | Files and notifications | [Multipart uploads](https://github.com/HardMax71/vowfox/issues/572) and [webhooks](https://github.com/HardMax71/vowfox/issues/574) |
 
@@ -57,9 +57,9 @@ request shapes](/targets/fastapi#http-contract).
 ## Test generation follow-ups
 
 A generated test can omit a clause or never reach its precondition. Inspect the
-[coverage limits](/pipelines/test-generation/coverage-and-limits). The open work
-covers [state-dependent inputs](https://github.com/HardMax71/vowfox/issues/566),
-[Go and TypeScript coverage](https://github.com/HardMax71/vowfox/issues/567),
+[coverage limits](/pipelines/test-generation/coverage-and-limits) and the
+[Python fixture rules](/pipelines/test-generation/behavioral#start-with-an-existing-row).
+The open work covers [Go and TypeScript coverage](https://github.com/HardMax71/vowfox/issues/567),
 [clause accounting](https://github.com/HardMax71/vowfox/issues/568) and
 [concurrent requests](https://github.com/HardMax71/vowfox/issues/569).
 

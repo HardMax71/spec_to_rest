@@ -76,6 +76,7 @@ val alloyVersion            = "6.2.0"
 val handlebarsVersion       = "4.6.0"
 val declineVersion          = "2.6.2"
 val apispecVersion          = "0.11.10"
+val sqliteJdbcVersion       = "3.55.0.0"
 val snakeYamlVersion        = "2.7"
 val catsEffectVersion       = "3.7.1"
 val jacksonVersion          = "2.18.12"
@@ -206,6 +207,7 @@ lazy val codegen = (project in file("modules/codegen"))
       ("com.github.jknack" % "handlebars" % handlebarsVersion)
         .exclude("org.openjdk.nashorn", "nashorn-core"),
       "com.softwaremill.sttp.apispec" %% "openapi-model" % apispecVersion,
+      "org.xerial"                     % "sqlite-jdbc"   % sqliteJdbcVersion % Test,
       "org.yaml"                       % "snakeyaml"     % snakeYamlVersion,
       "io.circe"                      %% "circe-core"    % circeVersion,
       "io.circe"                      %% "circe-generic" % circeVersion,
