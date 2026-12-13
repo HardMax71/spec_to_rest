@@ -1,5 +1,6 @@
 package vowfox.verify
 
+import cats.effect.Deferred
 import cats.effect.IO
 import cats.effect.Ref
 import munit.CatsEffectSuite
@@ -71,14 +72,20 @@ class TimeoutTest extends CatsEffectSuite:
         )
 
   test("Resource release fires when the using IO is timed out"):
-    Ref[IO].of(0).flatMap: released =>
+    Ref[IO].of(List.empty[String]).flatMap: released =>
       val wasmRes = WasmBackend
         .make(IO.blocking(WasmBackend())): backend =>
-          released.update(_ + 1) >> IO.blocking(backend.close())
+          IO.blocking(backend.close()) >> released.update("wasm" :: _)
       val alloyRes = AlloyBackend
         .make(IO.blocking(new AlloyBackend)): backend =>
-          released.update(_ + 1) >> IO.blocking(backend.close())
-      val combined = wasmRes.flatMap(w => alloyRes.map(a => (w, a)))
-      combined.use(_ => IO.sleep(10.seconds)).timeoutTo(50.millis, IO.unit) >>
-        released.get.map: count =>
-          assertEquals(count, 2, "both backend Resources should have released after timeout")
+          IO.blocking(backend.close()) >> released.update("alloy" :: _)
+
+      // Starting the deadline before acquisition can cancel the second backend's constructor.
+      for
+        ready   <- Deferred[IO, Unit]
+        use      = wasmRes.flatMap(_ => alloyRes).use(_ => ready.complete(()) >> IO.never[Unit])
+        outcome <- IO.race(use, ready.get >> IO.sleep(50.millis))
+        closed  <- released.get
+      yield
+        assertEquals(outcome, Right(()))
+        assertEquals(closed.reverse, List("alloy", "wasm"))
