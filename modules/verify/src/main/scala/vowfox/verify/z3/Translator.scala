@@ -83,19 +83,28 @@ object Translator extends Z3EncodingSupport with Declarations with ExpressionEnc
           ctx.assertions += translateEnsuresClause(ctx, ens, env).withSpan(spanOf(ens))
         synthesizeFrame(ctx, svcState(ir), op, env)
         synthesizeCardinalityAxioms(ctx, svcState(ir), op)
-        val script = finalizeScript(ctx)
+        val postEnd = ctx.assertions.size
+        val script  = finalizeScript(ctx)
         if !universal then Right(script)
         else
           val post = ctx.state.values.toList.collect:
             case c: StateConstInfo => Z3Binding(c.funcNamePost, c.sort)
           val outputs = ctx.outputs.toList.map(o => Z3Binding(o.funcName, o.sort))
-          Right(missingResult(script, preCount, post ++ outputs))
+          Right(missingResult(script, preCount, postEnd, post ++ outputs))
     }
 
   // Free constants select one admissible input. Only the result and the next state
   // are existential, including their refinements, frame conditions and service facts.
-  private def missingResult(script: Z3Script, preCount: Int, bindings: List[Z3Binding]): Z3Script =
-    val (pre, post) = script.assertions.splitAt(preCount)
+  private def missingResult(
+      script: Z3Script,
+      preCount: Int,
+      postEnd: Int,
+      bindings: List[Z3Binding]
+  ): Z3Script =
+    // Finalization adds global axioms such as string literal distinctness. These
+    // constrain the counterexample even when the operation has no possible result.
+    val (clauses, axioms) = script.assertions.splitAt(postEnd)
+    val (pre, post)       = clauses.splitAt(preCount)
     def variableNames(e: Z3Expr): List[String] = e match
       case Z3Expr.Quantifier(_, bs, body, _) => bs.map(_.name) ::: variableNames(body)
       case Z3Expr.Var(name, _, _)            => List(name)
@@ -114,7 +123,7 @@ object Translator extends Z3EncodingSupport with Declarations with ExpressionEnc
       if quantified.isEmpty then body else Z3Expr.Quantifier(QKind.Exists, quantified, body)
     script.copy(
       funcs = script.funcs.filterNot(f => bySymbol.contains(f.name)),
-      assertions = pre :+ Z3Expr.Not(exists),
+      assertions = (pre ++ axioms) :+ Z3Expr.Not(exists),
       artifact = script.artifact.copy(outputs = Nil, hasPostState = false)
     )
 

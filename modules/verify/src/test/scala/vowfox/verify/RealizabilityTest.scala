@@ -105,11 +105,34 @@ class RealizabilityTest extends CatsEffectSuite:
           |      copies' = copies + {id -> copy}
           |  }
           |}""".stripMargin
-    check(spec).map: report =>
+    for
+      report  <- check(spec)
+      invalid <- check(spec.replace("right = copies[id].right + 1", "right = copies[id].right + 2"))
+    yield
       val result =
         report.checks.find(_.kind == CheckKind.Feasibility).getOrElse(fail("missing witness check"))
       assertEquals(result.status, CheckOutcome.Sat)
+      assertEquals(result.tool, VerifierTool.Z3)
       assert(result.detail.exists(_.contains("unsupported")))
+      assertEquals(
+        invalid.checks.find(_.kind == CheckKind.Feasibility).map(_.status),
+        Some(CheckOutcome.Unsat)
+      )
+
+  test("distinct string literals constrain the model outside the result quantifier"):
+    val spec = """service Library {
+          |  operation Choose {
+          |    output: result: String
+          |    requires: true
+          |    ensures: result = "fiction"
+          |             result != "history"
+          |  }
+          |}""".stripMargin
+    check(spec).map: report =>
+      assertEquals(
+        report.checks.find(_.kind == CheckKind.Realizability).map(_.status),
+        Some(CheckOutcome.Sat)
+      )
 
   List("state_n_post", "result_0", "output_Choose_answer").foreach: name =>
     test(s"a nested binder named $name cannot capture the result"):

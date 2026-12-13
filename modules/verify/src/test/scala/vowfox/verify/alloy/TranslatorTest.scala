@@ -99,3 +99,36 @@ class TranslatorTest extends CatsEffectSuite:
     yield
       assert(source.contains("Inputs.answer"), source)
       assertEquals(result.toOption.map(_.status), Some(CheckStatus.Sat), s"$result\n$source")
+
+  test("an unused sequence output needs no Alloy field"):
+    val spec = """service Library {
+        |  operation Read {
+        |    input: id: Int
+        |    output: books: Seq[Int]
+        |    requires: id > 0
+        |    ensures: true
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("unused", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+    yield assert(translated.exists(m => !Render.render(m).contains("books")), translated.toString)
+
+  test("Alloy rejects an output shadowing an input"):
+    val spec = """service Library {
+        |  operation Read {
+        |    input: id: Int
+        |    output: id: Int
+        |    requires: id > 0
+        |    ensures: id = 1
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("alias", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+    yield assert(
+      translated.left.exists(_.message.contains("both an input and an output")),
+      translated.toString
+    )

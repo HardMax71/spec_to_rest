@@ -101,9 +101,13 @@ object Diagnostic:
       Some(
         "The solver crashed on this check. Re-run with --verbose; if reproducible, file an issue including the --dump-smt output."
       )
-    case DiagnosticCategory.MissingResult | DiagnosticCategory.InfeasibleContract =>
+    case DiagnosticCategory.MissingResult =>
       Some(
-        "Check the postconditions together with output refinements, facts and fields that must stay unchanged."
+        "Use the reported input and start state to find which postconditions conflict with output refinements, facts or unchanged fields."
+      )
+    case DiagnosticCategory.InfeasibleContract =>
+      Some(
+        "Check whether any input and start state admit a transition. For Alloy, also check whether the search scope is large enough."
       )
     case DiagnosticCategory.SoundnessLimitation =>
       Some(

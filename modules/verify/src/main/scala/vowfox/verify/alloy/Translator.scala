@@ -178,9 +178,13 @@ object Translator:
     IO.delay {
       boundary:
         val preCtx = buildCtxWithInputs(ir, op)
-        // The singleton Inputs signature binds all operation parameters for a transition.
-        // Outputs are only visible when rendering ensures.
-        val outputs = operOutputs(op).map(p => prmName(p) -> prmType(p))
+        // Only bind outputs read by the postconditions. Unused collection
+        // outputs need no representation in the singleton Inputs signature.
+        val used = free_vars_list(operEnsures(op)).toSet
+        val outputs =
+          operOutputs(op).filter(p => used(prmName(p))).map(p => prmName(p) -> prmType(p))
+        operOutputs(op).find(p => preCtx.inputFields.contains(prmName(p))).foreach: p =>
+          failAlloy(s"'${prmName(p)}' names both an input and an output of ${operName(op)}")
         val postCtx =
           preCtx.copy(postStateSig = "StatePost", inputFields = preCtx.inputFields ++ outputs)
         val sigs = buildPreservationSigs(postCtx)

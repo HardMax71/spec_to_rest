@@ -42,6 +42,9 @@ The CLI uses [Cats Effect](https://typelevel.org/cats-effect/). A `Resource` sco
 acquisition and cleanup for each Z3 context. Earlier declarations can affect
 how Z3 searches for a model of a quantified formula. Each check starts with
 a fresh context, including when you run the checks one at a time.
+Each operation adds checks for its contract and one preservation check per
+invariant. Each of these checks pays the cost of setting up and releasing a
+solver context. Running serially limits the number of contexts in memory.
 
 ## A timeout and a cancellation
 

@@ -458,7 +458,7 @@ private[z3] trait SmtTermBridge:
                 val skolemRef = Z3Expr.App(skolemName, Nil)
                 // A bare `none` carries no element sort; in a record-update the target field's
                 // declared sort supplies it (e.g. `completed_at = none`, completed_at: Option[DateTime]).
-                val changed = updates.map: (field, value) =>
+                val changed = updates.reverse.distinctBy(_._1).map: (field, value) =>
                   val v = (value, entity.fields.get(field).map(_._1)) match
                     case (_, None)                              => fail(ctx, s"unknown field '$field' of '$name'")
                     case (TNone(), Some(Z3Sort.OptionOf(elem))) => Z3Expr.OptNone(elem)

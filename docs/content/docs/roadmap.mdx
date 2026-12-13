@@ -28,7 +28,8 @@ lives in the [changelog](https://github.com/HardMax71/vowfox/blob/main/CHANGELOG
 ## Verification capabilities
 
 The [result check](/pipelines/verification#can-every-call-finish) covers every
-admissible input for scalar contracts in Z3. Extending that guarantee to
+admissible input for scalar contracts in the sound Z3 subset. The verifier
+skips best-effort contracts. Extending that guarantee to
 relation updates and entity results remains open. [Transition guards](https://github.com/HardMax71/vowfox/issues/552)
 still need to agree across the verifier, generated handlers and tests.
 
