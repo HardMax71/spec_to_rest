@@ -102,3 +102,9 @@ letters, digits or ranges such as `[A-Z0-9]`. The class can be negated and
 can take `+`, `*` or `?`. Matches cover the entire string. A unary predicate
 that applies a supported pattern directly to its argument works too. Other
 patterns and unknown external calls produce a diagnostic before synthesis.
+
+For the shortener, set `BASE_URL` to an address such as `https://library.example`.
+The adapters load this read-only setting into the string field `base_url`
+before checking the state invariant. An empty value would reject even a
+valid request. On SQLite, apply the project's migrations so the database
+assigns an ID when the adapter inserts a new mapping.

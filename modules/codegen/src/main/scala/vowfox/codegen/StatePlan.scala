@@ -25,11 +25,12 @@ object StatePlan:
 
   final case class Plan(
       relations: List[RelationPlan],
-      scalars: List[ScalarPlan]
+      scalars: List[ScalarPlan],
+      configuredBaseUrl: Boolean = false
   ):
     def entityRowRelations: List[RelationPlan] =
       relations.filter(_.isEntityRow).distinctBy(_.entity.entityName)
-    def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty
+    def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
 
   def analyze(
       profiled: ProfiledService,
@@ -97,7 +98,22 @@ object StatePlan:
     do
       problems += s"state fields ${rs.map(_.stateField).sorted.mkString(", ")} are seq projections over the same entity '$entityName'; persists would clobber each other"
 
-    val built       = Plan(relations.result(), scalars.result())
+    val configuredBaseUrl = irStateFields(ir).exists: field =>
+      stfName(field) == "base_url" && AdminModel.projectionFor(field, ir).isEmpty &&
+        (stfType(field) match
+          case NamedTypeF("String", _) => true
+          case NamedTypeF(name, _) => lookupAliasTarget(svcTypeAliases(ir), name).exists {
+              case NamedTypeF("String", _) => true
+              case _                       => false
+            }
+          case _ => false
+        )
+    if configuredBaseUrl && svcOperations(ir).exists(op =>
+        collectPrimedIdentifiers(operEnsures(op)).contains("base_url")
+      )
+    then
+      problems += "configured base_url is read-only and cannot persist changes"
+    val built       = Plan(relations.result(), scalars.result(), configuredBaseUrl)
     val persistable = built.entityRowRelations.map(_.entity.entityName).toSet
     for r <- built.relations if !r.isEntityRow && !r.isSeq do
       if !persistable.contains(r.entity.entityName) then

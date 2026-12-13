@@ -14,6 +14,7 @@ class StateBridgeTest extends CatsEffectSuite:
       assert(StateBridge.hasState(plan), "url_shortener state should be bridgeable")
       val bridge = StateBridge.emit(profiled)
       assert(bridge.contains("async def hydrate_state"), bridge)
+      assert(bridge.contains("st.base__url = to_dafny_str(settings.base_url)"), bridge)
       assert(
         bridge.contains(") -> tuple[module_.ServiceState, dict[str, Any]]:"),
         s"hydrate must return the state alongside the loaded-keys record:\n$bridge"

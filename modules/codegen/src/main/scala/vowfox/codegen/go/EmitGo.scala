@@ -185,6 +185,7 @@ object EmitGo:
     val kernelCtx = GoKernelCtx(
       stateReady = irStateFields(profiled.ir).isEmpty || bridgePlan.isRight,
       hasState = bridgePlan.toOption.exists(_.hasState),
+      configuredBaseUrl = bridgePlan.toOption.exists(_.configuredBaseUrl),
       hasInv = irStateFields(profiled.ir).nonEmpty,
       ir = profiled.ir
     )
@@ -739,6 +740,7 @@ object EmitGo:
   final private case class GoKernelCtx(
       stateReady: Boolean,
       hasState: Boolean,
+      configuredBaseUrl: Boolean,
       hasInv: Boolean,
       ir: ServiceIRFull
   )
@@ -1340,13 +1342,15 @@ func sampleCandidate(length int, charset string) (string, error) {
         Option.when(convertedArgs.forall(_.isDefined) && outputsOk):
           val candidates = op.dafnyCandidates.map: c =>
             (toCamelCase(c.param), c.sampleLength, goCandidateCharsetConst(c.param))
-          val candArgs  = candidates.map((v, _, _) => s"dafnykernel.StringToDafny($v)")
-          val convs     = convertedArgs.flatten
-          val convLines = convs.flatMap(_.pre)
-          val args      = convs.map(_.expr) ++ candArgs
-          val callArgs  = ("state" :: args).mkString(", ")
-          val call      = s"dafnykernel.Companion_Default___.$dafnyName($callArgs)"
-          val guard     = s"dafnykernel.Companion_Default___.Requires$dafnyName($callArgs)"
+          val candArgs = candidates.map((v, _, _) => s"dafnykernel.StringToDafny($v)")
+          val convs    = convertedArgs.flatten
+          val convLines = Option.when(kernelCtx.configuredBaseUrl)(
+            "\t\tstate.Base__url = dafnykernel.StringToDafny(s.cfg.BaseURL)"
+          ).toList ++ convs.flatMap(_.pre)
+          val args     = convs.map(_.expr) ++ candArgs
+          val callArgs = ("state" :: args).mkString(", ")
+          val call     = s"dafnykernel.Companion_Default___.$dafnyName($callArgs)"
+          val guard    = s"dafnykernel.Companion_Default___.Requires$dafnyName($callArgs)"
           def queryGoType(name: String): String =
             specInputTypes
               .get(name)
