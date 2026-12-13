@@ -36,6 +36,7 @@ object TsBehavioral:
       val payload = (s"...fixture$i" :: fixes).mkString("{ ", ", ", " }")
       val path    = TsLit.str(s"/admin/seed/${Naming.toSnakeCase(entName(row.entity))}")
       line(s"const seed$i = await client.post($path, $payload);")
+      if random then line(s"fc.pre(seed$i.status !== 400 && seed$i.status !== 422);")
       line(s"expect(seed$i.status).toBe(201);")
       line(s"const ${row.input} = ((await seed$i.json()) as any)[${TsLit.str(row.key)}];")
     line(

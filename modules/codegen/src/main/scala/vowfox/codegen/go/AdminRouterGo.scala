@@ -1,12 +1,12 @@
 package vowfox.codegen.go
 
 import vowfox.codegen.AdminModel
+import vowfox.codegen.KernelTypes
 import vowfox.convention.ScalarState
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.entFields
 import vowfox.ir.generated.VowfoxGenerated.entName
 import vowfox.ir.generated.VowfoxGenerated.entity_decl
-import vowfox.ir.generated.VowfoxGenerated.fieldTypeHasBool
 import vowfox.ir.generated.VowfoxGenerated.fldName
 import vowfox.ir.generated.VowfoxGenerated.irStateFields
 import vowfox.ir.generated.VowfoxGenerated.stfName
@@ -76,11 +76,11 @@ object AdminRouterGo:
                 val entity = entities.find(e => entName(e) == p.entityName)
                 def column(name: String): String =
                   val value = s"row[${GoLit.str(Naming.toColumnName(name))}]"
-                  if entity.exists(e =>
-                      entFields(e).exists(f => fldName(f) == name && fieldTypeHasBool(f))
-                    )
-                  then s"asBool($value)"
-                  else value
+                  KernelTypes.fieldKind(ir, p.entityName, name) match
+                    case Some(KernelTypes.Kind.Scalar("bool") | KernelTypes.Kind.OptOf(
+                          KernelTypes.Kind.Scalar("bool")
+                        )) => s"asBool($value)"
+                    case _ => value
                 val valExpr = shape match
                   case AdminModel.ProjectionValue.PrimitiveField(name) =>
                     column(name)

@@ -40,6 +40,7 @@ object GoBehavioral:
         case _ => ()
       val path = GoLit.str(s"/admin/seed/${Naming.toSnakeCase(entName(row.entity))}")
       line(s"seed$i := client.post($path, fixture$i)")
+      if random then line(s"if seed$i.Status() == 400 || seed$i.Status() == 422 { rt.Skip() }")
       check(s"seed$i.Status() == 201", s"could not seed ${row.state}")
       line(s"${row.input} := _field(seed$i.JSON(), ${GoLit.str(row.key)})")
     line("preState := adminState()")

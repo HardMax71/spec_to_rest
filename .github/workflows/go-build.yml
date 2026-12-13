@@ -22,6 +22,8 @@ on:
       - "fixtures/spec/todo_list.spec"
       - "fixtures/runtime/lending.spec"
       - "modules/testgen/src/test/scala/vowfox/testgen/NativeCoverageTest.scala"
+      - "modules/testgen/src/test/scala/vowfox/testgen/SynthFixture.scala"
+      - "modules/parser/src/test/scala/vowfox/parser/testutil/**"
       - "fixtures/runtime/transition_test.go"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
@@ -39,6 +41,8 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/runtime/lending.spec"
       - "modules/testgen/src/test/scala/vowfox/testgen/NativeCoverageTest.scala"
+      - "modules/testgen/src/test/scala/vowfox/testgen/SynthFixture.scala"
+      - "modules/parser/src/test/scala/vowfox/parser/testutil/**"
       - "fixtures/runtime/transition_test.go"
 
 permissions:
