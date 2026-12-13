@@ -1,4 +1,5 @@
-import { randomInt } from 'node:crypto';
+{{#if configuredBaseUrl}}import { config } from '../config.js';
+{{/if}}import { randomInt } from 'node:crypto';
 import BigNumber from 'bignumber.js';
 // @ts-expect-error generated Dafny kernel ships without type declarations
 import kernel from './kernel.cjs';
@@ -15,7 +16,13 @@ export const companion = kernel._module.__default as Record<
   (...args: unknown[]) => unknown
 >;
 
-export const makeState = (): unknown => new kernel._module.ServiceState();
+{{#if configuredBaseUrl}}export const makeState = (): unknown => {
+  const state = new kernel._module.ServiceState();
+  state.base__url = stringToDafny(config.baseUrl);
+  return state;
+};
+{{else}}export const makeState = (): unknown => new kernel._module.ServiceState();
+{{/if}}
 
 // The generated state bridge builds relation maps and entity values through
 // these; everything else goes through the typed converters below.

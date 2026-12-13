@@ -99,3 +99,28 @@ class StateBridgeTest extends CatsEffectSuite:
     assertEquals(StateBridge.dafnyName("created_at"), "created__at")
     assertEquals(StateBridge.dafnyName("base_url"), "base__url")
     assertEquals(StateBridge.dafnyName("plain"), "plain")
+
+  test("configured base_url resolves nested aliases and allows explicit frame conditions"):
+    def analyze(rhs: String) =
+      SpecFixtures.buildFromSource(
+        "configured",
+        s"""service Config {
+        type URL = String
+        type BaseURL = URL
+        state { base_url: BaseURL }
+        operation Read {
+          input: replacement: BaseURL
+          output: result: BaseURL
+          ensures: result = base_url
+                   base_url' = $rhs
+        }
+      }"""
+      ).map(ir => StateBridge.plan(Annotate.buildProfiledService(ir, "python-fastapi-postgres")))
+    for
+      frame <- analyze("base_url")
+      old   <- analyze("pre(base_url)")
+      write <- analyze("replacement")
+    yield
+      assert(frame.exists(_.configuredBaseUrl), frame.toString)
+      assert(old.exists(_.configuredBaseUrl), old.toString)
+      assert(write.left.exists(_.contains("read-only")), write.toString)

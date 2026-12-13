@@ -4,6 +4,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledEntity
 import vowfox.profile.ProfiledField
 import vowfox.profile.ProfiledService
+import vowfox.profile.TypeMap
 
 // Target-neutral analysis of whether a spec's state round-trips through a
 // generated bridge: which relations hydrate from which tables, which scalars
@@ -25,11 +26,12 @@ object StatePlan:
 
   final case class Plan(
       relations: List[RelationPlan],
-      scalars: List[ScalarPlan]
+      scalars: List[ScalarPlan],
+      configuredBaseUrl: Boolean = false
   ):
     def entityRowRelations: List[RelationPlan] =
       relations.filter(_.isEntityRow).distinctBy(_.entity.entityName)
-    def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty
+    def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
 
   // Persist every nested field on an entity. Hydration of a projected
   // relation, however, only needs the field that supplies its value.
@@ -121,7 +123,28 @@ object StatePlan:
     do
       problems += s"state fields ${rs.map(_.stateField).sorted.mkString(", ")} are seq projections over the same entity '$entityName'; persists would clobber each other"
 
-    val built       = Plan(relations.result(), scalars.result())
+    val aliases = svcTypeAliases(ir).map(a => talName(a) -> talType(a)).toMap
+    val configuredBaseUrl = irStateFields(ir).exists: field =>
+      stfName(field) == "base_url" && AdminModel.projectionFor(field, ir).isEmpty &&
+        (TypeMap.resolveTypeExpr(stfType(field), aliases) match
+          case NamedTypeF("String", _) => true
+          case _                       => false
+        )
+    def unchanged(lhs: expr, rhs: expr): Boolean = (lhs, rhs) match
+      case (
+            PrimeF(IdentifierF("base_url", _), _),
+            IdentifierF("base_url", _) | PreF(IdentifierF("base_url", _), _)
+          ) => true
+      case _ => false
+    def changesBaseUrl(e: expr): Boolean = e match
+      case BinaryOpF(BEq(), l, r, _) if unchanged(l, r) || unchanged(r, l) => false
+      case _                                                               => collectPrimedIdentifiers(List(e)).contains("base_url")
+    if configuredBaseUrl && svcOperations(ir).exists(op =>
+        flattenAndAll(operEnsures(op)).exists(changesBaseUrl)
+      )
+    then
+      problems += "configured base_url is read-only and cannot persist changes"
+    val built       = Plan(relations.result(), scalars.result(), configuredBaseUrl)
     val persistable = built.entityRowRelations.map(_.entity.entityName).toSet
     for r <- built.relations if !r.isEntityRow && !r.isSeq do
       if !persistable.contains(r.entity.entityName) then

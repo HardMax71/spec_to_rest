@@ -397,7 +397,10 @@ object EmitPython:
         files += EmittedFile(s"$pkg/__init__.py", "from . import module_  # noqa: F401\n")
       files += EmittedFile(
         "app/services/_dafny_adapter.py",
-        engine.renderAny(templates.dafnyAdapter, ctx)
+        engine.renderAny(
+          templates.dafnyAdapter,
+          Map("configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl))
+        )
       )
       files += EmittedFile(
         "app/services/_synth.py",
@@ -448,10 +451,6 @@ object EmitPython:
       ("table"            -> table) +
       ("entityOperations" -> entityOps)
 
-  // Refinements the reduction can express become pydantic constraints, so the
-  // boundary rejects what the spec's types reject; the compiled Dafny guards
-  // cannot check regex predicates (they are proof-level stubs) and the
-  // database CHECKs cannot either, so this is the only enforcement point.
   // Enum-typed inputs validate as Literal members at the pydantic boundary:
   // the kernel conversion constructs the datatype by member name and must
   // never see an invalid one. Fields reference a module-level alias, since a

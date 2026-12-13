@@ -102,3 +102,8 @@ class CacheTest extends CatsEffectSuite:
           assert(text.contains("\"outcome\""), s"json missing outcome: $text")
           assert(text.contains("\"skeleton\""), s"outcome value not 'skeleton': $text")
         }
+
+  test("a changed string predicate cannot reuse a verified method"):
+    IO:
+      val checked = header.copy(predicateDefinitions = "predicate Allowed(s: string) { |s| > 0 }")
+      assertNotEquals(Cache.keyFor(header, "model", 1.0), Cache.keyFor(checked, "model", 1.0))

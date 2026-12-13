@@ -13,7 +13,8 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
-from app.dafny_kernel import module_
+{{#if configuredBaseUrl}}from app.config import settings
+{{/if}}from app.dafny_kernel import module_
 from app.dafny_kernel._dafny import CodePoint as _DafnyCodePoint
 from app.dafny_kernel._dafny import Map as _DafnyMap
 from app.dafny_kernel._dafny import Seq as _DafnySeq
@@ -22,7 +23,11 @@ from app.dafny_kernel._dafny import Set as _DafnySet
 
 
 def make_state() -> module_.ServiceState:
-    return module_.ServiceState()
+{{#if configuredBaseUrl}}    st = module_.ServiceState()
+    st.base__url = to_dafny_str(settings.base_url)
+    return st
+{{else}}    return module_.ServiceState()
+{{/if}}
 
 
 # Fresh secrets must come from the CSPRNG, never from the verified (hence
