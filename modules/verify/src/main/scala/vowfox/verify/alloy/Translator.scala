@@ -81,7 +81,7 @@ object Translator:
           case TbFairness(_) =>
             failAlloy(
               s"temporal '${tmpName(decl)}': fairness needs an execution. " +
-                "Use `vowfox trace` with an eventually property."
+                "For scalar Bool/Int models without auxiliary functions, use `vowfox trace` with an eventually property."
             )
           case TbInvalid(raw) =>
             failAlloy(

@@ -64,6 +64,11 @@ class BoundedTraceTest extends CatsEffectSuite:
       assertEquals(path.actions.map(_.inputs("inc")), List("1", "1"))
       assertEquals(path.actions.map(_.outputs("count")), List("1", "2"))
 
+  test("negative trace values use decimal notation"):
+    val source = counter.replace("n = 0 and", "n = 0 - 1 and")
+    check(source, TraceQuery.Reach("initial"), 0).map: report =>
+      assertEquals(report.path.toList.flatMap(_.states).map(_("n")), List("-1"))
+
   test("empty initial set cannot yield a vacuous safety pass"):
     check(counter, TraceQuery.Temporal("safe"), 3, start = "impossible").map: r =>
       assertEquals(r.outcome, "no-initial-state")
@@ -82,7 +87,7 @@ class BoundedTraceTest extends CatsEffectSuite:
       declared <- check(
                     source.replace(
                       "temporal progress",
-                      "temporal schedule: fairness(Serve) temporal progress"
+                      "temporal schedule: fairness(Serve)\n  temporal progress"
                     ),
                     progress,
                     2
@@ -105,6 +110,7 @@ class BoundedTraceTest extends CatsEffectSuite:
         |}""".stripMargin
     check(source, progress, 2, List("Serve")).map: result =>
       assertEquals(result.path.flatMap(_.loopStart), Some(0))
+      assertEquals(result.path.toList.flatMap(_.actions.map(_.operation)), List("Toggle", "Toggle"))
 
   test("unsupported collections give a translation limit"):
     val source = "service Shelf { state { books: Set[Int] } predicate initial() = true }"

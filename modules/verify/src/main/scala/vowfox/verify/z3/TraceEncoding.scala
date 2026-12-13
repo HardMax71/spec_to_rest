@@ -133,7 +133,9 @@ final private[z3] class TraceEncoding(
         for
           model <- result.model
           decl  <- result.funcMap.get(symbol)
-        yield Z3CounterExample.evalExpr(model, Z3CounterExample.applyDecl(decl, Nil)).toString
+        yield Z3CounterExample.normalizeZ3Text(
+          Z3CounterExample.evalExpr(model, Z3CounterExample.applyDecl(decl, Nil)).toString
+        )
       value.toRight(missing(symbol))
 
     def index(symbol: String, size: Int): Either[VerifyError, Int] =

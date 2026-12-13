@@ -271,7 +271,7 @@ object Z3CounterExample:
   private val StrLit       = """^str_(\d+)$""".r
   private val UninterpName = """^([A-Za-z_][\w]*)!val!(\d+)$""".r
 
-  private def normalizeZ3Text(raw: String): String =
+  private[z3] def normalizeZ3Text(raw: String): String =
     NegNum.findFirstMatchIn(raw.trim) match
       case Some(m) => s"-${m.group(1)}"
       case None    => raw
