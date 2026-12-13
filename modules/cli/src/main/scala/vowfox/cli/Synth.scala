@@ -90,6 +90,24 @@ final case class SynthVerifyAllOptions(
     escalateTo: List[String] = Nil,
     withHints: Option[Boolean] = None
 ):
+  private[cli] def forOperation(name: String, fallback: Boolean): SynthVerifyOptions =
+    SynthVerifyOptions(
+      name,
+      model,
+      temperature,
+      maxTokens,
+      noCache,
+      cacheDir,
+      dafnyBin,
+      dafnyTimeoutSec,
+      maxIter,
+      maxCostUsd,
+      maxOutputTokens,
+      fallback,
+      escalateTo,
+      withHints
+    )
+
   def hintsEnabled: Boolean =
     withHints.getOrElse(true)
 

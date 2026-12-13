@@ -187,79 +187,64 @@ class CompileSynthesisTest extends CatsEffectSuite:
             s"kernel emitted under $kernelDir even when only skeletons cached"
           )
 
-  test("--with-synthesis for go-chi translates + emits a kernel-routed Go project"):
+  private def checkSynthesis(target: String)(check: Path => Unit): IO[Unit] =
     DafnyCli.resolveBinary(None).flatMap:
       case Left(reason) => IO(assume(false, reason))
-      case Right(_)     => runGoSynthesisHappyPath()
+      case Right(_) =>
+        withTempDir: dir =>
+          val cacheDir = dir.resolve("synth-cache")
+          val opts = baseOpts(dir.toString, Some(cacheDir.toString), target = target)
+            .copy(allowSkeletons = true, withTests = false)
+          for
+            _    <- seedSkeletonCache(Cache.skeletonsRoot(cacheDir))
+            code <- Compile.run("fixtures/spec/url_shortener.spec", opts, log)
+            _ <- IO.blocking {
+                   assertEquals(code, ExitStatus.Ok)
+                   check(Paths.get(opts.outDir))
+                 }
+          yield ()
 
-  private def runGoSynthesisHappyPath(): IO[Unit] =
-    withTempDir: dir =>
-      val cacheDir      = dir.resolve("synth-cache")
-      val skeletonsRoot = Cache.skeletonsRoot(cacheDir)
-      val opts = baseOpts(dir.toString, Some(cacheDir.toString), target = "go-chi-postgres")
-        .copy(allowSkeletons = true, withTests = false)
-      seedSkeletonCache(skeletonsRoot) *> Compile
-        .run("fixtures/spec/url_shortener.spec", opts, log)
-        .flatMap: code =>
-          IO.blocking {
-            assertEquals(code, ExitStatus.Ok)
-            val root    = Paths.get(opts.outDir)
-            val kernel  = root.resolve("internal/dafnykernel/kernel.go")
-            val adapter = root.resolve("internal/dafnykernel/adapter.go")
-            val service = root.resolve("internal/services/url_mapping.go")
-            assert(Files.isRegularFile(kernel), s"kernel src/ not stripped to $kernel")
-            assert(Files.isRegularFile(adapter), s"adapter not emitted at $adapter")
-            assert(
-              !Files.exists(root.resolve("internal/dafnykernel/src")),
-              "src/ prefix leaked into the emitted kernel layout"
-            )
-            val svc = Files.readString(service)
-            assert(
-              svc.contains("dafnykernel.Companion_Default___.Shorten(state,"),
-              s"service should route Shorten through the kernel — got:\n$svc"
-            )
-            assert(
-              Files.readString(kernel).contains("internal/dafnykernel/dafny"),
-              "kernel runtime import should be module-qualified"
-            )
-          }
+  test("--with-synthesis for go-chi translates + emits a kernel-routed Go project"):
+    checkSynthesis("go-chi-postgres"): root =>
+      val kernel  = root.resolve("internal/dafnykernel/kernel.go")
+      val adapter = root.resolve("internal/dafnykernel/adapter.go")
+      val service = root.resolve("internal/services/url_mapping.go")
+      assert(Files.isRegularFile(kernel), s"kernel src/ not stripped to $kernel")
+      assert(Files.isRegularFile(adapter), s"adapter not emitted at $adapter")
+      assert(
+        !Files.exists(root.resolve("internal/dafnykernel/src")),
+        "src/ prefix leaked into the emitted kernel layout"
+      )
+      val svc = Files.readString(service)
+      assert(
+        svc.contains("dafnykernel.Companion_Default___.Shorten(state,"),
+        s"service should route Shorten through the kernel — got:\n$svc"
+      )
+      assert(
+        Files.readString(kernel).contains("internal/dafnykernel/dafny"),
+        "kernel runtime import should be module-qualified"
+      )
 
   test("--with-synthesis for ts-express translates + emits a kernel-routed TS project"):
-    DafnyCli.resolveBinary(None).flatMap:
-      case Left(reason) => IO(assume(false, reason))
-      case Right(_)     => runTsSynthesisHappyPath()
-
-  private def runTsSynthesisHappyPath(): IO[Unit] =
-    withTempDir: dir =>
-      val cacheDir      = dir.resolve("synth-cache")
-      val skeletonsRoot = Cache.skeletonsRoot(cacheDir)
-      val opts = baseOpts(dir.toString, Some(cacheDir.toString), target = "ts-express-postgres")
-        .copy(allowSkeletons = true, withTests = false)
-      seedSkeletonCache(skeletonsRoot) *> Compile
-        .run("fixtures/spec/url_shortener.spec", opts, log)
-        .flatMap: code =>
-          IO.blocking {
-            assertEquals(code, ExitStatus.Ok)
-            val root    = Paths.get(opts.outDir)
-            val kernel  = root.resolve("src/dafnyKernel/kernel.cjs")
-            val adapter = root.resolve("src/dafnyKernel/adapter.ts")
-            val service = root.resolve("src/services/urlMapping.ts")
-            assert(Files.isRegularFile(kernel), s"kernel.js not renamed to .cjs at $kernel")
-            assert(Files.isRegularFile(adapter), s"adapter not emitted at $adapter")
-            assert(
-              !Files.exists(root.resolve("src/dafnyKernel/kernel.js")),
-              "kernel.js should have been renamed to kernel.cjs"
-            )
-            assert(
-              Files.readString(kernel).contains("module.exports = { _module, _dafny };"),
-              "kernel.cjs should re-export the module + runtime"
-            )
-            assert(
-              Files.readString(service).contains("companion.Shorten(state, ") &&
-                Files.readString(service).contains("stringToDafny(candCode)"),
-              s"service should route Shorten through the kernel — got:\n${Files.readString(service)}"
-            )
-          }
+    checkSynthesis("ts-express-postgres"): root =>
+      val kernel  = root.resolve("src/dafnyKernel/kernel.cjs")
+      val adapter = root.resolve("src/dafnyKernel/adapter.ts")
+      val service = root.resolve("src/services/urlMapping.ts")
+      assert(Files.isRegularFile(kernel), s"kernel.js not renamed to .cjs at $kernel")
+      assert(Files.isRegularFile(adapter), s"adapter not emitted at $adapter")
+      assert(
+        !Files.exists(root.resolve("src/dafnyKernel/kernel.js")),
+        "kernel.js should have been renamed to kernel.cjs"
+      )
+      assert(
+        Files.readString(kernel).contains("module.exports = { _module, _dafny };"),
+        "kernel.cjs should re-export the module + runtime"
+      )
+      assert(
+        Files.readString(service).contains("companion.Shorten(state, ") &&
+          Files.readString(service).contains("stringToDafny(candCode)"),
+        s"service should route Shorten through the kernel — got:\n${Files.readString(service)}"
+      )
 
   test("compile rechecks an accepted body against the current invariant before writing"):
     DafnyCli.resolveBinary(None).flatMap:
