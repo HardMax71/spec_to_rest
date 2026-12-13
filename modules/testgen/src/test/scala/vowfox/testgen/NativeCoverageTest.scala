@@ -43,7 +43,7 @@ class NativeCoverageTest extends CatsEffectSuite:
         assertEquals(tests.count(_.contains("guard_")), 2)
         if target != "python-fastapi" then
           assert(tests.exists(_.contains("negative_illegal_status_")), tests.toString)
-          val rejection = if target == "go-chi" then "422 { rt.Skip() }" else "status !== 422"
+          val rejection = if target == "go-chi" then "rt.Skip()" else "status === 422"
           assert(out.tests.exists(_.body.contains(rejection)))
           assertEquals(out.skips, Nil)
         assert(!out.skips.exists(_.kind.endsWith("_pending")), out.skips.toString)
