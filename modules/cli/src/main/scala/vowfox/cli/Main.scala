@@ -542,8 +542,9 @@ object Main
     val operation = Opts.option[String]("operation", "operation to issue twice")
     val against =
       Opts.option[String]("against", "different second operation on the same resource").orNone
-    val url  = Opts.option[String]("server-url", "base URL of a disposable test instance")
-    val seed = Opts.option[String]("seed", "JSON row for a transition").orNone
+    val url = Opts.option[String]("server-url", "base URL of a disposable test instance")
+    val seed =
+      Opts.option[String]("seed", "path to a JSON file with the transition seed row").orNone
     val history =
       Opts.option[String]("history", "write the observed requests and projected state as JSON")
     Opts.subcommand("race", "Reset a disposable service and check two overlapping requests"):

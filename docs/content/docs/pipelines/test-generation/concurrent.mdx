@@ -31,8 +31,11 @@ return one, neither order fits, even if the final count is correct.
 
 The [competing loans fixture](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/competing_loans.spec)
 defines two ways to leave `READY`. Use a service with both handlers
-implemented. A stub cannot demonstrate isolation. From the repository root,
-with that service listening on port 8000, run the following.
+implemented. A stub cannot demonstrate isolation. Set `ADMIN_TOKEN` before
+starting the disposable service on port 8000. For example, run
+`export ADMIN_TOKEN="$(openssl rand -hex 32)"` and start the service in
+that shell. Run the following from the repository root with the same
+`ADMIN_TOKEN` value.
 
 ```bash
 printf '%s\n' '{"id":7,"status":"READY"}' > book.json

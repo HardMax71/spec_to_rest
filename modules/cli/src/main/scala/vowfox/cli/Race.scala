@@ -108,17 +108,17 @@ object Race:
           if opts.seed.isDefined then
             IO.raiseError(new IllegalArgumentException("counters use the reset state"))
           else admin("reset", 204).as(None)
-        case ConcurrentScenario.Resource.Row(_, entity, _, _) =>
+        case ConcurrentScenario.Resource.Row(_, entity, _, _, primary, responseKey, _) =>
           for
             file <- IO.fromOption(opts.seed)(
                       new IllegalArgumentException("a transition needs --seed FILE")
                     )
             text     <- IO.blocking(Files.readString(Path.of(file)))
             row      <- IO.fromEither(parse(text))
-            key      <- IO.fromEither(row.hcursor.get[Long]("id"))
+            key      <- IO.fromEither(row.hcursor.get[Long](primary))
             _        <- admin("reset", 204)
             inserted <- admin(s"seed/$entity", 201, Some(row))
-            _ <- IO.raiseUnless(inserted.hcursor.get[Long]("id").contains(key))(
+            _ <- IO.raiseUnless(inserted.hcursor.get[Long](responseKey).contains(key))(
                    new IllegalArgumentException("seed did not retain the requested ID")
                  )
           yield Some(key)

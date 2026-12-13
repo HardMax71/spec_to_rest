@@ -154,3 +154,46 @@ class RaceTest extends CatsEffectSuite:
             assert(result.get[List[Json]]("requests").exists(_.size == 2))
             assert(!text.contains("local-fixture"))
             assert(result.get[List[String]]("allowedOrders").exists(_.isEmpty == faulty))
+
+  for extra <- List(false, true) do
+    test(
+      s"transition planning keeps wire and state names separate and rejects extra effects = $extra"
+    ):
+      directory.use: dir =>
+        val spec = dir.resolve("loans.spec")
+        for
+          source <- IO.blocking(Files.readString(Path.of("fixtures/runtime/competing_loans.spec")))
+          changed = source.replace("status", "loanStatus").replace("id", "isbn")
+          contents = Option.when(extra)(changed.replace("state {", "state { total: Int ").replace(
+                       "ensures:",
+                       "ensures:\n      total' = total + 1"
+                     )).getOrElse(changed)
+          _ <- IO.blocking(Files.writeString(spec, contents))
+          exit <- Check.withValidatedIR(spec.toString, log): (ir, _, _) =>
+                    val service = Annotate.buildProfiledService(ir, "ts-express-sqlite")
+                    val plan    = ConcurrentScenario.plan(service, "Reserve", "ReportLost")
+                    if extra then assert(plan.left.exists(_.contains("effects")), plan.toString)
+                    else
+                      val call = plan.fold(msg => fail(msg), identity).first
+                      val held = Json.fromString("HELD")
+                      assertEquals(
+                        call.observe(200, Json.obj("loanStatus" -> held)).value,
+                        Some(held)
+                      )
+                      val row      = Json.obj("loan_status" -> held)
+                      val snapshot = Json.obj("books" -> Json.obj("7" -> row))
+                      assertEquals(call.resource.project(snapshot, Some(7L)), Some(held))
+                      assertEquals(
+                        call.resource,
+                        ConcurrentScenario.Resource.Row(
+                          "books",
+                          "book",
+                          "isbn",
+                          "loan_status",
+                          "isbn",
+                          "isbn",
+                          "loanStatus"
+                        )
+                      )
+                    IO.pure(ExitStatus.Ok)
+        yield assertEquals(exit, ExitStatus.Ok)

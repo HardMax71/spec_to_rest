@@ -1,6 +1,7 @@
 package vowfox.testgen
 
 import io.circe.Json
+import vowfox.codegen.AdminModel
 import vowfox.codegen.ScalarOpView
 import vowfox.codegen.ScalarOps
 import vowfox.ir.HttpMethods
@@ -13,12 +14,20 @@ import vowfox.profile.ProfiledService
 object ConcurrentScenario:
   enum Resource derives CanEqual:
     case Counter(name: String)
-    case Row(state: String, entity: String, key: String, field: String)
+    case Row(
+        state: String,
+        entity: String,
+        key: String,
+        field: String,
+        primary: String,
+        seedResponse: String,
+        response: String
+    )
 
     def project(snapshot: Json, id: Option[Long]): Option[Json] =
       this match
         case Counter(name) => snapshot.hcursor.downField(name).focus.filter(_.isNumber)
-        case Row(state, _, _, field) =>
+        case Row(state, _, _, field, _, _, _) =>
           id.flatMap(k =>
             snapshot.hcursor.downField(state).downField(k.toString)
               .downField(field).focus.filter(_.isString)
@@ -36,14 +45,14 @@ object ConcurrentScenario:
   ):
     def endpoint(id: Option[Long]): String =
       resource match
-        case Resource.Row(_, _, key, _) =>
+        case Resource.Row(_, _, key, _, _, _, _) =>
           id.fold(path)(value => path.replace(s"{$key}", value.toString))
         case _ => path
 
     def observe(status: Int, payload: Json): Result =
       val value = resource match
         case Resource.Counter(name) => payload.hcursor.downField(name).focus
-        case Resource.Row(_, _, _, field) =>
+        case Resource.Row(_, _, _, _, _, _, field) =>
           output.flatMap(name =>
             payload.hcursor.downField(name).downField(field).focus
               .orElse(payload.hcursor.downField(field).focus)
@@ -77,7 +86,7 @@ object ConcurrentScenario:
           else
             ScalarOps.views(service).find(_.operation.operationName == name) match
               case Some(view) => counter(view)
-              case None       => transition(service.ir, op)
+              case None       => transition(service, op)
     for
       a <- call(first)
       b <- call(second)
@@ -127,7 +136,8 @@ object ConcurrentScenario:
         )
       case _ => Left("expected one counter update with guards on the same field")
 
-  private def transition(ir: ServiceIRFull, op: ProfiledOperation): Either[String, Call] =
+  private def transition(service: ProfiledService, op: ProfiledOperation): Either[String, Call] =
+    val ir   = service.ir
     val name = op.operationName
     val entries = TransitionContracts.grouped(ir).flatMap: td =>
       trnRules(td).filter(r => trlVia(r) == name).map(td -> _)
@@ -155,23 +165,84 @@ object ConcurrentScenario:
              (),
              unsupported
            )
+      binding <- AdminModel.seedBindings(decl, ir).find(b =>
+                   b.input == key && b.state == state && entName(b.entity) == trnEntity(td)
+                 ).toRight(unsupported)
+      result <- transitionResult(decl, state, key, trnField(td), trlTo(rule))
     yield
+      val column  = Naming.toColumnName(trnField(td))
+      val primary = Naming.toColumnName(binding.key)
       val row = Resource.Row(
         state,
         Naming.toSnakeCase(trnEntity(td)),
         key,
-        Naming.toColumnName(trnField(td))
+        column,
+        primary,
+        if service.profile.language == "go" then primary else binding.key,
+        if service.profile.language == "ts" then trnField(td) else column
       )
-      val result = flattenEnsures(operEnsures(decl)).collectFirst:
-        case BinaryOpF(BEq(), IdentifierF(n, _), WithF(_, changes, _), _)
-            if operOutputs(decl).exists(p => prmName(p) == n) &&
-              changes.exists(c => fasName(c) == trnField(td) && member(fasValue(c), trlTo(rule))) =>
-          n
       operation(op, row, result): prior =>
         prior.asString.toRight("expected a stored enum status").map: status =>
           Option.when(status == trlFrom(rule))(Json.fromString(trlTo(rule)))
 
-  private def member(value: expr, expected: String): Boolean =
+  // A single transition contributes membership and the destination status.
+  // Accept an optional copy of the old row with just that assignment, and
+  // the corresponding singleton update. Other effects need a larger oracle.
+  private def transitionResult(
+      decl: operation_decl,
+      state: String,
+      key: String,
+      field: String,
+      destination: String
+  ): Either[String, Option[String]] =
+    val clauses = flattenEnsures(operEnsures(decl))
+    val (outputs, other) = clauses.partitionMap:
+      case BinaryOpF(
+            BEq(),
+            IdentifierF(n, _),
+            WithF(
+              IndexF(PreF(IdentifierF(`state`, _), _), IdentifierF(`key`, _), _),
+              change :: Nil,
+              _
+            ),
+            _
+          )
+          if operOutputs(decl).exists(p => prmName(p) == n) && fasName(
+            change
+          ) == field && enumMatches(fasValue(change), destination) => Left(n)
+      case e => Right(e)
+    def supported(e: expr): Boolean =
+      e match
+        case BinaryOpF(BIn(), IdentifierF(`key`, _), PrimeF(IdentifierF(`state`, _), _), _) => true
+        case BinaryOpF(
+              BEq(),
+              FieldAccessF(
+                IndexF(PrimeF(IdentifierF(`state`, _), _), IdentifierF(`key`, _), _),
+                `field`,
+                _
+              ),
+              v,
+              _
+            ) => enumMatches(v, destination)
+        case BinaryOpF(
+              BEq(),
+              PrimeF(IdentifierF(`state`, _), _),
+              BinaryOpF(
+                BAdd(),
+                PreF(IdentifierF(`state`, _), _),
+                MapLiteralF(MapEntryFull(IdentifierF(`key`, _), IdentifierF(n, _), _) :: Nil, _),
+                _
+              ),
+              _
+            ) => outputs.contains(n)
+        case _ => isTrueLit(e)
+    Either.cond(
+      outputs.size <= 1 && other.forall(supported),
+      outputs.headOption,
+      s"${operName(decl)} has effects outside the single status transition"
+    )
+
+  private def enumMatches(value: expr, expected: String): Boolean =
     value match
       case IdentifierF(v, _)    => v == expected
       case EnumAccessF(_, v, _) => v == expected
@@ -191,5 +262,5 @@ object ConcurrentScenario:
             rhs,
             _
           ) =>
-        s == state && k == key && f == field && member(rhs, source)
+        s == state && k == key && f == field && enumMatches(rhs, source)
       case _ => false
