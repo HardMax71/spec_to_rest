@@ -172,6 +172,7 @@ export_code
     check_value_has_ty
     tyctxFromService
     enumNameFull
+    relationRequired relationMany relationLookupType
     schemaRelationValueType
     tyctxEmpty
     entityByName

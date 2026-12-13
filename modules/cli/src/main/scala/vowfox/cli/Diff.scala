@@ -53,7 +53,8 @@ object Diff:
             val plans = if Files.isDirectory(outRoot) then Plan.classify(files, outRoot)
             else files.map(f => FilePlan(FileAction.Create, f.path))
             val changes = plans.filter: p =>
-              p.action == FileAction.Create || p.action == FileAction.Update
+              p.action == FileAction.Create || p.action == FileAction.Update || p
+                .action == FileAction.Delete
             if changes.isEmpty then
               log.success(s"no drift: ${plans.length} files match ${opts.outDir}")
               ExitStatus.Ok
@@ -62,7 +63,7 @@ object Diff:
               val t = Plan.tally(plans)
               log.warn(
                 s"${changes.length} file(s) would change " +
-                  s"(create=${t.create} update=${t.update}; ${t.unchanged} unchanged)"
+                  s"(create=${t.create} update=${t.update} delete=${t.deleted} unchanged=${t.unchanged})"
               )
               ExitStatus.Violations
           }.handleErrorWith:

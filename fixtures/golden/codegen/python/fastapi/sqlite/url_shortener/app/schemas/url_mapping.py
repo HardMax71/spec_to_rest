@@ -1,6 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timezone
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class UrlMappingCreate(BaseModel):
@@ -18,6 +18,14 @@ class UrlMappingRead(BaseModel):
     url: str = Field(min_length=1, pattern="^(?:^https?://[^\\s\\x00-\\x1f\\x7f]+)$")
     created_at: datetime
     click_count: int = Field(ge=0)
+
+    @field_validator("created_at")
+    @classmethod
+    def _stored_utc(cls, value: datetime | None) -> datetime | None:
+        # SQLite and MySQL return naive datetimes for UTC columns.
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
 
 
 class UrlMappingUpdate(BaseModel):
