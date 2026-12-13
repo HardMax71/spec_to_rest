@@ -20,6 +20,7 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/spec/url_shortener.spec"
       - "fixtures/spec/todo_list.spec"
+      - "fixtures/runtime/transition.ts"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
   push:
@@ -287,6 +288,15 @@ jobs:
       - name: build dist
         working-directory: out
         run: npm run build
+
+      - name: Check allowed and rejected transitions on SQLite
+        if: matrix.fixture == 'todo_list' && matrix.dialect == 'sqlite'
+        working-directory: out
+        run: |
+          cp ../fixtures/runtime/transition.ts .
+          export DATABASE_URL="file:$PWD/transition.db"
+          npx prisma db push --skip-generate
+          npx tsx transition.ts
 
       - name: Prisma migrate deploy
         working-directory: out

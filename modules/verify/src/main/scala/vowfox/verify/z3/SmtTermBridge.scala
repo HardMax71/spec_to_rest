@@ -40,8 +40,8 @@ private[z3] trait SmtTermBridge:
       r: smt_term,
       env: mutable.Map[String, Z3Expr]
   ): Z3Expr =
-    val lz = encodeFromSmtTerm(ctx, l, env)
-    val rz = encodeFromSmtTerm(ctx, r, env)
+    val lz = coerceOptionalNumeric(ctx, encodeFromSmtTerm(ctx, l, env))
+    val rz = coerceOptionalNumeric(ctx, encodeFromSmtTerm(ctx, r, env))
     if isStrSorted(ctx, lz) && isStrSorted(ctx, rz) then Z3Expr.StrCmp(op, lz, rz)
     else if isNumericSorted(ctx, lz) && isNumericSorted(ctx, rz) then Z3Expr.Cmp(op, lz, rz)
     else fail(ctx, "ordering requires two numeric (Int or Real) operands or two String operands")

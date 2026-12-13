@@ -1,6 +1,7 @@
 package vowfox.dafny
 
 import vowfox.ir.Builtins
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
 
 import scala.collection.immutable.ListMap
@@ -22,7 +23,8 @@ final case class DafnyMethodHeader(
     requiresClauses: List[String],
     ensuresClauses: List[String],
     modifiesClauses: List[String],
-    candidates: List[DafnyCandidate] = Nil
+    candidates: List[DafnyCandidate] = Nil,
+    predicateDefinitions: String = ""
 )
 
 final case class DafnyOutput(
@@ -74,8 +76,9 @@ final private case class Ctx(
 
 object Generator:
 
-  def generate(ir: ServiceIRFull): Either[DafnyError, DafnyOutput] =
+  def generate(source: ServiceIRFull): Either[DafnyError, DafnyOutput] =
     boundary[Either[DafnyError, DafnyOutput]]:
+      val ir = TransitionContracts.lower(source).fold(e => failDafny(e.message, e.span), identity)
       val stateFields = svcState(ir) match
         case Some(sd) =>
           stdFields(sd).map(sf => stfName(sf) -> stfType(sf)).to(ListMap)
@@ -186,7 +189,12 @@ object Generator:
         sb ++= "\n"
         sb ++= rendered.text
 
-      Right(DafnyOutput(sb.toString, methods.map(_.header), skipped))
+      val definitions =
+        if typeAliases.nonEmpty || externDecls.linesIterator.exists(_.startsWith("predicate ")) then
+          typeAliases + externDecls
+        else ""
+      val headers = methods.map(_.header.copy(predicateDefinitions = definitions))
+      Right(DafnyOutput(sb.toString, headers, skipped))
 
   private def header(serviceName: String): String =
     s"// AUTO-GENERATED Dafny skeleton for service $serviceName.\n" +
@@ -777,37 +785,32 @@ object Generator:
   private def primedStateFields(ensures: List[expr]): Set[String] =
     collectPrimedIdentifiers(ensures).toSet
 
-  private def renderExterns(ctx: Ctx): String =
+  private def renderExterns(ctx: Ctx)(using DafnyLabel): String =
     val sb = new StringBuilder
+
+    def emit(name: String, pattern: String, span: Option[span_t]): Unit =
+      val body = StringPredicates.body(pattern).getOrElse:
+        failDafny(s"unsupported Dafny regex /$pattern/ in $name", span)
+      sb ++= s"predicate $name(s: string)\n{\n  $body\n}\n"
+
     ctx.externs.foreach: (name, info) =>
-      // Known builtins (hash, now, time-units, abs) get their canonical Dafny
-      // declaration from the Builtins registry — abstract function with the
-      // correct return type. The verifier treats them as opaque (no body) so
-      // it can reason about determinism without falsely axiomatizing a stub
-      // return value (e.g. the old `function hash(...): int { 0 }` made
-      // `hash(a) == hash(b)` always provably true — wrong).
       Builtins.byName.get(name).flatMap(_.dafnyDecl) match
-        case Some(decl) =>
-          sb ++= decl
-          sb ++= "\n"
+        case Some(decl) => sb ++= s"$decl\n"
         case None =>
-          val params = (1 to info.arity).map(i => s"x$i: string").mkString(", ")
-          info.kind match
-            case ExternKind.Predicate =>
-              sb ++= s"predicate $name($params)\n"
-              sb ++= "{\n"
-              sb ++= "  true\n"
-              sb ++= "}\n"
-            case ExternKind.IntFunction =>
-              sb ++= s"function $name($params): int\n"
-              sb ++= "{\n"
-              sb ++= "  0\n"
-              sb ++= "}\n"
-    ctx.matchPatterns.foreach: pat =>
-      sb ++= s"predicate ${matchPredicateName(pat)}(s: string)\n"
-      sb ++= "{\n"
-      sb ++= "  true\n"
-      sb ++= "}\n"
+          val pred = svcPredicates(ctx.ir).find(p => prdName(p) == name)
+          val pattern = pred.flatMap: p =>
+            prdParams(p) match
+              case arg :: Nil if info.kind == ExternKind.Predicate && info.arity == 1 =>
+                matchesIdentityShape(prdBody(p), prmName(arg))
+              case _ => None
+          val span = pred.flatMap(prdSpan)
+          emit(name, pattern.getOrElse(failDafny(s"unsupported Dafny external $name", span)), span)
+
+    val patterns = ctx.matchPatterns.distinct
+    val names    = patterns.map(matchPredicateName)
+    if names.distinct.size != names.size || names.exists(ctx.externs.contains) then
+      failDafny("distinct predicates map to the same Dafny regex name")
+    patterns.foreach(p => emit(matchPredicateName(p), p, None))
     sb.toString
 
   private def matchPredicateName(pattern: String): String =

@@ -400,7 +400,9 @@ class StatefulTest extends CatsEffectSuite:
          |    id: Int
          |    status: Status
          |  }
+         |  entity Other { id: Int }
          |  state {
+         |    others: Int -> lone Other
          |    foos: Int -> lone Foo
          |  }
          |  transition FooLifecycle {
@@ -419,7 +421,7 @@ class StatefulTest extends CatsEffectSuite:
          |  }
          |  operation Move {
          |    input: id: Int
-         |    requires: id in foos
+         |    requires: id in others and id in foos
          |    ensures: foos'[id].status = B
          |  }
          |  conventions {
@@ -441,6 +443,13 @@ class StatefulTest extends CatsEffectSuite:
             val out = Stateful.emitFor(profiled)
             assert(out.file.contains("def move_from_a_to_b(self, id):"), out.file)
             assert(out.file.contains("def move_from_a_to_c(self, id):"), out.file)
+            assert(out.file.contains("""assert current in ["B", "C"]"""), out.file)
+            assert(out.file.contains("""if current == "C":"""), out.file)
+            assert(out.file.contains("self._pending = {}"), out.file)
+            assert(out.file.contains("self._pending.setdefault("), out.file)
+            assert(out.file.contains("def route_move_from_a_to_b_c(self):"), out.file)
+            assert(out.file.contains("return self._pending["), out.file)
+            assert(out.file.contains("""state_snapshot(_INT_KEYED_STATE)["foos"]"""), out.file)
           case Left(err) => fail(s"build error: $err")
       case Left(err) => fail(s"parse error: $err")
 

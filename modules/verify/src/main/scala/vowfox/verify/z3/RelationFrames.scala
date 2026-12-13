@@ -293,6 +293,15 @@ private[z3] trait RelationFrames:
     val removedKeys            = mutable.ArrayBuffer.empty[expr]
     val fieldUpdatedKeys       = mutable.LinkedHashMap.empty[String, (expr, mutable.Set[String])]
 
+    // A field update already implies membership of its key. Restating that
+    // membership must not discard the frame on every other row.
+    val updated =
+      ensures.flatMap(matchFieldUpdatePrimed(_, stateName)).map(u => keyIdentity(u.key)).toSet
+    def impliedMembership(e: expr): Boolean = e match
+      case BinaryOpF(BIn(), k, r, _) if referencesPrimedRelation(r, stateName) =>
+        updated.contains(keyIdentity(k))
+      case _ => false
+
     for ens <- ensures do
       if exprMentionsPostState(ens, stateName) then
         touched = true
@@ -309,7 +318,7 @@ private[z3] trait RelationFrames:
                     case None =>
                       fieldUpdatedKeys(keyJson) = (fu.key, mutable.Set(fu.field))
                 case None =>
-                  if !matchesCardinalityConstraint(ens, stateName) then
+                  if !matchesCardinalityConstraint(ens, stateName) && !impliedMembership(ens) then
                     hasUnclassifiedMention = true
 
     StateMentionAnalysis(
@@ -341,6 +350,14 @@ private[z3] trait RelationFrames:
     expr match
       case BinaryOpF(BEq(), l, r, _) =>
         matchFieldUpdateSide(l, stateName).orElse(matchFieldUpdateSide(r, stateName))
+      case BinaryOpF(BAnd(), guard, update, _) if !exprMentionsPostState(guard, stateName) =>
+        matchFieldUpdatePrimed(update, stateName)
+      case BinaryOpF(BOr(), l, r, _) =>
+        for
+          left  <- matchFieldUpdatePrimed(l, stateName)
+          right <- matchFieldUpdatePrimed(r, stateName)
+          if left.field == right.field && keyIdentity(left.key) == keyIdentity(right.key)
+        yield left
       case _ => None
 
   private[z3] def matchFieldUpdateSide(side: expr, stateName: String): Option[FieldUpdateMatch] =

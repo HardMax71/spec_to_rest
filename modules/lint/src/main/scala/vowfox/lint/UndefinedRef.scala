@@ -53,6 +53,12 @@ object UndefinedRef extends LintPass:
         .headOption
         .getOrElse(Set.empty)
       val trScope = global ++ entFieldNames + "self"
-      trnRules(tr).foreach(r => trlGuard(r).foreach(check(_, trScope)))
+      for rule <- trnRules(tr) do
+        val inputs = svcOperations(ir).find(op => operName(op) == trlVia(rule)).map(op =>
+          operInputs(op).map(prmName)
+        )
+        if inputs.isEmpty then
+          emit(List(trlVia(rule) -> trlSpan(rule)))
+        trlGuard(rule).foreach(check(_, trScope ++ inputs.getOrElse(Nil)))
 
     out.result()

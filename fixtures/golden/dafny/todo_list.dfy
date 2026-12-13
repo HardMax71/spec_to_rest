@@ -150,6 +150,8 @@ method StartWork(st: ServiceState, id: int) returns (todo: Todo)
   requires st.todos[id].status == TODO
   ensures (id in old(st.todos) && todo == old(st.todos)[id].(status := IN_PROGRESS))
   ensures st.todos == old(st.todos)[id := todo]
+  ensures id in st.todos
+  ensures (id in st.todos && st.todos[id].status == IN_PROGRESS)
   ensures ServiceStateInv(st)
 {
   // YOUR CODE HERE
@@ -169,6 +171,8 @@ method Complete(st: ServiceState, id: int) returns (todo: Todo)
   requires st.todos[id].status == IN_PROGRESS
   ensures (id in old(st.todos) && todo == old(st.todos)[id].(status := DONE, completed_at := Some(now())))
   ensures st.todos == old(st.todos)[id := todo]
+  ensures id in st.todos
+  ensures (id in st.todos && st.todos[id].status == DONE)
   ensures ServiceStateInv(st)
 {
   // YOUR CODE HERE
@@ -180,14 +184,20 @@ predicate RequiresReopen(st: ServiceState, id: int)
   (ServiceStateInv(st))
   && (id in st.todos)
   && (st.todos[id].status == DONE)
+  && (st.todos[id].completed_at != None)
+  && (st.todos[id].updated_at > st.todos[id].completed_at.value)
 }
 method Reopen(st: ServiceState, id: int) returns (todo: Todo)
   modifies st
   requires ServiceStateInv(st)
   requires id in st.todos
   requires st.todos[id].status == DONE
-  ensures (id in old(st.todos) && todo == old(st.todos)[id].(status := IN_PROGRESS, completed_at := None))
+  requires st.todos[id].completed_at != None
+  requires st.todos[id].updated_at > st.todos[id].completed_at.value
+  ensures (id in old(st.todos) && todo == old(st.todos)[id].(completed_at := None, status := IN_PROGRESS))
   ensures st.todos == old(st.todos)[id := todo]
+  ensures id in st.todos
+  ensures (id in st.todos && st.todos[id].status == IN_PROGRESS)
   ensures ServiceStateInv(st)
 {
   // YOUR CODE HERE
@@ -207,6 +217,7 @@ method Archive(st: ServiceState, id: int)
   requires st.todos[id].status in {TODO, DONE}
   ensures (id in st.todos && st.todos[id].status == ARCHIVED)
   ensures |st.todos| == |old(st.todos)|
+  ensures id in st.todos
   ensures ServiceStateInv(st)
 {
   // YOUR CODE HERE

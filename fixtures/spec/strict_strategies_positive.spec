@@ -1,5 +1,5 @@
 service StrictStrategiesPos {
-  type CustomCode = String where custom_pred(value)
+  type CustomCode = String where fitsCode(value, 8)
 
   state {
     counter: Int
@@ -19,4 +19,6 @@ service StrictStrategiesPos {
   conventions {
     CustomCode.strategy = "tests.strategies_user:custom_code"
   }
+
+  predicate fitsCode(code: String, limit: Int) = len(code) >= 3 and len(code) <= limit
 }

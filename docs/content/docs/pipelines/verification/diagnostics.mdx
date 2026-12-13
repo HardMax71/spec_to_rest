@@ -69,12 +69,19 @@ unresolved.
 | Example | `outcome` | `complete` | `ok` | Exit |
 | --- | --- | --- | --- | ---: |
 | All checks pass, including a bounded Alloy search | `passed` | true | true | 0 |
+| Invalid input, no solver queries | `violation` | false | false | 1 |
 | A counterexample, all other checks decided | `violation` | true | false | 1 |
 | A counterexample and a skipped check | `violation` | false | false | 1 |
 | A timeout and no counterexample | `unknown` | false | false | 1 |
 | An unsupported expression | `translation_limit` | false | false | 2 |
 | A backend failure | `backend_error` | false | false | 3 |
 | A skipped check outside the supported translation boundary | `trust_limit` | false | false | 4 |
+
+Look for `validationDiagnostics` when a report contains input errors or warnings.
+Each entry has a level, code, message and a source span when available. For
+example, an unknown predicate in a transition guard produces an `L02` error.
+The `checks` array stays empty because no solver ran. A warning can appear
+alongside a complete set of solver results.
 
 For a mixed run the first applicable outcome wins in this order. A backend
 failure takes priority, followed by a violation, an unknown answer, a

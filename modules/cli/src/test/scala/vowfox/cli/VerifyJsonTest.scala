@@ -299,3 +299,34 @@ class VerifyJsonTest extends CatsEffectSuite:
           .flatMap(_.hcursor.downField("diagnostic").downField("coreSpans").values)
           .flatten
         assert(cores.nonEmpty, "expected at least one coreSpan entry when --explain is set")
+
+  test("an unresolved guard produces a located validation error and no solver verdicts"):
+    val opts = VerifyOptions(30_000L, false, None, json = true)
+    captureStdout(ps => Verify.run("fixtures/lint/l02_unresolved_guard.spec", opts, log, ps))
+      .map: (exit, out) =>
+        assertEquals(exit, ExitStatus.Violations)
+        val cur = parser.parse(out).toOption.getOrElse(fail(out)).hcursor
+        assertEquals(cur.get[Boolean]("ok").toOption, Some(false))
+        assertEquals(cur.get[Boolean]("complete").toOption, Some(false))
+        assertEquals(cur.get[String]("outcome").toOption, Some("violation"))
+        assertEquals(cur.downField("checks").values.map(_.size), Some(0))
+        val entries = cur.downField("validationDiagnostics").values.toList.flatten.map(_.hcursor)
+        val errors  = entries.filter(_.get[String]("level").toOption.contains("error"))
+        assertEquals(errors.map(_.get[String]("code").toOption), List(Some("L02")))
+        val error = errors.head
+        assertEquals(
+          error.get[String]("message").toOption,
+          Some("undefined identifier 'paymentCaptured'")
+        )
+        assertEquals(error.downField("primarySpan").get[Int]("startLine").toOption, Some(12))
+
+  test("a validation warning survives in a successful JSON report"):
+    val opts = VerifyOptions(30_000L, false, None, json = true)
+    captureStdout(ps => Verify.run("fixtures/lint/l03_missing_ensures_bad.spec", opts, log, ps))
+      .map: (exit, out) =>
+        assertEquals(exit, ExitStatus.Ok)
+        val cur     = parser.parse(out).toOption.getOrElse(fail(out)).hcursor
+        val warning = cur.downField("validationDiagnostics").downArray
+        assertEquals(warning.get[String]("level").toOption, Some("warning"))
+        assertEquals(warning.get[String]("code").toOption, Some("L03"))
+        assert(cur.downField("checks").values.exists(_.nonEmpty))

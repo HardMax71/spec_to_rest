@@ -74,3 +74,31 @@ class UndefinedRefTest extends CatsEffectSuite:
     SpecFixtures.buildFromSource("TransitionGuard", src).map: ir =>
       val diags = UndefinedRef.run(ir)
       assert(diags.exists(_.message.contains("missingGuard")), diags.map(_.message))
+
+  test(
+    "a guard sees its via operation inputs and entity fields, excluding outputs and other inputs"
+  ):
+    val source =
+      """service Shelf {
+        |  enum Status { OPEN, CLOSED }
+        |  entity Book { id: Int status: Status }
+        |  transition Lifecycle {
+        |    entity: Book
+        |    field: status
+        |    OPEN -> CLOSED via Close when requested = id and other = result
+        |  }
+        |  operation Close {
+        |    input: requested: Int
+        |    output: result: Int
+        |    ensures: result = requested
+        |  }
+        |  operation Read {
+        |    input: other: Int
+        |    requires: other > 0
+        |  }
+        |}""".stripMargin
+    SpecFixtures.buildFromSource("GuardScope", source).map: ir =>
+      assertEquals(
+        UndefinedRef.run(ir).map(_.message),
+        List("undefined identifier 'other'", "undefined identifier 'result'")
+      )

@@ -37,8 +37,10 @@ class EmitTest extends CatsEffectSuite:
         s"missing kernel package marker: ${files.get("app/dafny_kernel/__init__.py")}"
       )
       assert(
-        files.contains("app/services/_dafny_adapter.py"),
-        "missing dafny adapter file"
+        files.get("app/services/_dafny_adapter.py").exists(
+          _.contains("st.base__url = to_dafny_str(settings.base_url)")
+        ),
+        "missing configured URL in Dafny adapter"
       )
       assert(
         files.contains("app/services/_synth.py"),
@@ -360,6 +362,9 @@ class EmitTest extends CatsEffectSuite:
         adapter.contains("func MakeState() *ServiceState"),
         s"adapter missing MakeState:\n$adapter"
       )
+      val init = service.indexOf("state.Base__url = dafnykernel.StringToDafny(s.cfg.BaseURL)")
+      assert(init >= 0 && init < service.indexOf(".ServiceStateInv(state)"), service)
+      assert(init < service.indexOf(".RequiresShorten(state,"), service)
       val kernelGo =
         byPath.getOrElse("internal/dafnykernel/kernel.go", fail("kernel src/ not stripped"))
       assert(
@@ -417,7 +422,13 @@ class EmitTest extends CatsEffectSuite:
         s"service should import the kernel adapter — got:\n$service"
       )
       // Kernel emitted as .cjs with appended exports; adapter + copy script present.
-      assert(byPath.contains("src/dafnyKernel/adapter.ts"), "adapter not emitted")
+      assert(byPath.get("src/dafnyKernel/adapter.ts").exists(
+        _.contains("state.base__url = stringToDafny(config.baseUrl)")
+      ))
+      val hydrate = service.indexOf("await hydrateState(tx, scope)")
+      assert(hydrate >= 0 && hydrate < service.indexOf("companion.ServiceStateInv(state)"), service)
+      assert(hydrate < service.indexOf("companion.RequiresShorten(state,"), service)
+      assert(byPath.get("src/services/stateBridge.ts").exists(_.contains("const st = makeState()")))
       assert(!byPath.contains("src/dafnyKernel/kernel.js"), "kernel.js should be renamed to .cjs")
       val kernelCjs = byPath.getOrElse("src/dafnyKernel/kernel.cjs", fail("kernel.cjs not emitted"))
       assert(

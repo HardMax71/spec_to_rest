@@ -176,6 +176,47 @@ class CliSmokeTest extends CatsEffectSuite:
       }
     cats.effect.Resource.make(acquire)(release)
 
+  List(
+    "fixtures/lint/l02_unresolved_guard.spec",
+    "fixtures/lint/l02_unresolved_via.spec",
+    "fixtures/lint/l02_undefined_ref_bad.spec",
+    "fixtures/spec/convention_errors.spec"
+  ).foreach: spec =>
+    test(s"check, verify, dumps, diff and compile reject $spec before solver or file output"):
+      tempOutPath.use: out =>
+        val verify  = VerifyOptions(30_000L, false, None)
+        val compile = CompileOptions("python-fastapi-postgres", out.toString)
+        val diff    = DiffOptions(compile.target, compile.outDir)
+        for
+          _ <- Check.run(spec, log).assertEquals(ExitStatus.Violations)
+          _ <- Verify.run(spec, verify.copy(dumpVc = Some(out.toString)), log)
+                 .assertEquals(ExitStatus.Violations)
+          _ <- Verify.run(spec, verify.copy(dumpSmtOut = Some(out.toString)), log)
+                 .assertEquals(ExitStatus.Violations)
+          _ <- Verify.run(spec, verify.copy(dumpAlloyOut = Some(out.toString)), log)
+                 .assertEquals(ExitStatus.Violations)
+          _ <- Compile.run(spec, compile, log).assertEquals(ExitStatus.Violations)
+          _ <- Compile.run(spec, compile.copy(ignoreVerify = true), log).assertEquals(
+                 ExitStatus.Violations
+               )
+          _ <- Diff.run(spec, diff, log).assertEquals(ExitStatus.Violations)
+          _ <-
+            Diff.run(spec, diff.copy(ignoreVerify = true), log).assertEquals(ExitStatus.Violations)
+          _ <- IO.blocking(java.nio.file.Files.exists(out)).assertEquals(false)
+        yield ()
+
+  List("fixtures/spec/ecommerce.spec", "fixtures/lint/l03_missing_ensures_bad.spec").foreach:
+    spec =>
+      test(s"check and verify accept $spec"):
+        Check.run(spec, log).assertEquals(ExitStatus.Ok) *>
+          Verify.run(spec, VerifyOptions(30_000L, false, None), log).assertEquals(ExitStatus.Ok)
+
+      test(s"compile accepts $spec through the default gate"):
+        tempOutPath.use: out =>
+          val compile = CompileOptions("python-fastapi-postgres", out.toString)
+          Compile.run(spec, compile, log).assertEquals(ExitStatus.Ok) *>
+            IO.blocking(java.nio.file.Files.exists(out.resolve("app/main.py"))).assertEquals(true)
+
   test("compile with default gate succeeds on fully verified safe_counter"):
     tempOutPath.use: outDir =>
       for

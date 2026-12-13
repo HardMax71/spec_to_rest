@@ -50,9 +50,9 @@ service TodoList {
     TODO        -> IN_PROGRESS  via StartWork
     TODO        -> ARCHIVED     via Archive
     IN_PROGRESS -> DONE         via Complete
-    IN_PROGRESS -> TODO         via PauseWork
+
     DONE        -> ARCHIVED     via Archive
-    DONE        -> IN_PROGRESS  via Reopen     when updated_at > completed_at
+    DONE        -> IN_PROGRESS  via Reopen     when completed_at != none and updated_at > completed_at
   }
 
   // --- Operations ---
@@ -173,8 +173,8 @@ service TodoList {
 
     ensures:
       todo = pre(todos)[id] with {
-        status = IN_PROGRESS,
-        completed_at = none
+        completed_at = none,
+        status = IN_PROGRESS
       }
       todos' = pre(todos) + {id -> todo}
   }
