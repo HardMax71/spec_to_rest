@@ -1,5 +1,3 @@
-// Excerpt from the library-loans translation, with a hand-written Borrow body.
-
 datatype Option<T> = None | Some(value: T)
 
 ghost function TheBy<K, V>(m: map<K, V>, p: K -> bool): K

@@ -19,7 +19,10 @@ let dafny: Promise<boolean> | undefined;
 export function hasDafny() {
   return dafny ??= execFileP(cliEnv.DAFNY_BIN || "dafny", ["--version"], {
     env: cliEnv, timeout: 5000,
-  }).then(() => true, () => false);
+  }).then(() => true, () => {
+    dafny = undefined;
+    return false;
+  });
 }
 
 // The deployment image supplies a native binary. In a checkout, use sbt's
@@ -34,7 +37,7 @@ export async function cliCommand(args: readonly string[]) {
       if (cp.trim()) return { command: "java", args: ["-cp", cp.trim(), "vowfox.cli.Main", ...args] };
     }
   }
-  return { command: binary ?? "/usr/local/bin/vowfox", args: [...args] };
+  return { command: binary || "/usr/local/bin/vowfox", args: [...args] };
 }
 
 export interface Targets {

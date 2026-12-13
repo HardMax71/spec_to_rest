@@ -28,7 +28,8 @@ A passing gate still leaves work for the target compiler, the database and
 
 ## When the gate stops
 
-A counterexample or an unknown result stops compilation with exit code 1.
+A backend error takes priority and stops compilation with exit code 3. Otherwise,
+a counterexample or an unknown result stops compilation with exit code 1.
 Translation limits, backend problems and trust limits have [distinct exit
 codes](/cli#exit-codes). Run `verify --json-out report.json` on the same input
 to see which checks failed or were skipped.

@@ -51,10 +51,10 @@ export function SpecEditor({ editor, value, onEdit, issues }: Props) {
       parent: host.current!,
       doc: initial.current,
       extensions: [
+        keymap.of([{ key: "Mod-Enter", run: () => true }]),
         basicSetup, specLanguage, syntaxHighlighting(colors), lintGutter(),
         EditorState.tabSize.of(2), EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": "Specification", spellcheck: "false" }),
-        keymap.of([{ key: "Mod-Enter", run: () => true }]),
         EditorView.updateListener.of(update => {
           if (update.docChanged) onEdit(update.state.doc.toString());
         }),

@@ -11,7 +11,7 @@ const config = {
       ["postgres", "mysql", "sqlite"].map((db) => ({
         source: `/targets/${stack}/${db}`,
         destination: `/targets/${stack.split("/")[1]}#choose-a-database`,
-        permanent: false,
+        permanent: true,
       })),
     );
   },

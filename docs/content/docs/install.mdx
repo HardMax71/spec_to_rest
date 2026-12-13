@@ -7,6 +7,14 @@ To try the language without installing anything, use the [playground](/playgroun
 For local work, download [library-loans.spec](/examples/library-loans.spec) and choose
 one of the options below. The commands assume the spec is in the current directory.
 
+## Upgrading from 3.2.0 or earlier
+
+Use `vowfox` for the executable and update any archive names in scripts.
+For local docs and recorded examples, replace `SPEC_TO_REST_BIN` with `VOWFOX_BIN`.
+When running regenerated conformance suites, replace the `SPEC_TEST_` prefix
+with `VOWFOX_TEST_` on `BASE_URL`, `PROFILE` and `INPROC`. Check the base URL before
+running the suite so the tests reach the intended server.
+
 ## Native binary
 
 Choose a [release](https://github.com/HardMax71/vowfox/releases) with the matching

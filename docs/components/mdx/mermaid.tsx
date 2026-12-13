@@ -46,9 +46,11 @@ async function flowchart(chart: string) {
     graph.graphAttributes!.rankdir = "TB";
     svg = render();
   }
+  const connected = new Set(parsed.edges.flatMap(edge => [edge.source, edge.target]));
+  const isolated = [...parsed.nodes.values()].filter(node => !connected.has(node.id));
   const label = parsed.edges.map(({ source, target, label }) =>
     [parsed.nodes.get(source)?.label, label, parsed.nodes.get(target)?.label].filter(Boolean).join(" to ")
-  ).join(". ").replace(/<br\s*\/?>/gi, " ");
+  ).concat(isolated.map(node => node.label)).join(". ").replace(/<br\s*\/?>/gi, " ");
   return { svg: svg.slice(svg.indexOf("<svg")).replace(/ id="(?:graph|node|edge)\d+"/g, "")
     .replace(/(\d+)pt"/g, '$1px"'), label };
 }
@@ -61,5 +63,6 @@ export async function Mermaid({ chart }: { chart: string }) {
   const svg = renderMermaidSVG(chart, {
     bg: "#fff", fg: "#222333", line: "#555978", accent: "#5145bc",
   });
-  return <Diagram kind="mermaid" svg={svg} label={chart} />;
+  const label = chart.match(/^\s*accTitle:\s*(.+)$/m)?.[1] ?? "Mermaid diagram";
+  return <Diagram kind="mermaid" svg={svg} label={label} />;
 }

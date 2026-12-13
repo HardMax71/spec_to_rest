@@ -2,7 +2,8 @@
 
 A human-readable digest of the most recently merged pull requests (title + body), newest first.
 Complements the release-please `CHANGELOG.md`, which only records squash-commit subjects; this file
-preserves the full PR descriptions for context.
+uses current names for the Isabelle sessions and generated Scala files. For the original wording,
+follow the pull request numbers on GitHub.
 
 ## #480 - refactor(proofs): move Semantics_Inlining to the Soundness session
 

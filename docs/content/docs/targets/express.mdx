@@ -45,10 +45,10 @@ failure and a missing record both go through `NotFound`. The service calls
 ## Type mapping
 
 `Loan.id` is a Prisma `BigInt`. The `borrower` field is an `Int`. Both fields appear as
-numbers in JSON because `src/app.ts` converts big integers to JavaScript numbers.
-Test the round trip of any large identifier. Two distinct integers above
-[the safe integer limit](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER)
-can become indistinguishable to a client. For decimal, date, nullable and collection
+numbers in JSON. The serializer in `src/app.ts` throws if a big integer falls outside
+[JavaScript's safe integer range](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Number/MAX_SAFE_INTEGER).
+Requests that return such an ID fail. If your service needs larger IDs, use strings
+consistently in the API and its clients. For decimal, date, nullable and collection
 fields, compare the emitted schema with the
 [profile type mappings](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/vowfox/profile/TypeMap.scala).
 

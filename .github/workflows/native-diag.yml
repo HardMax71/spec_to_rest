@@ -9,7 +9,7 @@ on:
       - "modules/cli/src/main/scala/vowfox/cli/DiagInit.scala"
       - "modules/cli/src/main/scala/vowfox/cli/Main.scala"
       - "modules/ir/src/main/scala/vowfox/ir/generated/**"
-      - "proofs/isabelle/Vowfox/Codegen.thy"
+      - "proofs/isabelle/Vowfox/codegen/Codegen.thy"
 
 permissions:
   contents: read
