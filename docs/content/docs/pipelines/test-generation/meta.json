@@ -4,6 +4,7 @@
     "index",
     "behavioral",
     "stateful-and-structural",
+    "concurrent",
     "strategies",
     "coverage-and-limits"
   ]
