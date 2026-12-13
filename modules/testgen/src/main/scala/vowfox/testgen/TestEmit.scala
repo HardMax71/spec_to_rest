@@ -160,7 +160,7 @@ object TestEmit:
       """|\"\"\"Auto-generated Hypothesis strategies. Do not edit by hand.\"\"\"
          |from hypothesis import strategies as st
          |
-         |from tests.predicates import is_valid_email, is_valid_uri
+         |from tests.predicates import is_valid_email, is_valid_uri, _operation_epoch
          |""".stripMargin.replace("\\\"", "\"")
 
     val userImports = specs.flatMap(_.imports).distinct
@@ -224,7 +224,7 @@ object TestEmit:
          |from hypothesis import strategies as st
          |
          |from tests.conftest import client, request_without_redirects, state_snapshot
-         |from tests.predicates import is_valid_email, is_valid_uri
+         |from tests.predicates import is_valid_email, is_valid_uri, _operation_epoch
          |from tests.redaction import redact
          |
          |_INT_KEYED_STATE = frozenset({$intKeyedLiteral})

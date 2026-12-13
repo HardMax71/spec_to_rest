@@ -222,7 +222,7 @@ object Structural:
         |from hypothesis import HealthCheck, settings
         |
         |from tests.conftest import client, state_snapshot
-        |from tests.predicates import is_valid_email, is_valid_uri
+        |from tests.predicates import is_valid_email, is_valid_uri, _operation_epoch
         |${sensitiveBlock}
         |_INT_KEYED_STATE = frozenset({${StateKeys.intKeyed(ir).map(n => s"\"$n\"").mkString(
          ", "

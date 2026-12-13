@@ -29,6 +29,7 @@ private[testgen] object TestFormat:
       "_in",
       "_inter",
       "_len",
+      "_operationEpoch",
       "_powerset",
       "_sha256Hex",
       "_subset",

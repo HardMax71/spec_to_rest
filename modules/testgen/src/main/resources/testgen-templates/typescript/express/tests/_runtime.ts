@@ -169,3 +169,12 @@ export function _powerset(x: Anything): Set<Set<Anything>> {
 export function _sha256Hex(x: Anything): string {
   return createHash("sha256").update(String(x)).digest("hex");
 }
+
+export function _operationEpoch(): number {
+  const raw = process.env.VOWFOX_TEST_EPOCH_SECONDS ?? "";
+  const epoch = Number(raw);
+  if (!/^[+-]?[0-9]+$/.test(raw) || !Number.isSafeInteger(epoch)) {
+    throw new Error("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server");
+  }
+  return epoch;
+}

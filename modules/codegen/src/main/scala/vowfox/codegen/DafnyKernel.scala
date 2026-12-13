@@ -5,6 +5,9 @@ final case class DafnyKernel(
     files: Map[String, String],
     bindings: List[OperationBinding]
 ):
+  val usesClock: Boolean = files.exists: (path, body) =>
+    !path.endsWith("_externs.py") && body.contains("vowfox_externs_now(")
+
   def fileFor(relPath: String): Option[String] =
     files.get(relPath)
 
@@ -46,13 +49,37 @@ object DafnyKernel:
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"os"
+	"strconv"
+	"sync"
 	"time"
 
 	_dafny "$importBase/dafny"
 )
 
+// The generated extern takes no context. Keep the invariant, candidate
+// guards and body in one critical section so they share a timestamp.
+var operationClock struct {
+	sync.Mutex
+	epoch int64
+}
+
+func BeginOperationClock() func() {
+	epoch := time.Now().Unix()
+	if raw, ok := os.LookupEnv("VOWFOX_TEST_EPOCH_SECONDS"); ok {
+		value, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || value > 9007199254740991 || value < -9007199254740991 {
+			panic("invalid VOWFOX_TEST_EPOCH_SECONDS")
+		}
+		epoch = value
+	}
+	operationClock.Lock()
+	operationClock.epoch = epoch
+	return operationClock.Unlock
+}
+
 func m_vowfox_externs_now() _dafny.Int {
-	return _dafny.IntOfInt64(time.Now().Unix())
+	return _dafny.IntOfInt64(operationClock.epoch)
 }
 
 func m_vowfox_externs_days(n _dafny.Int) _dafny.Int {
@@ -111,7 +138,20 @@ func m_vowfox_externs_abs_int(n _dafny.Int) _dafny.Int {
   // inlined runtime has initialized).
   private val JsExternShim: String =
     """const { createHash: _sx_createHash } = require('node:crypto');
-      |const vowfox_externs_now = () => new BigNumber(Math.floor(Date.now() / 1000));
+      |const _sx_time = new (require('node:async_hooks').AsyncLocalStorage)();
+      |const withOperationTime = (body) => {
+      |  const raw = process.env.VOWFOX_TEST_EPOCH_SECONDS;
+      |  const epoch = raw === undefined ? Math.floor(Date.now() / 1000) : Number(raw);
+      |  if (!Number.isSafeInteger(epoch) || (raw !== undefined && !/^[+-]?[0-9]+$/.test(raw))) {
+      |    throw new Error('invalid VOWFOX_TEST_EPOCH_SECONDS');
+      |  }
+      |  return _sx_time.run(epoch, body);
+      |};
+      |const vowfox_externs_now = () => {
+      |  const epoch = _sx_time.getStore();
+      |  if (epoch === undefined) throw new Error('now() outside an operation');
+      |  return new BigNumber(epoch);
+      |};
       |const vowfox_externs_days = (n) => n.multipliedBy(86400);
       |const vowfox_externs_hours = (n) => n.multipliedBy(3600);
       |const vowfox_externs_minutes = (n) => n.multipliedBy(60);
@@ -130,8 +170,11 @@ func m_vowfox_externs_abs_int(n _dafny.Int) _dafny.Int {
   // (methods + ServiceState) and the runtime (Seq/Map helpers the adapter needs). The `.cjs` extension
   // keeps it CommonJS inside the emitted ESM project (`"type": "module"`).
   private def appendJsExports(content: String): String =
-    if content.contains("module.exports") then content
+    val exported = if content.contains("module.exports") then content
     else s"$content\nmodule.exports = { _module, _dafny };\n"
+    if content.contains("const withOperationTime =") then
+      s"$exported\nmodule.exports.withOperationTime = withOperationTime;\n"
+    else exported
 
   // Extern builtins (now, hash, the time units) compile to bare global
   // references like `vowfox_externs_now()`; the shim defines them and this
@@ -151,7 +194,11 @@ func m_vowfox_externs_abs_int(n _dafny.Int) _dafny.Int {
   // rendering (hash is sha256 hex; time units are integer seconds) so the
   // kernel and the conformance oracle agree on every value.
   val PythonExternShim: String =
-    """import hashlib
+    """import contextvars
+      |import functools
+      |import hashlib
+      |import os
+      |import re
       |import time
       |
       |from . import _dafny
@@ -165,8 +212,30 @@ func m_vowfox_externs_abs_int(n _dafny.Int) _dafny.Int {
       |    return _dafny.SeqWithoutIsStrInference(map(_dafny.CodePoint, s))
       |
       |
+      |_epoch = contextvars.ContextVar("epoch")
+      |
+      |
+      |def with_operation_time(body):
+      |    @functools.wraps(body)
+      |    async def scoped(*args, **kwargs):
+      |        raw = os.getenv("VOWFOX_TEST_EPOCH_SECONDS")
+      |        if raw is None:
+      |            epoch = time.time_ns() // 1_000_000_000
+      |        elif re.fullmatch(r"[+-]?[0-9]+", raw) and abs(int(raw)) <= 9007199254740991:
+      |            epoch = int(raw)
+      |        else:
+      |            raise ValueError("invalid VOWFOX_TEST_EPOCH_SECONDS")
+      |        token = _epoch.set(epoch)
+      |        try:
+      |            return await body(*args, **kwargs)
+      |        finally:
+      |            _epoch.reset(token)
+      |
+      |    return scoped
+      |
+      |
       |def vowfox_externs_now():
-      |    return int(time.time())
+      |    return _epoch.get()
       |
       |
       |def vowfox_externs_days(n):

@@ -143,7 +143,7 @@ class ExprToPythonTest extends CatsEffectSuite:
     val nowE = CallF(id("now"), Nil, None)
     assertEquals(
       py(ExprToPython.translate(nowE, ctx)),
-      "datetime.datetime.now(datetime.timezone.utc).timestamp()"
+      "_operation_epoch()"
     )
     val daysE = CallF(id("days"), List(i(30)), None)
     assertEquals(

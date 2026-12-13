@@ -186,6 +186,7 @@ object EmitGo:
       hasState = bridgePlan.toOption.exists(_.hasState),
       configuredBaseUrl = bridgePlan.toOption.exists(_.configuredBaseUrl),
       hasInv = irStateFields(profiled.ir).nonEmpty,
+      usesClock = opts.dafnyKernel.exists(_.usesClock),
       ir = profiled.ir
     )
 
@@ -732,6 +733,7 @@ object EmitGo:
       hasState: Boolean,
       configuredBaseUrl: Boolean,
       hasInv: Boolean,
+      usesClock: Boolean,
       ir: ServiceIRFull
   )
 
@@ -1397,6 +1399,8 @@ func sampleCandidate(length int, charset string) (string, error) {
                     (s"\t\t${vars.mkString(", ")} := $call" :: "\t\tresult = map[string]any{" :: entries) :::
                       List("\t\t}")
                   )
+          val clock =
+            if kernelCtx.usesClock then "\tdefer dafnykernel.BeginOperationClock()()" else ""
           val resultDecl = returnType match
             case "error"                     => ""
             case "(map[string]any, error)"   => "\tvar result map[string]any"
@@ -1448,7 +1452,7 @@ func sampleCandidate(length int, charset string) (string, error) {
           val okReturn  = if noResult then "\treturn nil" else "\treturn result, nil"
           val body =
             if kernelCtx.hasState then
-              (header :: resultDecl ::
+              (header :: clock :: resultDecl ::
                 "\tif err := s.db.RunInTx(ctx, nil, func(ctx context.Context, tx bun.Tx) error {" ::
                 (scopeLines :::
                   "\t\tstate, hydrated, err := hydrateState(ctx, tx, scope)" ::
@@ -1466,7 +1470,7 @@ func sampleCandidate(length int, charset string) (string, error) {
                     "}"
                   ))): List[String]
             else
-              (header :: resultDecl ::
+              (header :: clock :: resultDecl ::
                 "\tstate := dafnykernel.MakeState()" ::
                 "\terr := func() error {" ::
                 (convLines ::: invCheck ::: guardCheck ::: resultAssign :::

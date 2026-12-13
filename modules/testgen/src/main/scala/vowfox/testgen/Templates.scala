@@ -17,7 +17,15 @@ object Templates:
     """|import datetime
        |import hashlib
        |import itertools
+       |import os
        |import re
+       |
+       |
+       |def _operation_epoch():
+       |    raw = os.getenv("VOWFOX_TEST_EPOCH_SECONDS", "")
+       |    if not re.fullmatch(r"[+-]?[0-9]+", raw) or abs(int(raw)) > 9007199254740991:
+       |        raise ValueError("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server")
+       |    return int(raw)
        |
        |
        |def _powerset(s):
