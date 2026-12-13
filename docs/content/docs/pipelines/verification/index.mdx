@@ -12,30 +12,83 @@ Save [library-loans.spec](/examples/library-loans.spec) and run the verifier.
 vowfox verify library-loans.spec
 ```
 
-You should see ten passing checks. Delete the line `reader in members` from
+You should see thirteen passing checks. Delete the line `reader in members` from
 `Borrow` and run the command again. The failing check is
 `Borrow.preserves.validLoans`. The rule about membership still applies to every
 loan, but nothing in the operation now stops Cy from borrowing the book.
 
-## Where the ten checks come from
+## Where the thirteen checks come from
 
 The file has three operations and one invariant. There is one check for the
-service, followed by three checks for each operation.
+service, followed by four checks for each operation.
 
 | Check | Question | Example of a failure |
 | --- | --- | --- |
-| `global` | Can all invariants hold together? | One invariant requires an empty catalog and another requires a copy. |
-| `Borrow.requires` | Can the preconditions hold together? | The same copy must be on loan and available. |
-| `Borrow.enabled` | Can they hold in a state satisfying the invariants? | A precondition requires a loan to a nonmember. |
-| `Borrow.preserves.validLoans` | Is there a permitted transition that breaks the invariant? | A new loan names a nonmember. |
+| `global` | Can all facts and invariants hold together? | One invariant requires an empty catalog and another requires a copy. |
+| `Borrow.requires` | Can the preconditions hold under the service facts? | The same copy must be on loan and available. |
+| `Borrow.enabled` | Can they hold with both facts and invariants? | A precondition requires a loan to a nonmember. |
+| `Borrow.feasible` | Can any valid borrowing request finish? | One clause records the loan and another leaves the loan map unchanged. |
+| `Borrow.preserves.validLoans` | Can a step respecting the facts in both states break this invariant? | A new loan names a nonmember. |
 
 Each additional invariant adds a preservation check per operation. Each temporal
 declaration adds its own check. An enabled operation has a possible starting
 state. It may still be impossible to reach that state from an empty library.
 
+## Can every call finish?
+
+Suppose a library lets a reader reserve up to five books. A request for zero
+books is allowed, yet the receipt must show a positive number equal to the
+request. There are valid receipts for one through five. There is none for zero.
+
+```spec
+service Reservations {
+  type Positive = Int where value > 0
+  operation Reserve {
+    input: requested: Int
+    output: receipt: Positive
+    requires: requested >= 0 and requested <= 5
+    ensures: receipt = requested
+  }
+}
+```
+
+`Reserve.realizable` fails and the counterexample includes `requested = 0`.
+Change the lower bound to `requested > 0` to see the check pass. Z3 looks
+for an admissible pre-state and input with no possible output or next state.
+It includes type refinements, facts, postconditions and the rules for fields
+that stay unchanged. Preservation checks the next state's invariants separately.
+
+This search applies to Z3 contracts with scalar state and results, including
+aliases of primitive types. For a relation like `loans`, an entity result
+or a contract requiring Alloy, `.feasible` looks for **one** transition.
+It reports the narrower scope in the terminal and the JSON check's `detail`.
+An Alloy search is bounded by the chosen scope. A pass here leaves the
+question of other inputs open. A failed or undecided result blocks normal compilation.
+
+## When to use a fact
+
+Suppose copy 7 stays in a display case. Add this line before the library
+invariant and run the verifier again.
+
+```spec
+fact displayCopy: 7 not in loans
+```
+
+All thirteen checks pass. The verifier assumes that copy 7 is off loan in every
+state it considers. A precondition that requires an existing loan for copy 7
+can never hold. Temporal queries also exclude states with that loan.
+
+For preservation, a fact applies before **and after** the call. To find out
+whether `Borrow` can put copy 7 on loan, change `fact` to `invariant`. The
+verifier can now start with the copy in the case and look for a call that
+lends it out. Keeping the fact would rule out that counterexample.
+
+Facts have service scope. They cannot refer to an operation's inputs,
+its outputs or another state through a prime or `pre(...)`.
+
 ## What counts as a counterexample
 
-For preservation the solver assumes the invariants before the call, the
+For preservation the solver assumes facts in both states, invariants before the call, the
 preconditions, the postconditions and the [rules for unchanged state](/pipelines/verification/encoding).
 It then looks for a state after the call where the chosen invariant fails.
 
@@ -47,8 +100,7 @@ whether the postconditions can be met. See [realizability](/synth/realizability)
 ## How to use a result
 
 Read the [diagnostic](/pipelines/verification/diagnostics) first. Check which
-solver ran and whether any checks were skipped. The verifier uses service
-invariants and operation contracts. You cannot assume that every service fact,
-conditional clause or behavior of a generated handler was included. See the
+solver ran and whether any checks were skipped. A service fact constrains a solver query.
+It does not add a runtime check to a generated handler. See the
 [coverage notes](/roadmap) and [save the queries](/pipelines/verification/certificates)
 when you need to establish exactly what ran.

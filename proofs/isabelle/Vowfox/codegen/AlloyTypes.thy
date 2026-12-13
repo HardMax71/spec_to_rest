@@ -75,7 +75,7 @@ fun fieldElementSigNameAlloy :: "type_expr \<Rightarrow> String.literal option" 
 
 text \<open>\<open>needsBoolSig\<close>: predicate deciding whether the Alloy module needs
   an explicit \<open>Bool\<close> sig hierarchy. True iff any entity field, state
-  field, input field, invariant body, temporal arg, or operation
+  field, input field, invariant body, service fact body, temporal arg, or operation
   pre/postcondition references the \<open>Bool\<close> type or a \<open>BoolLitF\<close>.
 
   Takes the IR plus the materialised state-/input-field type lists (as
@@ -109,12 +109,13 @@ fun needsBoolSig ::
    \<Rightarrow> bool"
 where
   "needsBoolSig
-      (ServiceIRFull _ _ es _ _ _ ops _ invs temps _ _ _ _ _ _)
+      (ServiceIRFull _ _ es _ _ _ ops _ invs temps facts _ _ _ _ _)
       stateFields inputFields = (
      (\<exists>e \<in> set es. entityHasBoolField e) \<or>
      (\<exists>kv \<in> set stateFields. typeContainsNamed (STR ''Bool'') (snd kv)) \<or>
      (\<exists>kv \<in> set inputFields. typeContainsNamed (STR ''Bool'') (snd kv)) \<or>
      (\<exists>i \<in> set invs. invariantHasBoolLit i) \<or>
+     (\<exists>f \<in> set facts. exprContainsBoolLit (fctBody f)) \<or>
      (\<exists>t \<in> set temps. temporalHasBoolLit t) \<or>
      (\<exists>op \<in> set ops. operationHasBoolLit op))"
 

@@ -71,34 +71,41 @@ fun serviceIrInvariants :: "service_ir \<Rightarrow> invariant_decl list" where
 definition invariantBodies :: "service_ir \<Rightarrow> expr list" where
   "invariantBodies ir = map invariantBody (serviceIrInvariants ir)"
 
+definition factBodies :: "service_ir \<Rightarrow> expr list" where
+  "factBodies ir = map fctBody (svcFacts ir)"
+
+definition stateAssumptions :: "service_ir \<Rightarrow> expr list" where
+  "stateAssumptions ir = factBodies ir @ invariantBodies ir"
+
 text \<open>Per-check-shape verifier dispatchers. Each constructs the
   exact formula bundle that the original Scala \<open>Classifier\<close>
   function would, then folds.\<close>
 
 definition classifyGlobalVerifier :: "service_ir \<Rightarrow> verifier_tool" where
-  "classifyGlobalVerifier ir = foldVerifier (invariantBodies ir)"
+  "classifyGlobalVerifier ir = foldVerifier (stateAssumptions ir)"
 
 definition classifyInvariantVerifier :: "invariant_decl \<Rightarrow> verifier_tool" where
   "classifyInvariantVerifier ivd =
      (if requiresAlloy (invariantBody ivd) then VtAlloy else VtZ3)"
 
-definition classifyRequiresVerifier :: "operation_decl \<Rightarrow> verifier_tool" where
-  "classifyRequiresVerifier op = foldVerifier (operationRequires op)"
+definition classifyRequiresVerifier ::
+  "operation_decl \<Rightarrow> service_ir \<Rightarrow> verifier_tool" where
+  "classifyRequiresVerifier op ir = foldVerifier (factBodies ir @ operationRequires op)"
 
 definition classifyEnabledVerifier ::
   "operation_decl \<Rightarrow> service_ir \<Rightarrow> verifier_tool"
 where
   "classifyEnabledVerifier op ir =
-     foldVerifier (operationRequires op @ invariantBodies ir)"
+     foldVerifier (operationRequires op @ stateAssumptions ir)"
 
-text \<open>Both backends assume all invariants in the pre-state. The
+text \<open>Facts constrain both states. Invariants constrain only the pre-state. The
   negated goal uses just the selected invariant in the post-state.\<close>
 
 definition preservationAssumptions ::
   "operation_decl \<Rightarrow> service_ir \<Rightarrow> expr list"
 where
   "preservationAssumptions op ir =
-     invariantBodies ir @ operationRequires op @ operationEnsures op"
+     stateAssumptions ir @ operationRequires op @ operationEnsures op"
 
 definition classifyPreservationVerifier ::
   "operation_decl \<Rightarrow> invariant_decl \<Rightarrow> service_ir \<Rightarrow> verifier_tool"
@@ -119,18 +126,18 @@ text \<open>Trust classifications mirror the Scala \<open>planTrust\<close> disp
 definition trustGlobal ::
   "String.literal list \<Rightarrow> service_ir \<Rightarrow> trust_level"
 where
-  "trustGlobal enums ir = foldTrust enums (invariantBodies ir)"
+  "trustGlobal enums ir = foldTrust enums (stateAssumptions ir)"
 
 definition trustRequires ::
-  "String.literal list \<Rightarrow> operation_decl \<Rightarrow> trust_level"
+  "String.literal list \<Rightarrow> operation_decl \<Rightarrow> service_ir \<Rightarrow> trust_level"
 where
-  "trustRequires enums op = foldTrust enums (operationRequires op)"
+  "trustRequires enums op ir = foldTrust enums (factBodies ir @ operationRequires op)"
 
 definition trustEnabled ::
   "String.literal list \<Rightarrow> operation_decl \<Rightarrow> service_ir \<Rightarrow> trust_level"
 where
   "trustEnabled enums op ir =
-     foldTrust enums (operationRequires op @ invariantBodies ir)"
+     foldTrust enums (operationRequires op @ stateAssumptions ir)"
 
 definition trustPreservation ::
   "String.literal list \<Rightarrow> operation_decl \<Rightarrow> invariant_decl
@@ -141,7 +148,7 @@ where
 
 lemma preservation_z3_iff:
   "classifyPreservationVerifier op ivd ir = VtZ3 \<longleftrightarrow>
-    (\<forall>e \<in> set (invariantBodies ir) \<union> set (operationRequires op) \<union>
+    (\<forall>e \<in> set (stateAssumptions ir) \<union> set (operationRequires op) \<union>
                set (operationEnsures op) \<union> {invariantBody ivd}. \<not> requiresAlloy e)"
   by (auto simp: classifyPreservationVerifier_def foldVerifier_def
                  preservationAssumptions_def list_ex_iff split: if_splits)
@@ -167,6 +174,8 @@ lemmas enumDeclName_code [code]                = enumDeclName.simps
 lemmas serviceIrEntities_code [code]           = serviceIrEntities.simps
 lemmas serviceIrEnums_code [code]              = serviceIrEnums.simps
 lemmas serviceIrInvariants_code [code]         = serviceIrInvariants.simps
+lemmas factBodies_code [code]                  = factBodies_def
+lemmas stateAssumptions_code [code]            = stateAssumptions_def
 lemmas invariantBodies_code [code]             = invariantBodies_def
 lemmas classifyGlobalVerifier_code [code]      = classifyGlobalVerifier_def
 lemmas classifyInvariantVerifier_code [code]   = classifyInvariantVerifier_def

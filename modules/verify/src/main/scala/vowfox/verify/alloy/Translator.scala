@@ -4,6 +4,7 @@ import cats.effect.IO
 import vowfox.ir.*
 import vowfox.ir.generated.VowfoxGenerated
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.verify.ServiceFacts
 
 import scala.util.boundary
 
@@ -36,7 +37,7 @@ object Translator:
           AlloyModule(
             name = sanitizeName(svcName(ir)),
             sigs = buildSigs(ctx),
-            facts = invariantFacts(ctx, ir),
+            facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir),
             commands = List(AlloyCommand("global", AlloyCommandKind.Run, "", scope))
           )
         )
@@ -61,7 +62,7 @@ object Translator:
             val module = AlloyModule(
               name = sanitizeName(svcName(ir)),
               sigs = buildSigs(ctx),
-              facts = invariantFacts(ctx, ir) :+
+              facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir) :+
                 AlloyFact(Some(s"${tmpName(decl)}_counterexample"), s"not ($body)", tmpSpan(decl)),
               commands = List(AlloyCommand(tmpName(decl), AlloyCommandKind.Run, "", scope))
             )
@@ -70,7 +71,7 @@ object Translator:
             val module = AlloyModule(
               name = sanitizeName(svcName(ir)),
               sigs = buildSigs(ctx),
-              facts = invariantFacts(ctx, ir) :+
+              facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir) :+
                 AlloyFact(Some(s"${tmpName(decl)}_witness"), renderExpr(ctx, arg), tmpSpan(decl)),
               commands = List(AlloyCommand(tmpName(decl), AlloyCommandKind.Run, "", scope))
             )
@@ -99,7 +100,7 @@ object Translator:
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),
           sigs = buildSigs(ctx),
-          facts = requiresFacts(ctx, op),
+          facts = serviceFacts(ctx) ++ requiresFacts(ctx, op),
           commands =
             List(AlloyCommand(s"${operName(op)}_requires", AlloyCommandKind.Run, "", scope))
         ))
@@ -117,7 +118,7 @@ object Translator:
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),
           sigs = buildSigs(ctx),
-          facts = invariantFacts(ctx, ir) ++ reqFacts,
+          facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir) ++ reqFacts,
           commands = List(AlloyCommand(s"${operName(op)}_enabled", AlloyCommandKind.Run, "", scope))
         ))
     }
@@ -127,6 +128,18 @@ object Translator:
       .map(sf => stfName(sf) -> stfType(sf))
     val inputFields = operInputs(op).map(p => prmName(p) -> prmType(p))
     Ctx(ir, stateFields.toMap, inputFields.toMap)
+
+  private def serviceFacts(ctx: Ctx)(using AlloyLabel): List[AlloyFact] =
+    val scope = ctx.copy(inputFields = Map.empty)
+    svcFacts(ctx.ir).zipWithIndex.map: (fact, index) =>
+      val rendered = boundary[Either[VerifyError.AlloyTranslator, String]]:
+        val body = fctBody(fact)
+        ServiceFacts.stateError(ctx.ir, body).foreach(msg => failAlloy(msg))
+        Right(renderExpr(scope, body))
+      rendered match
+        case Left(err) => boundary.break(Left(err.copy(span = fctSpan(fact))))
+        case Right(text) =>
+          AlloyFact(Some(s"service_${scope.currentStateSig}_$index"), text, fctSpan(fact))
 
   private def requiresFacts(ctx: Ctx, op: operation_decl)(using AlloyLabel): List[AlloyFact] =
     operRequires(op).zipWithIndex.map: (r, i) =>
@@ -147,11 +160,36 @@ object Translator:
       inv: invariant_decl,
       scope: Int
   ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
+    transition(ir, op, Some(inv), scope)
+
+  def translateOperationFeasibility(
+      ir: service_ir,
+      op: operation_decl,
+      scope: Int
+  ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
+    transition(ir, op, None, scope)
+
+  private def transition(
+      ir: service_ir,
+      op: operation_decl,
+      target: Option[invariant_decl],
+      scope: Int
+  ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
     IO.delay {
       boundary:
-        val preCtx  = buildCtxWithInputs(ir, op)
-        val postCtx = preCtx.copy(postStateSig = "StatePost")
-        val sigs    = buildPreservationSigs(preCtx)
+        val preCtx = buildCtxWithInputs(ir, op)
+        // Even an unused entity result needs a witness. Omit only unsupported
+        // collection types that the postconditions never read.
+        val used = free_vars_list(operEnsures(op)).toSet
+        val outputs =
+          operOutputs(op).filter(p => used(prmName(p)) || alloyFieldTypeOf(prmType(p)).isDefined).map(
+            p => prmName(p) -> prmType(p)
+          )
+        operOutputs(op).find(p => preCtx.inputFields.contains(prmName(p))).foreach: p =>
+          failAlloy(s"'${prmName(p)}' names both an input and an output of ${operName(op)}")
+        val postCtx =
+          preCtx.copy(postStateSig = "StatePost", inputFields = preCtx.inputFields ++ outputs)
+        val sigs = buildPreservationSigs(postCtx)
 
         val invariantsPre = svcInvariants(ir).zipWithIndex.map {
           case (preInv, idx) =>
@@ -175,17 +213,20 @@ object Translator:
               )
           }
 
-        val postStateCtx  = preCtx.copy(currentStateSig = "StatePost")
-        val invariantName = invName(inv).getOrElse("invariant")
-        val postViolation = AlloyFact(
-          Some(s"${invariantName}_violated_post"),
-          s"not (${renderExpr(postStateCtx, invBody(inv))})",
-          invSpan(inv)
-        )
-
+        val postStateCtx = preCtx.copy(currentStateSig = "StatePost")
+        val postViolation = target.map: inv =>
+          val name = invName(inv).getOrElse("invariant")
+          AlloyFact(
+            Some(s"${name}_violated_post"),
+            s"not (${renderExpr(postStateCtx, invBody(inv))})",
+            invSpan(inv)
+          )
         val allFacts =
-          invariantsPre ++ opRequiresFacts ++ ensuresFacts ++ frameFacts :+ postViolation
-        val cmdName = s"${operName(op)}_preserves_$invariantName"
+          serviceFacts(preCtx) ++ invariantsPre ++ opRequiresFacts ++ ensuresFacts ++
+            frameFacts ++ serviceFacts(postStateCtx) ++ postViolation
+        val suffix =
+          target.fold("feasible")(inv => "preserves_" + invName(inv).getOrElse("invariant"))
+        val cmdName = s"${operName(op)}_$suffix"
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),
           sigs = sigs,
