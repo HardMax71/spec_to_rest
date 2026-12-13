@@ -1,25 +1,11 @@
 package vowfox.testgen
 
 import munit.CatsEffectSuite
-import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
-import vowfox.profile.Annotate
 
 class StructuralTest extends CatsEffectSuite:
 
-  private def loadProfiled(path: String) =
-    val src = scala.util.Using.resource(scala.io.Source.fromFile(path)): source =>
-      source.getLines.mkString("\n")
-    Parse.parseSpec(src).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => Annotate.buildProfiledService(ir, "python-fastapi-postgres")
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
   test("url_shortener: imports schemathesis and re-uses M5.1 client + predicates"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(out.file.contains("import schemathesis"), out.file)
       assert(out.file.contains("from tests.conftest import client"))
@@ -27,7 +13,7 @@ class StructuralTest extends CatsEffectSuite:
       assert(out.file.contains("schema = schemathesis.openapi.from_path(\"openapi.yaml\")"))
 
   test("url_shortener: profile env-var with three named tiers"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(out.file.contains("PROFILE = os.environ.get(\"VOWFOX_TEST_PROFILE\", \"thorough\")"))
       assert(out.file.contains("\"smoke\":"))
@@ -37,7 +23,7 @@ class StructuralTest extends CatsEffectSuite:
       assert(out.file.contains("\"stateful_step_count\": 25"))
 
   test("url_shortener: parametrize body resets state then validates with checks"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out         = Structural.emitFor(profiled)
       val resetIdx    = out.file.indexOf("client.post(\"/admin/reset\")")
       val callIdx     = out.file.indexOf("response = case.call(base_url=BASE_URL)")
@@ -47,7 +33,7 @@ class StructuralTest extends CatsEffectSuite:
       assert(validateIdx > callIdx, "validate must follow the call")
 
   test("url_shortener: emits one global-invariant check per translatable invariant"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(out.file.contains("def _check_invariant_all_ur_ls_valid(ctx, response, case):"))
       assert(out.file.contains("def _check_invariant_metadata_consistent(ctx, response, case):"))
@@ -57,7 +43,7 @@ class StructuralTest extends CatsEffectSuite:
       assert(out.file.contains("post_state = state_snapshot(_INT_KEYED_STATE)"))
 
   test("url_shortener: invariant checks gated by status < 500"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(
         out.file.contains("if response.status_code >= 500:"),
@@ -65,7 +51,7 @@ class StructuralTest extends CatsEffectSuite:
       )
 
   test("todo_list: ensures-checks for Create operations are gated by (path, method, status)"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.raw("todo_list").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(
         out.file.contains("def _check_create_todo_ensures_"),
@@ -86,7 +72,7 @@ class StructuralTest extends CatsEffectSuite:
       )
 
   test("url_shortener: non-pure-output ensures clauses appear in skips with a reason"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out = Structural.emitFor(profiled)
       val shortenSkips = out.skips.filter(s =>
         s.operation == "Shorten" && s.kind.startsWith("structural_ensures")
@@ -101,7 +87,7 @@ class StructuralTest extends CatsEffectSuite:
       )
 
   test("no schemathesis links state machine (spec-derived OpenAPI has no links)"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(
         !out.file.contains("schema.as_state_machine()"),
@@ -110,7 +96,7 @@ class StructuralTest extends CatsEffectSuite:
       assert(!out.file.contains("TestStructuralLinks"))
 
   test("safe_counter: structural file is valid, schemathesis-4.x check signature"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
+    SynthFixture.raw("safe_counter").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(!out.file.contains("schema.as_state_machine()"))
       assert(out.file.contains("def test_api_structural(case):"))
@@ -126,36 +112,10 @@ class StructuralTest extends CatsEffectSuite:
       )
 
   test("invariant skips use <invariants> sentinel, not <service>"):
-    val ir = ServiceIRFull(
-      a = "X",
-      b = Nil,
-      c = Nil,
-      d = Nil,
-      e = Nil,
-      f = None,
-      g = Nil,
-      h = Nil,
-      i = List(
-        InvariantDeclFull(
-          Some("badInv"),
-          SetComprehensionF(
-            "x",
-            IdentifierF("nonsense", None),
-            BoolLitF(true, None),
-            None
-          ),
-          None
-        )
-      ),
-      j = Nil,
-      k = Nil,
-      l = Nil,
-      m = Nil,
-      n = None,
-      o = Nil,
-      p = None
+    val profile = vowfox.profile.Annotate.buildProfiledService(
+      SynthFixture.invalidInvariant,
+      "python-fastapi-postgres"
     )
-    val profile  = vowfox.profile.Annotate.buildProfiledService(ir, "python-fastapi-postgres")
     val out      = Structural.emitFor(profile)
     val invSkips = out.skips.filter(_.kind.startsWith("structural_invariant"))
     assert(invSkips.nonEmpty, s"expected at least one invariant skip; got ${out.skips}")
@@ -165,7 +125,7 @@ class StructuralTest extends CatsEffectSuite:
     )
 
   test("base_url plumbed from VOWFOX_TEST_BASE_URL env-var with localhost default"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
+    SynthFixture.raw("safe_counter").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(
         out.file.contains(
@@ -174,7 +134,7 @@ class StructuralTest extends CatsEffectSuite:
       )
 
   test("invalid VOWFOX_TEST_PROFILE raises a helpful ValueError, not a KeyError"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
+    SynthFixture.raw("safe_counter").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(
         out.file.contains("if PROFILE not in PROFILES:"),
@@ -190,27 +150,18 @@ class StructuralTest extends CatsEffectSuite:
       )
 
   test("M5.8: auth_service wires sensitive body fields into output sanitization"):
-    loadProfiled("fixtures/spec/auth_service.spec").map: profiled =>
+    SynthFixture.raw("auth_service").map: profiled =>
       val out = Structural.emitFor(profiled)
-      assert(
-        out.file.contains("_SENSITIVE_BODY_FIELDS = frozenset({"),
-        s"missing sensitive frozenset:\n${out.file}"
-      )
-      assert(
-        out.file.contains("\"password\""),
-        s"expected 'password' in sensitive set:\n${out.file}"
-      )
-      assert(
-        out.file.contains("\"refresh_token\""),
-        s"expected 'refresh_token' in sensitive set:\n${out.file}"
-      )
-      assert(
-        out.file.contains("schema.config.output.sanitization.keys_to_sanitize"),
-        s"missing sanitizer key wiring:\n${out.file}"
-      )
+      List(
+        "_SENSITIVE_BODY_FIELDS = frozenset({",
+        "\"password\"",
+        "\"refresh_token\"",
+        "schema.config.output.sanitization.keys_to_sanitize"
+      ).foreach: fragment =>
+        assert(out.file.contains(fragment), s"missing $fragment in ${out.file}")
 
   test("M5.8: non-sensitive specs emit no redaction hook"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
+    SynthFixture.raw("safe_counter").map: profiled =>
       val out = Structural.emitFor(profiled)
       assert(
         !out.file.contains("_SENSITIVE_BODY_FIELDS"),

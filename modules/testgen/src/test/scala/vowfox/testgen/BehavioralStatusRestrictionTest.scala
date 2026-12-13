@@ -5,7 +5,7 @@ class BehavioralStatusRestrictionTest extends BehavioralTestSupport:
   // ---------- audit cleanup: status-restriction negative tests + closed-issue refs ----------
 
   test("audit C1: ecommerce AddLineItem gets a status-restriction negative for status=DRAFT"):
-    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+    SynthFixture.load("ecommerce").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val t = out.tests
         .find(_.name == "test_add_line_item_negative_orders_status_not_draft")
@@ -32,7 +32,7 @@ class BehavioralStatusRestrictionTest extends BehavioralTestSupport:
       )
 
   test("audit C1: ecommerce RecordPayment gets status-restriction negative with amount strategy"):
-    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+    SynthFixture.load("ecommerce").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val t = out.tests
         .find(_.name == "test_record_payment_negative_orders_status_not_placed")

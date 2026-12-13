@@ -2,22 +2,9 @@ package vowfox.testgen
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.parser.testutil.SpecFixtures
 
 class StrategiesTest extends CatsEffectSuite:
-
-  private def loadIR(specSrc: String) =
-    Parse.parseSpec(specSrc).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => ir
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
-  private def loadFixture(path: String) =
-    val src = scala.io.Source.fromFile(path).getLines.mkString("\n")
-    loadIR(src)
 
   private def named(t: String): NamedTypeF =
     NamedTypeF(t, None)
@@ -113,31 +100,33 @@ class StrategiesTest extends CatsEffectSuite:
       p = None
     )
 
+  private def urlStrategy(name: String) =
+    SpecFixtures.loadIR("url_shortener").map: ir =>
+      Strategies.forIR(ir).find(_.typeName == name).getOrElse(fail(s"no $name"))
+
   test("ShortCode (regex + length) → from_regex with len filter"):
-    loadFixture("fixtures/spec/url_shortener.spec").map: ir =>
-      val spec =
-        Strategies.forIR(ir).find(_.typeName == "ShortCode").getOrElse(fail("no ShortCode"))
+    urlStrategy("ShortCode").map: spec =>
       assertEquals(spec.functionName, "strategy_short_code")
       assert(spec.body.contains("from_regex"), s"body=${spec.body}")
       assert(spec.body.contains("[a-zA-Z0-9]"), s"body=${spec.body}")
       assert(spec.body.contains("len(v) >= 6"), s"body=${spec.body}")
       assertEquals(spec.skipped, Nil)
 
-  test("LongURL (length lower bound + isValidURI predicate inlines preamble regex)"):
-    loadFixture("fixtures/spec/url_shortener.spec").map: ir =>
-      val spec = Strategies.forIR(ir).find(_.typeName == "LongURL").getOrElse(fail("no LongURL"))
-      assert(spec.body.contains("from_regex"), s"body=${spec.body}")
-      assert(spec.body.contains("https?"), s"body=${spec.body}")
-      assert(spec.body.contains("len(v) >= 1"), s"body=${spec.body}")
-
-  test("BaseURL (isValidURI predicate inlines preamble regex)"):
-    loadFixture("fixtures/spec/url_shortener.spec").map: ir =>
-      val spec = Strategies.forIR(ir).find(_.typeName == "BaseURL").getOrElse(fail("no BaseURL"))
-      assert(spec.body.contains("from_regex"), s"body=${spec.body}")
-      assert(spec.body.contains("https?"), s"body=${spec.body}")
+  List(
+    (
+      "LongURL (length lower bound + isValidURI predicate inlines preamble regex)",
+      "LongURL",
+      List("len(v) >= 1")
+    ),
+    ("BaseURL (isValidURI predicate inlines preamble regex)", "BaseURL", Nil)
+  ).foreach: (name, aliasName, bounds) =>
+    test(name):
+      urlStrategy(aliasName).map: spec =>
+        (List("from_regex", "https?") ++ bounds).foreach: fragment =>
+          assert(spec.body.contains(fragment), s"missing $fragment in ${spec.body}")
 
   test("Enum strategy uses sampled_from over members"):
-    loadFixture("fixtures/spec/todo_list.spec").map: ir =>
+    SpecFixtures.loadIR("todo_list").map: ir =>
       val statusSpec =
         Strategies.forIR(ir).find(_.typeName == "Status").getOrElse(fail("no Status"))
       assertEquals(
@@ -240,48 +229,36 @@ class StrategiesTest extends CatsEffectSuite:
     assert(spec.skipped.nonEmpty)
 
   test("safe_counter has no type aliases or enums; forIR returns empty"):
-    loadFixture("fixtures/spec/safe_counter.spec").map: ir =>
+    SpecFixtures.loadIR("safe_counter").map: ir =>
       assertEquals(Strategies.forIR(ir), Nil)
 
-  test("convention override on alias replaces synthesized body and registers import"):
-    val ir = serviceIR(
-      typeAliases = List(alias("LongURL", named("String"))),
-      conventions = Some(
-        conventions(
-          List(
-            conventionRule(
-              "LongURL",
-              "strategy",
-              stringL("tests.strategies_user:valid_url")
-            )
-          )
-        )
-      )
+  List(
+    (
+      "convention override on alias replaces synthesized body and registers import",
+      "LongURL",
+      "valid_url",
+      List(alias("LongURL", named("String"))),
+      Nil
+    ),
+    (
+      "convention override on enum replaces st.sampled_from body",
+      "Color",
+      "strong_color",
+      Nil,
+      List(enumD("Color", List("RED", "BLUE")))
     )
-    val spec = Strategies.forIR(ir).find(_.typeName == "LongURL").getOrElse(fail("no LongURL"))
-    assertEquals(spec.body, "valid_url()")
-    assertEquals(spec.skipped, Nil)
-    assertEquals(spec.imports, List(StrategyImport("tests.strategies_user", "valid_url")))
-
-  test("convention override on enum replaces st.sampled_from body"):
-    val ir = serviceIR(
-      enums = List(enumD("Color", List("RED", "BLUE"))),
-      conventions = Some(
-        conventions(
-          List(
-            conventionRule(
-              "Color",
-              "strategy",
-              stringL("tests.strategies_user:strong_color")
-            )
-          )
-        )
+  ).foreach: (name, typeName, function, aliases, enums) =>
+    test(name):
+      val rule = conventionRule(typeName, "strategy", stringL(s"tests.strategies_user:$function"))
+      val ir = serviceIR(
+        typeAliases = aliases,
+        enums = enums,
+        conventions = Some(conventions(List(rule)))
       )
-    )
-    val spec = Strategies.forIR(ir).find(_.typeName == "Color").getOrElse(fail("no Color"))
-    assertEquals(spec.body, "strong_color()")
-    assertEquals(spec.skipped, Nil)
-    assertEquals(spec.imports, List(StrategyImport("tests.strategies_user", "strong_color")))
+      val spec = Strategies.forIR(ir).find(_.typeName == typeName).getOrElse(fail(s"no $typeName"))
+      assertEquals(spec.body, s"$function()")
+      assertEquals(spec.skipped, Nil)
+      assertEquals(spec.imports, List(StrategyImport("tests.strategies_user", function)))
 
   test("override only applies to the targeted type; other aliases keep synth"):
     val ir = serviceIR(
@@ -495,7 +472,7 @@ class StrategiesTest extends CatsEffectSuite:
   // ---------- M5.9: entity strategies for transition entities ----------
 
   test("M5.9: todo_list emits strategy_todo with one entry per Todo field"):
-    loadFixture("fixtures/spec/todo_list.spec").map: ir =>
+    SpecFixtures.loadIR("todo_list").map: ir =>
       val specs = Strategies.forIR(ir)
       val todo  = specs.find(_.typeName == "Todo").getOrElse(fail("no strategy_todo"))
       assertEquals(todo.functionName, "strategy_todo")
@@ -508,7 +485,7 @@ class StrategiesTest extends CatsEffectSuite:
       assert(todo.body.contains("isoformat"), s"body=${todo.body}")
 
   test("M5.9: url_shortener (no transitions) emits NO entity strategy"):
-    loadFixture("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val specs = Strategies.forIR(ir)
       assert(
         !specs.exists(_.typeName == "UrlMapping"),
@@ -516,12 +493,12 @@ class StrategiesTest extends CatsEffectSuite:
       )
 
   test("M5.9: safe_counter (no transitions, no entities) emits no entity strategies"):
-    loadFixture("fixtures/spec/safe_counter.spec").map: ir =>
+    SpecFixtures.loadIR("safe_counter").map: ir =>
       val specs = Strategies.forIR(ir)
       assertEquals(specs, Nil)
 
   test("M5.9: transitionEntityNames returns the entities referenced by TransitionDecls"):
-    loadFixture("fixtures/spec/todo_list.spec").map: ir =>
+    SpecFixtures.loadIR("todo_list").map: ir =>
       assertEquals(Strategies.transitionEntityNames(ir), Set("Todo"))
 
   // ---------- M5.9 PR #154 review fixes ----------
@@ -695,51 +672,33 @@ class StrategiesTest extends CatsEffectSuite:
       s"both constraints must apply (alias 'value > 0' AND field 'value <= 100'): ${foo.body}"
     )
 
-  test("Copilot R2a: predicate with non-1 arity skips with reason (no invalid filter)"):
-    val pr = predicateD(
+  List(
+    (
+      "Copilot R2a: predicate with non-1 arity skips with reason (no invalid filter)",
       "myCheck",
-      params = List(
-        paramD("a", named("String")),
-        paramD("b", named("String"))
-      ),
-      body = boolL(true)
-    )
-    val ir = serviceIR(
-      typeAliases = List(
-        alias(
-          "Tag",
-          named("String"),
-          Some(CallF(ident("myCheck"), List(ident("value")), None))
-        )
-      ),
-      predicates = List(pr)
-    )
-    val tag = Strategies.forIR(ir).find(_.typeName == "Tag").getOrElse(fail("no strategy_tag"))
-    assert(!tag.body.contains("my_check"), s"must not emit unsafe call: ${tag.body}")
-    assert(tag.skipped.exists(_.contains("arity 2")), s"expected arity skip: ${tag.skipped}")
-
-  test("Copilot R2b: predicate whose snake-cased name is a Python keyword skips with reason"):
-    val pr = predicateD(
+      List("a", "b"),
+      "my_check",
+      "arity 2"
+    ),
+    (
+      "Copilot R2b: predicate whose snake-cased name is a Python keyword skips with reason",
       "class",
-      params = List(paramD("s", named("String"))),
-      body = boolL(true)
+      List("s"),
+      ".filter(lambda v: class(",
+      "Python-reserved"
     )
-    val ir = serviceIR(
-      typeAliases = List(
-        alias(
-          "Tag",
-          named("String"),
-          Some(CallF(ident("class"), List(ident("value")), None))
-        )
-      ),
-      predicates = List(pr)
-    )
-    val tag = Strategies.forIR(ir).find(_.typeName == "Tag").getOrElse(fail("no strategy_tag"))
-    assert(
-      !tag.body.contains(".filter(lambda v: class("),
-      s"must not emit raw 'class' (Python keyword): ${tag.body}"
-    )
-    assert(
-      tag.skipped.exists(_.contains("Python-reserved")),
-      s"expected reserved-name skip: ${tag.skipped}"
-    )
+  ).foreach: (name, predicate, parameters, forbidden, reason) =>
+    test(name):
+      val pr = predicateD(
+        predicate,
+        params = parameters.map(paramD(_, named("String"))),
+        body = boolL(true)
+      )
+      val check = CallF(ident(predicate), List(ident("value")), None)
+      val ir = serviceIR(
+        typeAliases = List(alias("Tag", named("String"), Some(check))),
+        predicates = List(pr)
+      )
+      val tag = Strategies.forIR(ir).find(_.typeName == "Tag").getOrElse(fail("no strategy_tag"))
+      assert(!tag.body.contains(forbidden), s"must not emit unsafe call: ${tag.body}")
+      assert(tag.skipped.exists(_.contains(reason)), s"expected $reason skip: ${tag.skipped}")

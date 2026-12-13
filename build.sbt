@@ -229,7 +229,7 @@ lazy val synth = (project in file("modules/synth"))
 
 lazy val testgen = (project in file("modules/testgen"))
   .settings(noTestWarts *)
-  .dependsOn(ir, convention, profile, codegen, parser % Test)
+  .dependsOn(ir, convention, profile, codegen, parser % "test->test")
   .settings(
     name := "vowfox-testgen",
     libraryDependencies ++= Seq(
