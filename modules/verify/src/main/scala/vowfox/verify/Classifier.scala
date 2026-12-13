@@ -23,8 +23,8 @@ object Classifier:
   def classifyInvariant(inv: invariant_decl): VerifierTool =
     VerifierTool.fromLifted(VowfoxGenerated.classifyInvariantVerifier(inv))
 
-  def classifyRequires(op: operation_decl): VerifierTool =
-    VerifierTool.fromLifted(VowfoxGenerated.classifyRequiresVerifier(op))
+  def classifyRequires(op: operation_decl, ir: service_ir): VerifierTool =
+    VerifierTool.fromLifted(VowfoxGenerated.classifyRequiresVerifier(op, ir))
 
   def classifyEnabled(op: operation_decl, ir: service_ir): VerifierTool =
     VerifierTool.fromLifted(VowfoxGenerated.classifyEnabledVerifier(op, ir))

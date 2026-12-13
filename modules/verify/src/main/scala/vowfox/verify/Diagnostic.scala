@@ -104,24 +104,30 @@ object Diagnostic:
 
   private def contradictoryInvariantsSuggestion(ctx: SuggestionContext): Option[String] =
     val names = invariantDisplayNames(ctx.ir)
-    names match
-      case Nil => suggestionFor(DiagnosticCategory.ContradictoryInvariants)
-      case one :: Nil =>
-        Some(
-          s"Invariant '$one' is unsatisfiable on its own — its range constraints cannot be met by any state. Narrow the predicate or drop it."
-        )
-      case many =>
-        val list = formatNameList(many, max = 3)
-        Some(
-          s"The invariant set is jointly unsatisfiable; for example, review $list for a pair whose range constraints cannot overlap (e.g., 'x >= 10' alongside 'x <= 5'); narrow or drop one."
-        )
+    val facts = ServiceFacts.names(ctx.ir)
+    if facts.nonEmpty then
+      Some(
+        s"Check the service facts (${formatNameList(facts, 3)}) together with the invariants. Use --explain to locate the conflicting clauses."
+      )
+    else
+      names match
+        case Nil => suggestionFor(DiagnosticCategory.ContradictoryInvariants)
+        case one :: Nil =>
+          Some(
+            s"Invariant '$one' is unsatisfiable on its own — its range constraints cannot be met by any state. Narrow the predicate or drop it."
+          )
+        case many =>
+          val list = formatNameList(many, max = 3)
+          Some(
+            s"The invariant set is jointly unsatisfiable; for example, review $list for a pair whose range constraints cannot overlap (e.g., 'x >= 10' alongside 'x <= 5'); narrow or drop one."
+          )
 
   private def unsatisfiablePreconditionSuggestion(ctx: SuggestionContext): Option[String] =
     ctx.operationName match
       case None => suggestionFor(DiagnosticCategory.UnsatisfiablePrecondition)
       case Some(op) =>
         Some(
-          s"'$op.d' is unsatisfiable on its own — its conjuncts contradict each other. Inspect the listed spans for a pair like 'y > 10' ∧ 'y < 5', or relax the input-type refinement."
+          s"The preconditions of '$op' are unsatisfiable. Check them against the service facts and input refinements. Use --explain to locate the conflict."
         )
 
   private def unreachableOperationSuggestion(ctx: SuggestionContext): Option[String] =
@@ -133,7 +139,7 @@ object Diagnostic:
           if invs.isEmpty then "the invariants"
           else s"the invariants (e.g., ${formatNameList(invs, max = 3)})"
         Some(
-          s"'$op' is unreachable: 'requires' is satisfiable alone but conflicts with $invClause on every valid pre-state. Relax an invariant or tighten the input type."
+          s"'$op' is unreachable: 'requires' cannot hold together with the service facts and $invClause. Check the preconditions and input refinements."
         )
 
   private def invariantViolationSuggestion(ctx: SuggestionContext): Option[String] =

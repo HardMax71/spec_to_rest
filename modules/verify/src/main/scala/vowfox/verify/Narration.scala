@@ -63,8 +63,13 @@ object Narration:
       lines.result().mkString("\n")
 
   private def narrateContradictoryInvariants(ctx: Context): Option[String] =
-    val invs = svcInvariants(ctx.ir)
-    if invs.isEmpty then None
+    val invs  = svcInvariants(ctx.ir)
+    val facts = ServiceFacts.names(ctx.ir)
+    if facts.nonEmpty then
+      Some(
+        s"No state satisfies all the service constraints. Check the facts ${facts.mkString(", ")} alongside the invariants."
+      )
+    else if invs.isEmpty then None
     else
       val lines = List.newBuilder[String]
       val invNames = invs.zipWithIndex.map { case (inv, i) =>

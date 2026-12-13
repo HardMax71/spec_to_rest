@@ -24,14 +24,35 @@ service, followed by three checks for each operation.
 
 | Check | Question | Example of a failure |
 | --- | --- | --- |
-| `global` | Can all invariants hold together? | One invariant requires an empty catalog and another requires a copy. |
-| `Borrow.requires` | Can the preconditions hold together? | The same copy must be on loan and available. |
+| `global` | Can all facts and invariants hold together? | One invariant requires an empty catalog and another requires a copy. |
+| `Borrow.requires` | Can the preconditions hold under the service facts? | The same copy must be on loan and available. |
 | `Borrow.enabled` | Can they hold in a state satisfying the invariants? | A precondition requires a loan to a nonmember. |
 | `Borrow.preserves.validLoans` | Is there a permitted transition that breaks the invariant? | A new loan names a nonmember. |
 
 Each additional invariant adds a preservation check per operation. Each temporal
 declaration adds its own check. An enabled operation has a possible starting
 state. It may still be impossible to reach that state from an empty library.
+
+## When to use a fact
+
+Suppose copy 7 stays in a display case. Add this line before the library
+invariant and run the verifier again.
+
+```spec
+fact displayCopy: 7 not in loans
+```
+
+All ten checks pass. The verifier assumes that copy 7 is off loan in every
+state it considers. A precondition that requires an existing loan for copy 7
+can never hold. Temporal queries also exclude states with that loan.
+
+For preservation, a fact applies before **and after** the call. To find out
+whether `Borrow` can put copy 7 on loan, change `fact` to `invariant`. The
+verifier can now start with the copy in the case and look for a call that
+lends it out. Keeping the fact would rule out that counterexample.
+
+Facts have service scope. They cannot refer to an operation's inputs,
+its outputs or another state through a prime or `pre(...)`.
 
 ## What counts as a counterexample
 
@@ -47,8 +68,7 @@ whether the postconditions can be met. See [realizability](/synth/realizability)
 ## How to use a result
 
 Read the [diagnostic](/pipelines/verification/diagnostics) first. Check which
-solver ran and whether any checks were skipped. The verifier uses service
-invariants and operation contracts. You cannot assume that every service fact,
-conditional clause or behavior of a generated handler was included. See the
+solver ran and whether any checks were skipped. A service fact constrains a solver query.
+It does not add a runtime check to a generated handler. See the
 [coverage notes](/roadmap) and [save the queries](/pipelines/verification/certificates)
 when you need to establish exactly what ran.

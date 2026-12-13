@@ -6692,7 +6692,7 @@ object VowfoxGenerated {
   ): Boolean =
     (x0, stateFields, inputFields) match {
       case (
-            ServiceIRFull(uu, uv, es, uw, ux, uy, ops, uz, invs, temps, va, vb, vc, vd, ve, vf),
+            ServiceIRFull(uu, uv, es, uw, ux, uy, ops, uz, invs, temps, facts, va, vb, vc, vd, ve),
             stateFields,
             inputFields
           ) => list_ex[entity_decl]((a: entity_decl) => entityHasBoolField(a), es) ||
@@ -6711,16 +6711,21 @@ object VowfoxGenerated {
                 invariantHasBoolLit(a),
               invs
             ) ||
-              (list_ex[temporal_decl](
-                (a: temporal_decl) =>
-                  temporalHasBoolLit(a),
-                temps
+              (list_ex[fact_decl](
+                (f: fact_decl) =>
+                  exprContainsBoolLit(fctBody(f)),
+                facts
               ) ||
-                list_ex[operation_decl](
-                  (a: operation_decl) =>
-                    operationHasBoolLit(a),
-                  ops
-                )))))
+                (list_ex[temporal_decl](
+                  (a: temporal_decl) =>
+                    temporalHasBoolLit(a),
+                  temps
+                ) ||
+                  list_ex[operation_decl](
+                    (a: operation_decl) =>
+                      operationHasBoolLit(a),
+                    ops
+                  ))))))
     }
 
   def setTargetEntityFieldCount(v: Option[nat], x1: analysis_signals): analysis_signals =
@@ -12370,6 +12375,9 @@ object VowfoxGenerated {
     case IdentifierF(v, va)               => false
   }
 
+  def factBodies(ir: service_ir): List[expr] =
+    map[fact_decl, expr]((a: fact_decl) => fctBody(a), svcFacts(ir))
+
   def parseItems(x0: List[nat]): Option[List[class_item]] = x0 match {
     case Nil => Some[List[class_item]](Nil)
     case a :: b :: c :: rest =>
@@ -13090,8 +13098,11 @@ object VowfoxGenerated {
   def invariantBodies(ir: service_ir): List[expr] =
     map[invariant_decl, expr]((a: invariant_decl) => invariantBody(a), serviceIrInvariants(ir))
 
+  def stateAssumptions(ir: service_ir): List[expr] =
+    factBodies(ir) ++ invariantBodies(ir)
+
   def trustGlobal(enums: List[String], ir: service_ir): trust_level =
-    foldTrust(enums, invariantBodies(ir))
+    foldTrust(enums, stateAssumptions(ir))
 
   def fieldDeclTypeOf(x0: field_decl): type_expr = x0 match {
     case FieldDeclFull(uu, t, uv, uw) => t
@@ -13777,7 +13788,7 @@ object VowfoxGenerated {
   }
 
   def trustEnabled(enums: List[String], op: operation_decl, ir: service_ir): trust_level =
-    foldTrust(enums, operationRequires(op) ++ invariantBodies(ir))
+    foldTrust(enums, operationRequires(op) ++ stateAssumptions(ir))
 
   def conjunctsUnder(bs: List[String], x1: expr): List[(List[String], expr)] =
     (bs, x1) match {
@@ -14310,8 +14321,8 @@ object VowfoxGenerated {
     case TriggerSpec(uu, uv, uw, ux, uy, sfk, uz, va) => sfk
   }
 
-  def trustRequires(enums: List[String], op: operation_decl): trust_level =
-    foldTrust(enums, operationRequires(op))
+  def trustRequires(enums: List[String], op: operation_decl, ir: service_ir): trust_level =
+    foldTrust(enums, factBodies(ir) ++ operationRequires(op))
 
   def alloyQuantifierClass(x0: quant_kind): alloy_quantifier_class = x0 match {
     case QAll()    => AqAll()
@@ -16743,7 +16754,7 @@ object VowfoxGenerated {
     nulla[BigInt](Str_Literal.asciisOfLiteral(s))
 
   def preservationAssumptions(op: operation_decl, ir: service_ir): List[expr] =
-    invariantBodies(ir) ++ (operationRequires(op) ++ operationEnsures(op))
+    stateAssumptions(ir) ++ (operationRequires(op) ++ operationEnsures(op))
 
   def trustPreservation(
       enums: List[String],
@@ -17726,7 +17737,7 @@ object VowfoxGenerated {
     }
 
   def classifyGlobalVerifier(ir: service_ir): verifier_tool =
-    foldVerifier(invariantBodies(ir))
+    foldVerifier(stateAssumptions(ir))
 
   def collectionElementEntityName(ty: type_expr): Option[String] =
     ty match {
@@ -17831,7 +17842,7 @@ object VowfoxGenerated {
     }
 
   def classifyEnabledVerifier(op: operation_decl, ir: service_ir): verifier_tool =
-    foldVerifier(operationRequires(op) ++ invariantBodies(ir))
+    foldVerifier(operationRequires(op) ++ stateAssumptions(ir))
 
   def classifyAlloyBindingIdentifier(
       name: String,
@@ -17923,8 +17934,8 @@ object VowfoxGenerated {
         }
     }
 
-  def classifyRequiresVerifier(op: operation_decl): verifier_tool =
-    foldVerifier(operationRequires(op))
+  def classifyRequiresVerifier(op: operation_decl, ir: service_ir): verifier_tool =
+    foldVerifier(factBodies(ir) ++ operationRequires(op))
 
   def classifyTemporalVerifier: verifier_tool = VtAlloy()
 

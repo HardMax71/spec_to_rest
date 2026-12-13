@@ -1,6 +1,7 @@
 package vowfox.verify.z3
 
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.verify.ServiceFacts
 
 import scala.collection.mutable
 
@@ -19,6 +20,14 @@ private[z3] trait Declarations:
     svcState(ir).foreach(s => declareState(ctx, s))
     for t <- svcTypeAliases(ir) do emitTypeAliasConstraint(ctx, t)
     for e <- svcEntities(ir) do emitEntityAssertions(ctx, e)
+    emitServiceFacts(ctx, ir)
+
+  private[z3] def emitServiceFacts(ctx: TranslateCtx, ir: service_ir): Unit =
+    // A fact cannot see the operation's inputs, even if a parameter shadows a state field.
+    for fact <- svcFacts(ir) do
+      val body = fctBody(fact)
+      ServiceFacts.stateError(ir, body).foreach(msg => fail(ctx, msg))
+      ctx.assertions += translateCheckedExpr(ctx, body, mutable.Map.empty).withSpan(fctSpan(fact))
 
   private[z3] def finalizeScript(ctx: TranslateCtx): Z3Script =
     emitStringLiteralDistinctness(ctx)

@@ -338,6 +338,29 @@ class CliSmokeTest extends CatsEffectSuite:
           "no 002 should be produced on no-op recompile"
         )
 
+  test("compile blocks contradictory service facts before emitting any files"):
+    tempOutPath.use: dir =>
+      val spec   = dir.resolve("contradiction.spec")
+      val output = dir.resolve("generated")
+      for
+        _ <- IO.blocking:
+               java.nio.file.Files.createDirectories(dir)
+               java.nio.file.Files.writeString(
+                 spec,
+                 """service Counter {
+                   |  state { n: Int }
+                   |  fact negative: n < 0
+                   |  invariant positive: n >= 0
+                   |}""".stripMargin
+               )
+        _ <- Compile.run(
+               spec.toString,
+               CompileOptions("python-fastapi-postgres", output.toString, ignoreVerify = false),
+               log
+             ).assertEquals(ExitStatus.Violations)
+        _ <- IO.blocking(java.nio.file.Files.exists(output)).assertEquals(false)
+      yield ()
+
   private case class GateCase(
       name: String,
       spec: String,

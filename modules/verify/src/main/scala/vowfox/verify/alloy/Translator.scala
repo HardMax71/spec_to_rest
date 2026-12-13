@@ -4,6 +4,7 @@ import cats.effect.IO
 import vowfox.ir.*
 import vowfox.ir.generated.VowfoxGenerated
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.verify.ServiceFacts
 
 import scala.util.boundary
 
@@ -36,7 +37,7 @@ object Translator:
           AlloyModule(
             name = sanitizeName(svcName(ir)),
             sigs = buildSigs(ctx),
-            facts = invariantFacts(ctx, ir),
+            facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir),
             commands = List(AlloyCommand("global", AlloyCommandKind.Run, "", scope))
           )
         )
@@ -61,7 +62,7 @@ object Translator:
             val module = AlloyModule(
               name = sanitizeName(svcName(ir)),
               sigs = buildSigs(ctx),
-              facts = invariantFacts(ctx, ir) :+
+              facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir) :+
                 AlloyFact(Some(s"${tmpName(decl)}_counterexample"), s"not ($body)", tmpSpan(decl)),
               commands = List(AlloyCommand(tmpName(decl), AlloyCommandKind.Run, "", scope))
             )
@@ -70,7 +71,7 @@ object Translator:
             val module = AlloyModule(
               name = sanitizeName(svcName(ir)),
               sigs = buildSigs(ctx),
-              facts = invariantFacts(ctx, ir) :+
+              facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir) :+
                 AlloyFact(Some(s"${tmpName(decl)}_witness"), renderExpr(ctx, arg), tmpSpan(decl)),
               commands = List(AlloyCommand(tmpName(decl), AlloyCommandKind.Run, "", scope))
             )
@@ -99,7 +100,7 @@ object Translator:
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),
           sigs = buildSigs(ctx),
-          facts = requiresFacts(ctx, op),
+          facts = serviceFacts(ctx) ++ requiresFacts(ctx, op),
           commands =
             List(AlloyCommand(s"${operName(op)}_requires", AlloyCommandKind.Run, "", scope))
         ))
@@ -117,7 +118,7 @@ object Translator:
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),
           sigs = buildSigs(ctx),
-          facts = invariantFacts(ctx, ir) ++ reqFacts,
+          facts = serviceFacts(ctx) ++ invariantFacts(ctx, ir) ++ reqFacts,
           commands = List(AlloyCommand(s"${operName(op)}_enabled", AlloyCommandKind.Run, "", scope))
         ))
     }
@@ -127,6 +128,17 @@ object Translator:
       .map(sf => stfName(sf) -> stfType(sf))
     val inputFields = operInputs(op).map(p => prmName(p) -> prmType(p))
     Ctx(ir, stateFields.toMap, inputFields.toMap)
+
+  private def serviceFacts(ctx: Ctx)(using AlloyLabel): List[AlloyFact] =
+    val scope = ctx.copy(inputFields = Map.empty)
+    svcFacts(ctx.ir).zipWithIndex.map: (fact, index) =>
+      val body = fctBody(fact)
+      ServiceFacts.stateError(ctx.ir, body).foreach(msg => failAlloy(msg))
+      AlloyFact(
+        Some(s"service_${scope.currentStateSig}_$index"),
+        renderExpr(scope, body),
+        fctSpan(fact)
+      )
 
   private def requiresFacts(ctx: Ctx, op: operation_decl)(using AlloyLabel): List[AlloyFact] =
     operRequires(op).zipWithIndex.map: (r, i) =>
@@ -184,7 +196,8 @@ object Translator:
         )
 
         val allFacts =
-          invariantsPre ++ opRequiresFacts ++ ensuresFacts ++ frameFacts :+ postViolation
+          serviceFacts(preCtx) ++ invariantsPre ++ opRequiresFacts ++ ensuresFacts ++
+            frameFacts ++ serviceFacts(postStateCtx) :+ postViolation
         val cmdName = s"${operName(op)}_preserves_$invariantName"
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),

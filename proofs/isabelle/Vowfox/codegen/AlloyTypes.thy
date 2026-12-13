@@ -109,12 +109,13 @@ fun needsBoolSig ::
    \<Rightarrow> bool"
 where
   "needsBoolSig
-      (ServiceIRFull _ _ es _ _ _ ops _ invs temps _ _ _ _ _ _)
+      (ServiceIRFull _ _ es _ _ _ ops _ invs temps facts _ _ _ _ _)
       stateFields inputFields = (
      (\<exists>e \<in> set es. entityHasBoolField e) \<or>
      (\<exists>kv \<in> set stateFields. typeContainsNamed (STR ''Bool'') (snd kv)) \<or>
      (\<exists>kv \<in> set inputFields. typeContainsNamed (STR ''Bool'') (snd kv)) \<or>
      (\<exists>i \<in> set invs. invariantHasBoolLit i) \<or>
+     (\<exists>f \<in> set facts. exprContainsBoolLit (fctBody f)) \<or>
      (\<exists>t \<in> set temps. temporalHasBoolLit t) \<or>
      (\<exists>op \<in> set ops. operationHasBoolLit op))"
 

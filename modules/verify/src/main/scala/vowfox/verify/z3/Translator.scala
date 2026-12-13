@@ -64,6 +64,7 @@ object Translator extends Z3EncodingSupport with Declarations with ExpressionEnc
         ctx.hasPostState = true
         declareBase(ctx, ir)
         svcState(ir).foreach(s => declareStatePostState(ctx, s))
+        withStateMode(ctx, StateMode.Post, () => emitServiceFacts(ctx, ir))
         val env = declareOperationInputs(ctx, op)
         declareOperationOutputs(ctx, op, env)
         for preInv <- svcInvariants(ir) do
