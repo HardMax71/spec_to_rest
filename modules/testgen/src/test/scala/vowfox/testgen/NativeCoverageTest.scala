@@ -43,6 +43,8 @@ class NativeCoverageTest extends CatsEffectSuite:
         assertEquals(tests.count(_.contains("guard_")), 2)
         if target != "python-fastapi" then
           assert(tests.exists(_.contains("negative_illegal_status_")), tests.toString)
+          val rejection = if target == "go-chi" then "422 { rt.Skip() }" else "status !== 422"
+          assert(out.tests.exists(_.body.contains(rejection)))
           assertEquals(out.skips, Nil)
         assert(!out.skips.exists(_.kind.endsWith("_pending")), out.skips.toString)
 
@@ -66,10 +68,29 @@ class NativeCoverageTest extends CatsEffectSuite:
       assert(!trace.steps.exists(_.name == "Reserve"))
       assert(trace.skips.exists(s => s.operation == "Reserve" && s.reason.contains("seed")))
       assertEquals(trace.invariants.map(_._1), List("valid", "safe"))
+      assert(trace.invariants.exists(_._2.contains("always(true)")))
       assertEquals(trace.observations.map(_._1), List("pending"))
       val generated = if go then GoStateful.emitFor(p) else TsStateful.emitFor(p)
       List("keys[0]", "preState", "postState", "eventually pending observed:", "safe", "valid")
         .foreach(s => assert(generated.file.contains(s), s))
+
+  test("native steps do not collapse two reader keys and the Go snapshot resolves Bool aliases"):
+    for
+      spec <- IO.blocking(Files.readString(Path.of("fixtures/runtime/lending.spec")))
+      changed = spec.replace("  entity Reader", "  type Active = Bool\n  entity Reader")
+                  .replace("active: Bool", "active: Active")
+                  .replace("reader_id: Int, approved", "reader_id: Int, other: Int, approved")
+                  .replace(
+                    "reader_id in readers",
+                    "reader_id in readers\n      other in readers\n      reader_id != other"
+                  )
+      ir <- SpecFixtures.buildFromSource("distinct-readers", changed)
+    yield
+      val p     = SynthFixture.profiled(ir, "go-chi-sqlite")
+      val trace = NativeStateful.collect(p, NativeTarget.Go)
+      assert(!trace.steps.exists(_.name == "Reserve"))
+      assert(trace.skips.exists(_.reason.contains("multiple keys")), trace.skips.toString)
+      assert(vowfox.codegen.go.AdminRouterGo.emit(p).contains("""asBool(row["active"])"""))
 
   test("the Go bridge cannot silently renumber a zero key on MySQL"):
     SpecFixtures.loadIR("lending", "runtime").map: ir =>

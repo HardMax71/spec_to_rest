@@ -107,9 +107,9 @@ private[testgen] object NativeStateful:
       val label = s"stateful_temporal[$name]"
       tmpBody(decl) match
         case TbAlways(e) =>
-          translate("<temporals>", label, e, invCtx).map(text => (name, false, text))
+          translate("<temporals>", label, e, invCtx).map(text => (name, false, e, text))
         case TbEventually(e) =>
-          translate("<temporals>", label, e, invCtx).map(text => (name, true, text))
+          translate("<temporals>", label, e, invCtx).map(text => (name, true, e, text))
         case _ =>
           skips += TestSkip(
             "<temporals>",
@@ -117,8 +117,10 @@ private[testgen] object NativeStateful:
             "a finite sample cannot establish fairness or an unsupported temporal expression"
           )
           None
-    val always       = temporal.collect { case (name, false, text) => (name, "always", text) }
-    val observations = temporal.collect { case (name, true, text) => (name, text) }
+    val always = temporal.collect { case (name, false, e, text) =>
+      (name, s"always(${TestFormat.prettyOneLine(e)})", text)
+    }
+    val observations = temporal.collect { case (name, true, _, text) => (name, text) }
     val bindings =
       svcOperations(ir).map(op => operName(op) -> AdminModel.seedBindings(op, ir)).toMap
     val enabled = candidates.filter(s => transitions(s.name))
@@ -132,13 +134,16 @@ private[testgen] object NativeStateful:
         )
     val steps = candidates.filter: step =>
       val required = bindings.getOrElse(step.name, Nil)
-      val allowed = !transitions(step.name) || (required.nonEmpty &&
+      val oneKeyPerEntity =
+        required.groupBy(r => entName(r.entity)).values.forall(_.map(_.input).distinct.size == 1)
+      val allowed = !transitions(step.name) || (required.nonEmpty && oneKeyPerEntity &&
         required.forall(row => seedable.exists(_._1 == entName(row.entity))))
       if !allowed then
         skips += TestSkip(
           step.name,
           "stateful_rule",
-          "cannot seed the required transition rows while preserving all invariants"
+          if !oneKeyPerEntity then "cannot seed multiple keys for the same transition entity"
+          else "cannot seed the required transition rows while preserving all invariants"
         )
       allowed
     val used = steps.filter(s => transitions(s.name))
