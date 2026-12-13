@@ -30,8 +30,12 @@ lives in the [changelog](https://github.com/HardMax71/vowfox/blob/main/CHANGELOG
 The [result check](/pipelines/verification#can-every-call-finish) covers every
 admissible input for scalar contracts in the sound Z3 subset. The verifier
 skips best-effort contracts. Extending that guarantee to
-relation updates and entity results remains open. [Transition guards](https://github.com/HardMax71/vowfox/issues/552)
-still need to agree across the verifier, generated handlers and tests.
+relation updates and entity results remains open.
+
+Use an invariant for a rule the operation must preserve. A
+[service fact](/pipelines/verification#when-to-use-a-fact) is an assumption
+about each state the verifier examines, including the state after a call.
+A fact outside the supported language can leave a check incomplete.
 
 The temporal checks search states. [Bounded traces](https://github.com/HardMax71/vowfox/issues/560)
 would let us ask whether a reservation can survive an actual sequence of events.

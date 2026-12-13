@@ -133,10 +133,9 @@ a possibly absent key. Quantifiers include `all`, `some`, `no` and `exists`. A b
 can use membership or a type name. Separate the body with `|`. Use `=` for equality,
 `!=` for inequality and `and`, `or`, `not`, `implies` and `iff` for logical expressions.
 
-Use an invariant for a rule the operation must preserve. A [service fact](/pipelines/verification#when-to-use-a-fact)
-is an assumption in each state the verifier examines, including the state after
-a call. A fact outside the supported language can leave a check incomplete.
-See [verification limits](/roadmap#verification-capabilities) for transition guards.
+A service invariant must hold before and after a valid step. A transition's
+`when` guard applies to the operation named by its edge. See
+[verification limits](/roadmap#verification-capabilities) for the scope of service facts.
 
 ### Functions and predicates
 
