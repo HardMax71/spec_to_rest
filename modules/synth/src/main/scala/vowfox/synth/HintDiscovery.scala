@@ -10,8 +10,10 @@ import java.util.HexFormat
 /** Discovery proposes a review queue. Only the curated HintLibrary can feed the prompt. */
 object HintDiscovery:
   enum Pattern(val suggestion: String) derives CanEqual:
-    case Reveal     extends Pattern("Reveal the relevant opaque definition before using its body.")
-    case Membership extends Pattern("Establish membership before looking up a key.")
+    case Reveal extends Pattern("Reveal the relevant opaque definition before using its body.")
+    case Membership extends Pattern(
+          "Establish whether the key is present before looking it up or inserting it."
+        )
     case Equality
         extends Pattern("State an intermediate equality between the update and the expected value.")
     case Freeze    extends Pattern("Save a pre-update expression in a ghost variable.")
@@ -36,16 +38,17 @@ object HintDiscovery:
 
   private val unsupported =
     """(?i)\b(assume|expect|axiom|include|extern|abstract|modify|admit|provide|yield|print)\b|\{\s*:|decreases\s*\*|:\||/\*|\*/""".r
-  private val reveal    = """reveal\s+[A-Za-z_][A-Za-z_0-9.]*\s*\(\s*\)\s*;""".r
-  private val freeze    = """ghost\s+var\s+\w+\s*:=\s*[^;{}]+;""".r
-  private val assertion = """assert\s+([^;{}]+);""".r
-  private val invariant = """invariant\s+[^;{}]+""".r
+  private val reveal     = """reveal\s+[A-Za-z_][A-Za-z_0-9.]*\s*\(\s*\)\s*;""".r
+  private val freeze     = """ghost\s+var\s+\w+\s*:=\s*[^;{}]+;""".r
+  private val membership = """\b(in)\b""".r
+  private val assertion  = """assert\s+([^;{}]+);""".r
+  private val invariant  = """invariant\s+[^;{}]+""".r
 
   private def pattern(line: String): Option[Pattern] =
     line.trim match
-      case reveal()                                   => Some(Pattern.Reveal)
-      case freeze()                                   => Some(Pattern.Freeze)
-      case assertion(claim) if claim.contains(" in ") => Some(Pattern.Membership)
+      case reveal()                                                   => Some(Pattern.Reveal)
+      case freeze()                                                   => Some(Pattern.Freeze)
+      case assertion(claim) if membership.findFirstIn(claim).nonEmpty => Some(Pattern.Membership)
       case assertion(claim) if claim.contains("==") && !claim.contains("==>") =>
         Some(Pattern.Equality)
       case invariant() => Some(Pattern.Invariant)
@@ -57,12 +60,13 @@ object HintDiscovery:
     val previous = before.linesIterator.toVector
     val current  = after.linesIterator.toVector
     val first    = previous.zip(current).takeWhile((a, b) => a == b).size
+    val code     = current.map(_.split("//", 2).headOption.getOrElse(""))
     if current.size != previous.size + 1 || current.patch(first, Nil, 1) != previous ||
-      current.filterNot(_.trim.startsWith("//")).exists(line =>
-        unsupported.findFirstIn(line).nonEmpty || line.contains("//") || line.contains('"')
+      code.exists(line =>
+        unsupported.findFirstIn(line).nonEmpty || line.contains('"')
       )
     then None
-    else current.lift(first).flatMap(pattern)
+    else code.lift(first).flatMap(pattern)
 
   private def identify(before: String, after: String): String =
     val bytes = (before + "\u0000" + after).getBytes(StandardCharsets.UTF_8)

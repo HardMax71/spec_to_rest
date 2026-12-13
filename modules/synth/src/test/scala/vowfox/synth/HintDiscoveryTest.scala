@@ -67,10 +67,31 @@ class HintDiscoveryTest extends CatsEffectSuite:
                      mock,
                      5
                    )
+      changed <- HintDiscovery.replay(
+                   previous,
+                   repaired.replace("ensures r == n + 1", "ensures true"),
+                   mock,
+                   5
+                 )
       calls <- mock.calls
     yield
+      assertEquals(changed, Right(None))
       assert(results.forall(_.exists(_.isEmpty)))
       assert(calls.isEmpty)
+
+  test("inline comments and negated membership do not hide a proof edit"):
+    for
+      mock <- MockDafnyVerifier.of(List(Right(rejected), Right(accepted)))
+      result <- HintDiscovery.replay(
+                  previous,
+                  repaired.replace("reveal Restricted();", "assert k !in keys; // assume nothing"),
+                  mock,
+                  5
+                )
+    yield assertEquals(
+      result.toOption.flatten.map(_.pattern),
+      Some(HintDiscovery.Pattern.Membership)
+    )
 
   test("the previous failure and every repaired scope must be confirmed"):
     val helper    = failure.copy(name = "Helper (correctness)")

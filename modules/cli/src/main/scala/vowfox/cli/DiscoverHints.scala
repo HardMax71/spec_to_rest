@@ -15,13 +15,16 @@ private[cli] object DiscoverHints:
       directory: String,
       verifier: DafnyVerifier,
       timeout: Int
-  ): IO[Either[String, Option[HintDiscovery.Evidence]]] =
+  ): IO[Either[(ExitStatus, String), Option[HintDiscovery.Evidence]]] =
     val pair = IO.blocking:
       val root = Path.of(directory)
       (Files.readString(root.resolve("failed.dfy")), Files.readString(root.resolve("verified.dfy")))
     pair.attempt.flatMap:
-      case Left(_)                => IO.pure(Left("expected readable failed.dfy and verified.dfy"))
-      case Right((before, after)) => HintDiscovery.replay(before, after, verifier, timeout)
+      case Left(_) =>
+        IO.pure(Left(ExitStatus.Violations -> "expected readable failed.dfy and verified.dfy"))
+      case Right((before, after)) => HintDiscovery.replay(before, after, verifier, timeout).map(
+          _.left.map(ExitStatus.Backend -> _)
+        )
 
   def run(
       histories: List[String],
@@ -33,10 +36,13 @@ private[cli] object DiscoverHints:
       case Left(message) => IO.delay(log.error(message)).as(ExitStatus.Backend)
       case Right(dafny) => DafnyCli.make(dafny).use: verifier =>
           histories.traverse(inspect(_, verifier, timeout)).flatMap: results =>
-            val errors = results.zipWithIndex.collect { case (Left(reason), idx) =>
-              s"history ${idx + 1}: $reason"
+            val errors = results.zipWithIndex.collect { case (Left((code, reason)), idx) =>
+              code -> s"history ${idx + 1}: $reason"
             }
-            if errors.nonEmpty then IO.delay(errors.foreach(log.error)).as(ExitStatus.Backend)
+            if errors.nonEmpty then
+              val code = if errors.exists(_._1 == ExitStatus.Backend) then ExitStatus.Backend
+              else ExitStatus.Violations
+              IO.delay(errors.foreach(e => log.error(e._2))).as(code)
             else
               val accepted   = results.collect { case Right(Some(evidence)) => evidence }
               val candidates = HintDiscovery.group(accepted)
