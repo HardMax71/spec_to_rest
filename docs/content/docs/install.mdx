@@ -100,6 +100,7 @@ sbt "cli/run verify docs/public/examples/library-loans.spec"
 ```
 
 To build the native executable, use a GraalVM installation with Native Image and run
-`sbt cli/nativeImage`. Look under `modules/cli/target/native-image/`. A checkout can
-contain changes newer than a release. Compare `vowfox compile --help` with the
+`sbt cli/nativeImage`. Look under `./modules/cli/target/native-image/` for the
+binary. A checkout can contain changes newer than a release. Compare
+`vowfox compile --help` with the
 [CLI reference](/cli) if an option is missing.
