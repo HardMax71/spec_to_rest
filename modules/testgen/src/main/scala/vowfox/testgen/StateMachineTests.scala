@@ -3,6 +3,7 @@ package vowfox.testgen
 import vowfox.codegen.AdminModel
 import vowfox.ir.HttpMethods
 import vowfox.ir.Naming
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledOperation
@@ -20,7 +21,7 @@ private[testgen] object StateMachineTests:
       profiled: ProfiledService,
       ir: ServiceIRFull
   ): TransitionEmissionResult =
-    svcTransitions(ir).foldLeft(
+    TransitionContracts.grouped(ir).foldLeft(
       TransitionEmissionResult(Nil, Set.empty)
     ): (acc, td) =>
       val per = transitionTestsForTd(td, profiled, ir)
@@ -240,26 +241,39 @@ private[testgen] object StateMachineTests:
                 Set.empty
               )
             case Right(nonPath) =>
-              val legalFroms   = rules.map(trlFrom).toSet
+              val possible = rules.filterNot(r =>
+                trlGuard(r).exists {
+                  case BoolLitF(false, _) => true
+                  case _                  => false
+                }
+              )
+              val legalFroms   = possible.map(trlFrom).toSet
               val illegalFroms = statusValues.filterNot(legalFroms.contains)
               val stateField = stateFieldForEntity(trnEntity(td), ir)
                 .getOrElse(Naming.toSnakeCase(trnEntity(td)) + "s")
               val graphEncumbered =
                 graphEncumberedStatuses(td, ir, stateField, statusValues)
-              val positives = rules.toList.map: rule =>
-                buildTransitionPositiveOrSkip(
-                  td = td,
-                  entity = entity,
-                  fieldName = trnField(td),
-                  pkName = pk,
-                  rule = rule,
-                  opDecl = opDecl,
-                  pop = pop,
-                  stateField = stateField,
-                  ir = ir,
-                  nonPath = nonPath,
-                  graphEncumbered = graphEncumbered
-                )
+              val positives = possible.distinctBy(r => (trlFrom(r), trlTo(r))).map: rule =>
+                if possible.exists(r => trlFrom(r) == trlFrom(rule) && trlTo(r) != trlTo(rule)) then
+                  Left(TestSkip(
+                    viaName,
+                    s"transition[${trlFrom(rule)}]",
+                    "several edges share a source; a seeded row cannot predict a unique destination"
+                  ))
+                else
+                  buildTransitionPositiveOrSkip(
+                    td = td,
+                    entity = entity,
+                    fieldName = trnField(td),
+                    pkName = pk,
+                    rule = rule,
+                    opDecl = opDecl,
+                    pop = pop,
+                    stateField = stateField,
+                    ir = ir,
+                    nonPath = nonPath,
+                    graphEncumbered = graphEncumbered
+                  )
               val negatives = illegalFroms.toList.sorted.map: from =>
                 buildTransitionNegative(
                   entity = entity,
@@ -557,7 +571,7 @@ private[testgen] object StateMachineTests:
     )
     sb.append(s"def $testName(${signatureFor(nonPath)}):\n")
     sb.append(
-      s"    \"\"\"transition ${operName(opDecl)}: from=$from is illegal (no rule); SUT must reject 4xx\"\"\"\n"
+      s"    \"\"\"transition ${operName(opDecl)}: from=$from has no enabled rule; SUT must reject 4xx\"\"\"\n"
     )
     sb.append("    client.post(\"/admin/reset\")\n")
     sb.append("    row = dict(row)\n")
@@ -567,10 +581,14 @@ private[testgen] object StateMachineTests:
     sb.append(s"    seed = client.post(\"/admin/seed/$entitySnake\", json=row)\n")
     sb.append("    assume(seed.status_code == 201)\n")
     sb.append(s"    seeded_id = seed.json()[$pkKey]\n")
+    sb.append("    pre_state = state_snapshot(_INT_KEYED_STATE)\n")
     sb.append(transitionRequestCall(pop, nonPath))
     sb.append(
       "    assert 400 <= response.status_code < 500, " +
         s"f${'"'}expected 4xx, got {response.status_code}: {response.text}${'"'}\n"
+    )
+    sb.append(
+      "    assert state_snapshot(_INT_KEYED_STATE) == pre_state, 'rejected transition changed state'\n"
     )
     Right(GeneratedTest(name = testName, body = sb.toString, skipReason = None))
 

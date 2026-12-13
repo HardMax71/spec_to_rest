@@ -10,7 +10,8 @@ final case class EmitOptions(
     revision: Option[String] = None,
     dafnyKernel: Option[DafnyKernel] = None,
     previousSnapshot: Option[database_schema] = None,
-    existingRevisions: List[String] = Nil
+    existingRevisions: List[String] = Nil,
+    onKernelRoute: String => Unit = _ => ()
 )
 
 object Emit:

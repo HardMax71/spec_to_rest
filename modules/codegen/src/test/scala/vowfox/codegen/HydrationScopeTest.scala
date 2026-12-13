@@ -146,3 +146,38 @@ class HydrationScopeTest extends CatsEffectSuite:
           val got = HydrationScope.analyze(op, ir)(field)
           assertEquals(normalize(got), normalize(expected), s"$opName/$field")
         }
+
+  test("load all owners before looking up inventory through their line items"):
+    SpecFixtures.loadProfiled("ecommerce").map: profiled =>
+      val plan =
+        vowfox.codegen.python.StateBridge.plan(profiled).toOption.getOrElse(fail("missing plan"))
+      val schedule = HydrationScope.bridgeSchedule(profiled.ir, plan, Set("orders"))
+      val lookup = schedule.steps.indexWhere {
+        case (
+              "inventory",
+              HydrationScope.StepShape.Dependent("orders", "items", "product_sku"),
+              _
+            ) => true
+        case _ => false
+      }
+      assert(schedule.lastOwnerIdx.exists(_ < lookup), schedule.toString)
+      assertEquals(schedule.lastOwnerIdx.flatMap(schedule.steps.lift).map(_._1), Some("orders"))
+
+  test("a nested lookup supplying another nested owner loads that owner in the first phase"):
+    val spec = """service Library {
+        |  entity Ref { id: Int }
+        |  entity Shelf { id: Int books: Set[Ref] }
+        |  entity Book { id: Int chapters: Set[Ref] }
+        |  state { shelves: Int -> lone Shelf books: Int -> lone Book }
+        |  operation Read {
+        |    input: id: Int
+        |    requires: id in shelves
+        |    ensures: true
+        |  }
+        |  invariant known: all s in shelves | all r in shelves[s].books | r.id in books
+        |}""".stripMargin
+    SpecFixtures.buildFromSource("nested", spec).map: ir =>
+      val op    = svcOperations(ir).headOption.getOrElse(fail("missing Read"))
+      val scope = HydrationScope.analyze(op, ir)
+      assertEquals(scope("books"), Scope.Full)
+      assertEquals(scope("shelves"), keys("id"))

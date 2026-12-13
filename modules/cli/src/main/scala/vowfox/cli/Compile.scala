@@ -13,6 +13,7 @@ import vowfox.convention.Classify
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
+import vowfox.ir.generated.VowfoxGenerated.Transition
 import vowfox.ir.generated.VowfoxGenerated.classificationOperationName
 import vowfox.ir.generated.VowfoxGenerated.classificationStrategy
 import vowfox.ir.generated.VowfoxGenerated.migration_op
@@ -134,12 +135,23 @@ object Compile:
           val outRoot          = Paths.get(opts.outDir)
           val previousSnapshot = SnapshotIO.readSnapshot(outRoot, log)
           val existingRevs     = Revision.discover(outRoot, opts.target)
+          val routed           = Set.newBuilder[String]
           val emitOpts = EmitOptions(
             dafnyKernel = maybeKernel.map(_.kernel),
             previousSnapshot = previousSnapshot,
-            existingRevisions = existingRevs
+            existingRevisions = existingRevs,
+            onKernelRoute = name => { routed += name; () }
           )
-          val baseFiles = Emit.emitProject(profiled, emitOpts)
+          val baseFiles   = Emit.emitProject(profiled, emitOpts)
+          val implemented = routed.result()
+          val unbound = profiled.operations.flatMap: op =>
+            op.kind match
+              case _: Transition if !implemented(op.operationName) => Some(op.operationName)
+              case _                                               => None
+          if unbound.nonEmpty then
+            log.warn(
+              s"Transition handlers without a verified route remain unimplemented: ${unbound.mkString(", ")}. Check --with-synthesis, verified bodies and target support."
+            )
           warnOnDialectDegradations(profiled, log)
           previousSnapshot.foreach: prev =>
             val ops = SchemaDiff.compute(prev, profiled.schema)

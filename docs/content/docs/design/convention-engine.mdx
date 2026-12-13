@@ -215,8 +215,12 @@ The [order fixture](https://github.com/HardMax71/vowfox/blob/main/fixtures/spec/
 sets the nested item routes and `POST /orders/{order_id}/payments` explicitly.
 Its PostgreSQL migration has five entity tables and `service_state`. The
 `orders.items` column is `JSONB` even though `line_items` has its own table.
-The transition guards refer to names outside their scope, so `check` reports
-L02 errors. Generating a route doesn't show that a guard runs.
+The [payment guard](/spec-language#transitions-and-time) compares the incoming
+amount with the stored total. A transition needs a verified method even
+when its only visible effect is a status change. The Scala classifier applies
+this rule after Isabelle's `classifyStrategy` decision. The override lies outside
+the Isabelle proof. The compiler warns if a target cannot route the operation
+to a verified method.
 The default FastAPI methods for `ListOrders` and `ListTodos` are stubs.
 Their declared filters don't appear as working filters on those routes.
 

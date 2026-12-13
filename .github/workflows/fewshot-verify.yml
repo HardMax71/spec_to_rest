@@ -6,11 +6,17 @@ on:
     paths:
       - "modules/synth/src/main/resources/vowfox/synth/few-shot/**"
       - "scripts/verify_fewshot.sh"
+      - "scripts/check_string_contracts.sh"
+      - "fixtures/golden/dafny/url_shortener.dfy"
+      - "fixtures/golden/dafny/email.dfy"
       - ".github/workflows/fewshot-verify.yml"
   pull_request:
     paths:
       - "modules/synth/src/main/resources/vowfox/synth/few-shot/**"
       - "scripts/verify_fewshot.sh"
+      - "scripts/check_string_contracts.sh"
+      - "fixtures/golden/dafny/url_shortener.dfy"
+      - "fixtures/golden/dafny/email.dfy"
       - ".github/workflows/fewshot-verify.yml"
 
 permissions:
@@ -33,3 +39,5 @@ jobs:
           dafny-version: "4.11.0"
       - name: Verify few-shot Dafny examples
         run: scripts/verify_fewshot.sh
+      - name: Check executable string contracts
+        run: scripts/check_string_contracts.sh

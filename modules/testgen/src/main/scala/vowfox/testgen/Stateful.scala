@@ -1,6 +1,7 @@
 package vowfox.testgen
 
 import vowfox.ir.Naming
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledOperation
@@ -190,7 +191,7 @@ object Stateful:
       ir: ServiceIRFull,
       createOpNames: Set[String]
   ): Option[(transition_decl, List[String], Map[String, String])] =
-    val transitionsConcrete = svcTransitions(ir)
+    val transitionsConcrete = TransitionContracts.grouped(ir)
     val td = transitionsConcrete.find(t => trnEntity(t) == entName(entity)) match
       case Some(t) => t
       case None    => return None
@@ -262,7 +263,7 @@ object Stateful:
       then List(emitRule(pop, opDecl, ir, entityBundles))
       else
         val pathParam = pathParamNames.head
-        matchingRules.toList.map: tr =>
+        matchingRules.distinctBy(tr => (trlFrom(tr), trlTo(tr))).map: tr =>
           buildTransitionMoveRule(pop, opDecl, ir, eb, tr, pathParam)
 
   private def buildTransitionMoveRule(
@@ -284,6 +285,24 @@ object Stateful:
         // may legitimately reject a bundle-drawn id, so such transitions take
         // the same tolerant path as when-guarded ones.
         val extraRequires = recognizeStatusRestriction(opDecl, ir).isEmpty
+        val alternatives = eb.transition.toList.flatMap(trnRules).filter(r =>
+          trlVia(r) == operName(opDecl) && trlFrom(r) == trlFrom(tr)
+        )
+        val destinations = alternatives.map(trlTo).distinct
+        val observation =
+          for
+            td <- eb.transition
+            if destinations.size > 1
+            relation <-
+              TransitionContracts.rowRelations(ir, eb.entityName).find(name =>
+                flattenAndAll(operRequires(opDecl)).exists(r => isKeyExistsConj(r, pathParam, name))
+              )
+          yield (
+            relation,
+            trnField(td),
+            destinations.flatMap: status =>
+              eb.bundles.find(_.statusValue.contains(status)).map(b => (status, b.pyVarName))
+          )
         val body = buildTransitionMoveBlock(
           pop = pop,
           opDecl = opDecl,
@@ -292,7 +311,8 @@ object Stateful:
           fromBundle = fb,
           toBundle = tb,
           pathParam = pathParam,
-          guarded = trlGuard(tr).isDefined || extraRequires,
+          guarded = alternatives.forall(r => trlGuard(r).isDefined) || extraRequires,
+          observation = observation,
           funcName = funcName
         )
         (Right(List(body)), Nil)
@@ -313,6 +333,7 @@ object Stateful:
       toBundle: BundleSpec,
       pathParam: String,
       guarded: Boolean,
+      observation: Option[(String, String, List[(String, String)])],
       funcName: String
   ): String =
     val ruleArgs  = s"target=${toBundle.pyVarName}, $pathParam=consumes(${fromBundle.pyVarName})"
@@ -325,7 +346,7 @@ object Stateful:
     )
     sb.append(s"        response = ${TestFormat.requestCallExpr(pop)}\n")
     val successCode = pop.endpoint.successStatus
-    if guarded then
+    if guarded && observation.isEmpty then
       sb.append(s"        if response.status_code == $successCode:\n")
       sb.append(s"            return $pathParam\n")
       sb.append("        elif 400 <= response.status_code < 500:\n")
@@ -334,8 +355,33 @@ object Stateful:
         "        else:\n            assert False, f\"unexpected status {response.status_code}: {response.text}\"\n"
       )
     else
+      if guarded then
+        sb.append("        if 400 <= response.status_code < 500:\n")
+        sb.append("            return multiple()\n")
       sb.append(s"        assert response.status_code == $successCode, response.text\n")
+      // With several possible destinations only the observed one may supply a future bundle.
+      observation.foreach: (relation, field, destinations) =>
+        val options = destinations.map(d => ExprToPython.pyString(d._1)).mkString("[", ", ", "]")
+        sb.append(
+          s"        rows = state_snapshot(_INT_KEYED_STATE)[${ExprToPython.pyString(relation)}]\n"
+        )
+        sb.append(
+          s"        current = (rows.get($pathParam) or rows[str($pathParam)])[${ExprToPython.pyString(field)}]\n"
+        )
+        sb.append(s"        assert current in $options\n")
+        destinations.filterNot(_._1 == to).foreach: (status, target) =>
+          sb.append(s"        if current == ${ExprToPython.pyString(status)}:\n")
+          sb.append(s"            self._pending.setdefault('$target', []).append($pathParam)\n")
+          sb.append("            return multiple()\n")
       sb.append(s"        return $pathParam\n")
+    // Hypothesis rule targets are static. Transfer an unexpected but legal
+    // destination through its own targeted rule instead of losing the ID.
+    observation.foreach: (_, _, destinations) =>
+      destinations.filterNot(_._1 == to).foreach: (status, target) =>
+        sb.append(s"\n    @precondition(lambda self: bool(self._pending.get('$target')))\n")
+        sb.append(s"    @rule(target=$target)\n")
+        sb.append(s"    def route_${funcName}_${status.toLowerCase}(self):\n")
+        sb.append(s"        return self._pending['$target'].pop()\n")
     sb.toString
 
   private def emitRule(
@@ -837,6 +883,7 @@ object Stateful:
   ): String =
     val needsConsumes = ruleBlocks.exists(_.contains("consumes("))
     val needsMultiple = ruleBlocks.exists(_.contains("multiple()"))
+    val needsPending  = ruleBlocks.exists(_.contains("self._pending"))
     val statefulImports = List(
       "RuleBasedStateMachine",
       "Bundle",
@@ -844,7 +891,8 @@ object Stateful:
       "initialize",
       "invariant"
     ) ++ (if needsConsumes then List("consumes") else Nil) ++
-      (if needsMultiple then List("multiple") else Nil)
+      (if needsMultiple then List("multiple") else Nil) ++
+      (if needsPending then List("precondition") else Nil)
     val statefulImportLine =
       statefulImports.map("    " + _ + ",").mkString("\n")
 
@@ -870,6 +918,7 @@ object Stateful:
       .map(s => s"        self._eventually_seen_${s.methodName} = False")
       .mkString("\n")
     val initializeBlock =
+      val initPending = if needsPending then "        self._pending = {}\n" else ""
       val resetBody =
         if eventuallyResetLines.isEmpty then "        client.post(\"/admin/reset\")\n"
         else
@@ -878,7 +927,7 @@ object Stateful:
               |""".stripMargin
       s"""|    @initialize()
           |    def _reset(self):
-          |$resetBody
+          |${initPending}$resetBody
           |""".stripMargin
 
     val teardownBlock =

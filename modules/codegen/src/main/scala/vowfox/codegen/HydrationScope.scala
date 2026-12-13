@@ -95,6 +95,61 @@ object HydrationScope:
     assign(base, pending, 1)
       .sortBy(st => (st.wave, st.relation, st.source.map(_.toString).getOrElse("")))
 
+  // One guarded load block per (relation, shape): all Input sources of a
+  // relation batch into a single keys descriptor, so they collapse here.
+  private[codegen] enum StepShape derives CanEqual:
+    case FullLoad
+    case InputKeys
+    case FieldOf(src: String, field: String)
+    case Dependent(src: String, coll: String, elem: String)
+    case ValueCol(src: String, column: String)
+
+  private def stepShape(source: Option[KeySource]): StepShape = source match
+    case None                                      => StepShape.FullLoad
+    case Some(KeySource.Input(_))                  => StepShape.InputKeys
+    case Some(KeySource.FieldOfRows(src, f))       => StepShape.FieldOf(src, f)
+    case Some(KeySource.DependentField(src, c, e)) => StepShape.Dependent(src, c, e)
+    case Some(KeySource.ValueColumn(src, col))     => StepShape.ValueCol(src, col)
+
+  final private[codegen] case class BridgeSchedule(
+      steps: List[(String, StepShape, Int)],
+      lastStepIdx: Map[String, Int],
+      lastOwnerIdx: Option[Int]
+  )
+
+  // One guarded block per relation and shape serves all operations. A nested
+  // lookup needs all the owner rows, even those loaded by a different path in
+  // the same wave (orders reached through payments, for example).
+  private[codegen] def bridgeSchedule(
+      ir: ServiceIRFull,
+      planned: StatePlan.Plan,
+      owners: Set[String]
+  ): BridgeSchedule =
+    val keyed = planned.relations.filterNot(_.isSeq).map(_.stateField).toSet
+    val loads = svcOperations(ir).flatMap(op => loadPlan(analyze(op, ir)))
+    val steps = (loads.filter(st => keyed(st.relation)).map(st =>
+      (st.relation, stepShape(st.source), st.wave)
+    )
+      ::: keyed.toList.map(rel => (rel, StepShape.FullLoad, 1)))
+      .groupBy((rel, shape, _) => (rel, shape)).toList
+      .map { case ((rel, shape), group) => (rel, shape, group.map(_._3).max) }
+      .sortBy((rel, shape, wave) => (wave, rel, shape.toString))
+
+    // Keep an owner's prerequisites in wave order as well. Rows reached via
+    // the nested lookup belong to the second phase.
+    @annotation.tailrec
+    def prerequisites(needed: Set[String]): Set[String] =
+      val next = needed ++ steps.collect {
+        case (rel, StepShape.FieldOf(src, _), _) if needed(rel)  => src
+        case (rel, StepShape.ValueCol(src, _), _) if needed(rel) => src
+      }
+      if next == needed then needed else prerequisites(next)
+    val first           = prerequisites(owners)
+    val (before, after) = steps.partition((rel, _, _) => first(rel))
+    val ordered         = before ::: after
+    val last            = ordered.zipWithIndex.groupMapReduce(_._1._1)(_._2)(math.max)
+    BridgeSchedule(ordered, last, owners.flatMap(last.get).maxOption)
+
   def analyze(op: operation_decl, ir: ServiceIRFull): OpScopes =
     val stateDecls = irStateFields(ir)
     val seqNames   = stateDecls.filter(f => isSeqType(stfType(f))).map(stfName).toSet
@@ -254,6 +309,23 @@ object HydrationScope:
       seqNames: Set[String]
   ): Map[String, Scope] =
     val shapes = svcInvariants(ir).map(inv => classifyInvariant(invBody(inv), relationNames))
+    // Bridges fetch nested rows once, after all owners have loaded. A
+    // dependency that would itself supply an owner cannot wait for this
+    // second phase. Load that relation in full and let closure propagate it.
+    val sources = shapes.flatMap {
+      case InvShape.Cross(_, edges, _, _) => edges.flatMap(_.owner)
+      case InvShape.Aligned(a, b)         => List(a, b)
+      case _                              => Nil
+    }.toSet
+    val nestedOwners = svcEntities(ir).filter: entity =>
+      entFields(entity).exists: field =>
+        KernelTypes.fieldKind(ir, entName(entity), fldName(field)).exists {
+          case KernelTypes.Kind.EntitySetOf(_) => true
+          case _                               => false
+        }
+    val early = sources ++ irStateFields(ir).filter(sf =>
+      nestedOwners.exists(e => relationTargetsEntity(stfType(sf), entName(e)))
+    ).map(stfName)
     def canHydrate(s: Option[Scope]): Boolean = s match
       case Some(Scope.Full)     => true
       case Some(Scope.Keys(ks)) => ks.nonEmpty
@@ -309,7 +381,9 @@ object HydrationScope:
                 if cut then a else addSource(a, edge.target, KeySource.FieldOfRows(d, f))
               }
             case EdgeKind.NestedFieldKey(coll, ef) =>
-              fromOwner((a, d) => addSource(a, edge.target, KeySource.DependentField(d, coll, ef)))
+              fromOwner: (a, d) =>
+                if early(edge.target) then raise(a, edge.target)
+                else addSource(a, edge.target, KeySource.DependentField(d, coll, ef))
             case EdgeKind.ColumnFilter(col) =>
               fromOwner { (a, d) =>
                 if a.get(d).contains(Scope.Full) && coversVia((edge.target, d, col)) then

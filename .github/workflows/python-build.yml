@@ -20,6 +20,7 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/spec/url_shortener.spec"
       - "fixtures/spec/todo_list.spec"
+      - "fixtures/runtime/transition.py"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
   push:
@@ -166,6 +167,13 @@ jobs:
       - name: uv sync (with test extras)
         working-directory: out
         run: uv sync --all-extras
+
+      - name: Check allowed and rejected transitions on SQLite
+        if: matrix.fixture == 'todo_list' && matrix.dialect == 'sqlite'
+        working-directory: out
+        run: |
+          cp ../fixtures/runtime/transition.py .
+          uv run python transition.py
 
       - name: Allow non-SUPER trigger creation (MySQL binlog)
         if: matrix.dialect == 'mysql'

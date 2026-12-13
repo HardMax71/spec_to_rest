@@ -107,6 +107,8 @@ object Cache:
       s"model=$model",
       s"temp=${java.lang.Double.toString(temperature)}",
       s"pv=$promptVersion"
+    ) ++ Option.when(header.predicateDefinitions.nonEmpty)(
+      s"predicates=${header.predicateDefinitions}"
     )
     val joined = parts.mkString("\u001f")
     val digest = MessageDigest.getInstance("SHA-256")

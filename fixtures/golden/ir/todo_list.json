@@ -4137,40 +4137,40 @@
             },
             "updates" : [
               {
-                "name" : "status",
+                "name" : "completed_at",
                 "value" : {
-                  "kind" : "Identifier",
-                  "name" : "IN_PROGRESS",
+                  "kind" : "NoneLit",
                   "span" : {
                     "startLine" : 176,
-                    "startCol" : 17,
+                    "startCol" : 23,
                     "endLine" : 176,
-                    "endCol" : 28
+                    "endCol" : 27
                   }
                 },
                 "span" : {
                   "startLine" : 176,
                   "startCol" : 8,
                   "endLine" : 176,
-                  "endCol" : 28
+                  "endCol" : 27
                 }
               },
               {
-                "name" : "completed_at",
+                "name" : "status",
                 "value" : {
-                  "kind" : "NoneLit",
+                  "kind" : "Identifier",
+                  "name" : "IN_PROGRESS",
                   "span" : {
                     "startLine" : 177,
-                    "startCol" : 23,
+                    "startCol" : 17,
                     "endLine" : 177,
-                    "endCol" : 27
+                    "endCol" : 28
                   }
                 },
                 "span" : {
                   "startLine" : 177,
                   "startCol" : 8,
                   "endLine" : 177,
-                  "endCol" : 27
+                  "endCol" : 28
                 }
               }
             ],
@@ -4839,39 +4839,78 @@
           "via" : "Reopen",
           "guard" : {
             "kind" : "BinaryOp",
-            "op" : ">",
+            "op" : "and",
             "left" : {
-              "kind" : "Identifier",
-              "name" : "updated_at",
+              "kind" : "BinaryOp",
+              "op" : "!=",
+              "left" : {
+                "kind" : "Identifier",
+                "name" : "completed_at",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 52,
+                  "endLine" : 55,
+                  "endCol" : 64
+                }
+              },
+              "right" : {
+                "kind" : "NoneLit",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 68,
+                  "endLine" : 55,
+                  "endCol" : 72
+                }
+              },
               "span" : {
                 "startLine" : 55,
                 "startCol" : 52,
                 "endLine" : 55,
-                "endCol" : 62
+                "endCol" : 72
               }
             },
             "right" : {
-              "kind" : "Identifier",
-              "name" : "completed_at",
+              "kind" : "BinaryOp",
+              "op" : ">",
+              "left" : {
+                "kind" : "Identifier",
+                "name" : "updated_at",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 77,
+                  "endLine" : 55,
+                  "endCol" : 87
+                }
+              },
+              "right" : {
+                "kind" : "Identifier",
+                "name" : "completed_at",
+                "span" : {
+                  "startLine" : 55,
+                  "startCol" : 90,
+                  "endLine" : 55,
+                  "endCol" : 102
+                }
+              },
               "span" : {
                 "startLine" : 55,
-                "startCol" : 65,
+                "startCol" : 77,
                 "endLine" : 55,
-                "endCol" : 77
+                "endCol" : 102
               }
             },
             "span" : {
               "startLine" : 55,
               "startCol" : 52,
               "endLine" : 55,
-              "endCol" : 77
+              "endCol" : 102
             }
           },
           "span" : {
             "startLine" : 55,
             "startCol" : 4,
             "endLine" : 55,
-            "endCol" : 77
+            "endCol" : 102
           }
         }
       ],
