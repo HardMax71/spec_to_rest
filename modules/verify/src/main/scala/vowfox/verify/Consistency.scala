@@ -151,14 +151,14 @@ object Consistency:
     val ir    = inlineService(ir0)
     val plans = planChecks(ir)
     val enums = Trust.enumNames(ir)
-    val results: IO[List[CheckResult]] =
-      if config.maxParallel <= 1 then
-        backendsResource.use: (wasm, alloy) =>
-          plans.traverse(p => executePlan(p, wasm, alloy, config, dump, enums))
-      else
-        plans.parTraverseN(config.maxParallel): plan =>
-          backendsResource.use: (wasm, alloy) =>
-            executePlan(plan, wasm, alloy, config, dump, enums)
+    // Z3's quantifier search depends on the context's declaration history.
+    // Give each query the same clean context at every concurrency setting.
+    def run(plan: CheckPlan): IO[CheckResult] =
+      backendsResource.use: (wasm, alloy) =>
+        executePlan(plan, wasm, alloy, config, dump, enums)
+    val results =
+      if config.maxParallel <= 1 then plans.traverse(run)
+      else plans.parTraverseN(config.maxParallel)(run)
     results.map(rs => ConsistencyReport(rs.map(c => enrichSuggestion(c, ir, config))))
 
   private def enrichSuggestion(

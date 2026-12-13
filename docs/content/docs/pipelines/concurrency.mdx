@@ -17,7 +17,7 @@ vowfox verify --parallel 2 --verbose library-loans.spec
 | `--parallel` | Execution |
 | --- | --- |
 | Omitted | Use the processor count reported by the runtime. |
-| 0 or 1 | Traverse the plans serially and share a backend pair for the run. |
+| 0 or 1 | Run one check at a time with a fresh solver context for each. |
 | 2 or more | Use `parTraverseN` to bound concurrency and acquire backends within each check. |
 
 [Consistency.scala](https://github.com/HardMax71/vowfox/blob/main/modules/verify/src/main/scala/vowfox/verify/Consistency.scala)
@@ -29,19 +29,19 @@ a memory-constrained runner or when you want to isolate one slow query.
 
 ```mermaid
 flowchart TD
-  A["Plan the checks"] --> B{"Parallel?"}
-  B -->|no| C["Acquire once for the run"]
-  B -->|yes| D["Acquire per active check"]
-  C --> E["Run checks in order"]
-  D --> F["Run up to the limit"]
-  E --> G["Release resources"]
-  F --> G
-  G --> H["Return results in plan order"]
+  A["Plan the checks"] --> B["Start up to the requested limit"]
+  B --> C["Acquire a fresh solver context"]
+  C --> D["Run one check"]
+  D --> E["Release its resources"]
+  E --> F{"Checks left?"}
+  F -->|yes| C
+  F -->|no| G["Return results in plan order"]
 ```
 
 The CLI uses [Cats Effect](https://typelevel.org/cats-effect/). A `Resource` scopes
-acquisition and cleanup for Z3 contexts. Giving each active parallel check its own
-context also keeps declarations and solver state separate.
+acquisition and cleanup for each Z3 context. Earlier declarations can affect
+how Z3 searches for a model of a quantified formula. Each check starts with
+a fresh context, including when you run the checks one at a time.
 
 ## A timeout and a cancellation
 
