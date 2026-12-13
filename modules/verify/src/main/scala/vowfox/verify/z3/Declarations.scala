@@ -1,6 +1,7 @@
 package vowfox.verify.z3
 
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.ir.idx
 import vowfox.verify.ServiceFacts
 
 import scala.collection.mutable
@@ -19,7 +20,7 @@ private[z3] trait Declarations:
   private[z3] def declareSchema(ctx: TranslateCtx, ir: service_ir): Unit =
     svcPredicates(ir).foreach(p => ctx.predicateNames += prdName(p))
     for e <- svcEnums(ir) do declareEnum(ctx, e)
-    for t <- svcTypeAliases(ir) do declareTypeAlias(ctx, t)
+    for t <- svcTypeAliases(ir) do declareTypeAlias(ctx, t, ir)
     for e <- svcEntities(ir) do declareEntity(ctx, e)
     svcState(ir).foreach(s => declareState(ctx, s))
     for t <- svcTypeAliases(ir) do emitTypeAliasConstraint(ctx, t)
@@ -112,11 +113,23 @@ private[z3] trait Declarations:
       param: param_decl,
       funcName: String
   ): Unit =
-    prmType(param) match
-      case NamedTypeF(n, _) =>
-        ctx.primitiveAliases.get(n).foreach: alias =>
-          ctx.assertions += translateRefinement(ctx, alias.constraint, Z3Expr.App(funcName, Nil))
-      case _ => ()
+    val ref = Z3Expr.App(funcName, Nil)
+    valueRefinement(ctx, prmType(param), ref).foreach(ctx.assertions += _)
+
+  private def valueRefinement(
+      ctx: TranslateCtx,
+      t: type_expr,
+      ref: Z3Expr,
+      inlineWhere: Option[expr] = None
+  ): Option[Z3Expr] =
+    t match
+      case OptionTypeF(inner, _) =>
+        valueRefinement(ctx, inner, Z3Expr.OptGet(ref), inlineWhere).map: check =>
+          val absent = Z3Expr.Cmp(CmpOp.Eq, ref, Z3Expr.OptNone(sortForType(ctx, inner)))
+          Z3Expr.Or(List(absent, check))
+      case _ =>
+        val rules = refinementConstraintFor(ctx, t).toList ++ inlineWhere
+        rules.map(translateRefinement(ctx, _, ref)).reduceOption((a, b) => Z3Expr.And(List(a, b)))
 
   private[z3] def declareEnum(ctx: TranslateCtx, e: enum_decl): Unit =
     val sort = Z3Sort.Uninterp(enmName(e))
@@ -133,9 +146,11 @@ private[z3] trait Declarations:
       val out = if pairs.length == 1 then pairs.head else Z3Expr.And(pairs.toList)
       ctx.assertions += out
 
-  private[z3] def declareTypeAlias(ctx: TranslateCtx, t: type_alias_decl): Unit =
-    val primitiveSort = primitiveUnderlyingSort(t)
-    (primitiveSort, talConstraint(t)) match
+  private[z3] def declareTypeAlias(ctx: TranslateCtx, t: type_alias_decl, ir: service_ir): Unit =
+    val primitiveSort = primitiveUnderlyingSort(t, ir)
+    val constraints   = aliasRefinements(NamedTypeF(talName(t), None), ir.idx.aliasAList)
+    val combined      = constraints.reduceOption((a, b) => BinaryOpF(BAnd(), a, b, None))
+    (primitiveSort, combined) match
       case (Some(ps), Some(c)) =>
         ctx.primitiveAliases(talName(t)) = PrimitiveAliasInfo(ps, c)
       case _ =>
@@ -157,10 +172,16 @@ private[z3] trait Declarations:
     case "String"                                 => Some(Z3Sort.Str)
     case _                                        => None
 
-  private[z3] def primitiveUnderlyingSort(t: type_alias_decl): Option[Z3Sort] =
-    talType(t) match
-      case NamedTypeF(n, _) => primitiveSortOf(n)
-      case _                => None
+  private[z3] def primitiveUnderlyingSort(t: type_alias_decl, ir: service_ir): Option[Z3Sort] =
+    @annotation.tailrec
+    def resolve(current: type_alias_decl, seen: Set[String]): Option[Z3Sort] =
+      talType(current) match
+        case NamedTypeF(n, _) if !seen(n) =>
+          ir.idx.aliasByName.get(n) match
+            case Some(next) => resolve(next, seen + n)
+            case None       => primitiveSortOf(n)
+        case _ => None
+    resolve(t, Set(talName(t)))
 
   private[z3] def emitTypeAliasConstraint(ctx: TranslateCtx, t: type_alias_decl): Unit =
     talConstraint(t) match
@@ -209,23 +230,16 @@ private[z3] trait Declarations:
     val selfRef = Z3Expr.Var(varName, info.sort)
 
     for f <- entFields(e) do
-      val fName                  = fldName(f)
-      val fType                  = fldType(f)
-      val fConstraint            = fldDefault(f)
-      val (fieldSort, fieldFunc) = info.fields(fName)
-      val aliasConstraint        = refinementConstraintFor(ctx, fType)
-      val fieldRead: Z3Expr      = Z3Expr.App(fieldFunc, List(selfRef))
-      val bodies                 = mutable.ArrayBuffer.empty[Z3Expr]
-      aliasConstraint.foreach(c => bodies += translateRefinement(ctx, c, fieldRead))
-      fConstraint.foreach(c => bodies += translateRefinement(ctx, c, fieldRead))
-      if bodies.nonEmpty then
-        val body = if bodies.length == 1 then bodies.head else Z3Expr.And(bodies.toList)
+      val fName       = fldName(f)
+      val fType       = fldType(f)
+      val fConstraint = fldDefault(f)
+      val fieldRead   = Z3Expr.App(info.fields(fName)._2, List(selfRef))
+      valueRefinement(ctx, fType, fieldRead, fConstraint).foreach: body =>
         ctx.assertions += Z3Expr.Quantifier(
           QKind.ForAll,
           List(Z3Binding(varName, info.sort)),
           body
         )
-      val _ = fieldSort
 
     for inv <- entInvariants(e) do
       val env = mutable.Map.empty[String, Z3Expr]
@@ -270,9 +284,8 @@ private[z3] trait Declarations:
   ): Unit =
     ctx.state.get(stfName(sf)) match
       case Some(c: StateConstInfo) =>
-        refinementConstraintFor(ctx, stfType(sf)).foreach: aliasConstraint =>
-          ctx.assertions +=
-            translateRefinement(ctx, aliasConstraint, Z3Expr.App(constFuncFor(c, mode), Nil))
+        val ref = Z3Expr.App(constFuncFor(c, mode), Nil)
+        valueRefinement(ctx, stfType(sf), ref).foreach(ctx.assertions += _)
       case Some(r: StateRelationInfo) =>
         val (keyType, valueType) = stfType(sf) match
           case RelationTypeF(f, _, t, _) => (f, t)

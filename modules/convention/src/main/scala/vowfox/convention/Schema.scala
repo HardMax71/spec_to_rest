@@ -118,7 +118,9 @@ object Schema:
       mapped.check.foreach(checks += _)
       fldDefault(field).foreach: c =>
         checks ++= extractChecks(colName, c)
-      for refinement <- aliasRefinements(fldType(field), cctx.aliasAList) do
+      for refinement <-
+          aliasRefinements(FieldRefinements.effectiveType(fldType(field)), cctx.aliasAList)
+      do
         checks ++= extractChecks(colName, refinement)
 
     for inv <- entInvariants(entity) do
@@ -282,7 +284,7 @@ object Schema:
       classifyColumnCheckAtom(atom) match
         case _: CcSkip => Nil
         case CcRegexMatch(pat) =>
-          List(s"$colName ~ '${escapeSqlString(pat)}'")
+          List(s"$colName ~ '${escapeSqlString(FieldRefinements.fullMatch(pat))}'")
         case CcLenCompare(op, n) =>
           sqlOp(op).toList.map(o => s"length($colName) $o $n")
         case CcValueCompare(op, n) =>

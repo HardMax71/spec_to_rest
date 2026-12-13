@@ -23,7 +23,7 @@ import vowfox.codegen.migration.SchemaDiff
 import vowfox.codegen.migration.SchemaSnapshot
 import vowfox.codegen.migration.SqlRenderer
 import vowfox.codegen.openapi.OpenApi
-import vowfox.convention.StringRefinements
+import vowfox.convention.FieldRefinements
 import vowfox.ir.HttpMethods
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
@@ -771,8 +771,8 @@ object EmitGo:
             val byName = endpoint.bodyParams.map(p => p.name -> p.typeExpr).toMap
             val rules = fields.map { f =>
               val reduced = byName.get(f.fieldName) match
-                case Some(t) => StringRefinements.reduceField(t, None, kernelCtx.ir)
-                case None    => StringRefinements.Reduced(None, None, Nil)
+                case Some(t) => FieldRefinements.reduceField(t, None, kernelCtx.ir)
+                case None    => FieldRefinements.empty
               GoValidation.FieldRule(f, reduced)
             }
             (name, fields.map(toGoField), rules)

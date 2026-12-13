@@ -28,7 +28,7 @@ type ShortenRequest struct {
 	URL string `json:"url" validate:"required"`
 }
 
-var urlMappingValidationPattern1 = regexp.MustCompile(`^(?:^https?://[^\s\x00-\x1f\x7f]+)$`)
+var urlMappingValidationPattern1 = regexp.MustCompile("^(?:^https?://[^\\s\\x00-\\x1f\\x7f]+)$")
 
 func (b ShortenRequest) Validate() error {
 	if utf8.RuneCountInString(b.URL) < 1 {
