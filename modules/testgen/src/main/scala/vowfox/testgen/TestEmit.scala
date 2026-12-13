@@ -1,5 +1,7 @@
 package vowfox.testgen
 
+import io.circe.Json
+import io.circe.Printer
 import vowfox.codegen.EmittedFile
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.svcName
@@ -251,49 +253,33 @@ object TestEmit:
           |""".stripMargin.replace("\\\"", "\"")
     else header + strategyImport + tests.map(_.body).mkString("\n\n")
 
-  private def renderSkipsJson(
+  private val skipPrinter = Printer.spaces2.copy(colonLeft = "")
+
+  private[testgen] def renderSkipsJson(
       serviceName: String,
       strategies: List[StrategySpec],
       behavioralSkips: List[TestSkip],
       structuralSkips: List[TestSkip]
   ): String =
-    val strategyEntries = strategies.flatMap: spec =>
-      spec.skipped.map(reason =>
-        s"""|    {"type": ${jsonString(spec.typeName)}, "reason": ${jsonString(reason)}}"""
+    def skipEntry(skip: TestSkip): Json =
+      Json.obj(
+        "operation" -> Json.fromString(skip.operation),
+        "kind"      -> Json.fromString(skip.kind),
+        "reason"    -> Json.fromString(skip.reason)
       )
-    val skipEntry = (s: TestSkip) =>
-      s"""|    {"operation": ${jsonString(s.operation)}, "kind": ${jsonString(
-          s.kind
-        )}, "reason": ${jsonString(s.reason)}}"""
-    val behavioralEntries = behavioralSkips.map(skipEntry)
-    val structuralEntries = structuralSkips.map(skipEntry)
-
-    val strategiesArr = renderJsonArray(strategyEntries)
-    val behavioralArr = renderJsonArray(behavioralEntries)
-    val structuralArr = renderJsonArray(structuralEntries)
-    s"""|{
-        |  "version": 1,
-        |  "service": ${jsonString(serviceName)},
-        |  "strategies_skipped": $strategiesArr,
-        |  "behavioral_skipped": $behavioralArr,
-        |  "structural_skipped": $structuralArr
-        |}
-        |""".stripMargin
-
-  private def renderJsonArray(entries: List[String]): String =
-    if entries.isEmpty then "[]"
-    else entries.mkString("[\n", ",\n", "\n  ]")
-
-  private def jsonString(s: String): String =
-    val sb = new StringBuilder
-    sb.append('"')
-    s.foreach:
-      case '"'                  => sb.append("\\\"")
-      case '\\'                 => sb.append("\\\\")
-      case '\n'                 => sb.append("\\n")
-      case '\r'                 => sb.append("\\r")
-      case '\t'                 => sb.append("\\t")
-      case c if c < 0x20.toChar => sb.append(f"\\u${c.toInt}%04x")
-      case c                    => sb.append(c)
-    sb.append('"')
-    sb.toString
+    val strategyEntries =
+      for
+        spec   <- strategies
+        reason <- spec.skipped
+      yield Json.obj(
+        "type"   -> Json.fromString(spec.typeName),
+        "reason" -> Json.fromString(reason)
+      )
+    val report = Json.obj(
+      "version"            -> Json.fromInt(1),
+      "service"            -> Json.fromString(serviceName),
+      "strategies_skipped" -> Json.fromValues(strategyEntries),
+      "behavioral_skipped" -> Json.fromValues(behavioralSkips.map(skipEntry)),
+      "structural_skipped" -> Json.fromValues(structuralSkips.map(skipEntry))
+    )
+    skipPrinter.print(report) + "\n"

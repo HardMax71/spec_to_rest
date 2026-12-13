@@ -232,7 +232,10 @@ lazy val testgen = (project in file("modules/testgen"))
   .dependsOn(ir, convention, profile, codegen, parser % Test)
   .settings(
     name := "vowfox-testgen",
-    libraryDependencies ++= commonMainDeps ++ commonTestDeps
+    libraryDependencies ++= Seq(
+      "io.circe" %% "circe-core"   % circeVersion,
+      "io.circe" %% "circe-parser" % circeVersion % Test
+    ) ++ commonMainDeps ++ commonTestDeps
   )
 
 lazy val bench = (project in file("modules/bench"))

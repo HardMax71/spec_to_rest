@@ -1,5 +1,6 @@
 package vowfox.testgen
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.parser.Builder
 import vowfox.parser.Parse
@@ -169,3 +170,20 @@ class TestEmitTest extends CatsEffectSuite:
         !beh.contains("from tests.strategies import"),
         "no strategies, so no import line should appear"
       )
+
+  test("skip reports round-trip control characters and preserve every reason"):
+    val special  = "quotes \" and \\ controls \b\f\n\r\t" + 1.toChar + " café"
+    val strategy = StrategySpec("Id", "id", "", List("first", special))
+    val reason   = TestSkip("Get", "postcondition", special)
+    val raw      = TestEmit.renderSkipsJson("Library", List(strategy), List(reason), Nil)
+    IO:
+      val doc = io.circe.parser.parse(raw).fold(throw _, identity).hcursor
+      assertEquals(doc.get[Int]("version").toOption, Some(1))
+      val strategies = doc.downField("strategies_skipped").downArray
+      assertEquals(strategies.get[String]("reason").toOption, Some("first"))
+      assertEquals(strategies.right.get[String]("reason").toOption, Some(special))
+      val skip = doc.downField("behavioral_skipped").downArray
+      assertEquals(skip.get[String]("reason").toOption, Some(special))
+      assertEquals(skip.get[String]("operation").toOption, Some("Get"))
+      assertEquals(skip.get[String]("kind").toOption, Some("postcondition"))
+      assertEquals(doc.downField("structural_skipped").values.map(_.size), Some(0))

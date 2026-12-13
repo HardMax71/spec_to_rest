@@ -259,32 +259,67 @@ class EmitTest extends CatsEffectSuite:
         s"resolve kernel call should pass the converted code — got:\n$service"
       )
 
-  test("ecommerce GetOrder scope literal carries the derived payment and inventory sources"):
-    SpecFixtures.loadIR("ecommerce").map: ir =>
-      val profiledBase = Annotate.buildProfiledService(ir, "python-fastapi-postgres")
-      val profiled     = Annotate.attachDafnyMethods(profiledBase, Map("GetOrder" -> "GetOrder"))
-      val kernel = DafnyKernel(
-        packagePath = DafnyKernel.PythonDefaultPackagePath,
-        files = Map("module_.py" -> "# kernel\n"),
-        bindings = List(OperationBinding("GetOrder", "GetOrder"))
-      )
-      val files = Emit.emitProject(profiled, EmitOptions(dafnyKernel = Some(kernel)))
-      val service = files
-        .find(_.path == "app/services/order.py")
-        .map(_.content)
-        .getOrElse(fail("no order service emitted"))
-      assert(
-        service.contains("\"orders\": [(\"keys\", [order_id])]"),
-        s"GetOrder should key orders by the path param — got:\n$service"
-      )
-      assert(
-        service.contains("(\"value_col\", \"orders\", \"order_id\")"),
-        s"GetOrder should key payments by the hydrated order ids — got:\n$service"
-      )
-      assert(
-        service.contains("(\"dependent\", \"orders\", \"items\", \"product_sku\")"),
-        s"GetOrder should key inventory through the hydrated line-item skus — got:\n$service"
-      )
+  final private case class ScopeCase(
+      target: String,
+      kernelPath: String,
+      kernelFiles: Map[String, String],
+      servicePath: String,
+      orders: String,
+      payments: String,
+      inventory: String
+  )
+
+  List(
+    ScopeCase(
+      target = "python-fastapi-postgres",
+      kernelPath = DafnyKernel.PythonDefaultPackagePath,
+      kernelFiles = Map("module_.py" -> "# kernel\n"),
+      servicePath = "app/services/order.py",
+      orders = "\"orders\": [(\"keys\", [order_id])]",
+      payments = "(\"value_col\", \"orders\", \"order_id\")",
+      inventory = "(\"dependent\", \"orders\", \"items\", \"product_sku\")"
+    ),
+    ScopeCase(
+      target = "go-chi-sqlite",
+      kernelPath = DafnyKernel.GoDefaultPackagePath,
+      kernelFiles = Map("kernel.go" -> "package kernel\n"),
+      servicePath = "internal/services/order.go",
+      orders = "{kind: \"keys\", keys: []any{orderId}}",
+      payments = "{kind: \"valueCol\", src: \"orders\", a: \"order_id\"}",
+      inventory = "{kind: \"dependent\", src: \"orders\", a: \"items\", b: \"product_sku\"}"
+    ),
+    ScopeCase(
+      target = "ts-express-postgres",
+      kernelPath = DafnyKernel.JsDefaultPackagePath,
+      kernelFiles = Map("kernel.cjs" -> "// kernel\n"),
+      servicePath = "src/services/order.ts",
+      orders = "orders: [{ kind: 'keys', keys: [orderId] }]",
+      payments = "{ kind: 'valueCol', src: 'orders', column: 'order_id' }",
+      inventory = "{ kind: 'dependent', src: 'orders', collection: 'items', elem: 'product_sku' }"
+    )
+  ).foreach: scope =>
+    test(s"GetOrder derives payment and inventory scopes for ${scope.target}"):
+      SpecFixtures.loadProfiled("ecommerce", scope.target).map: base =>
+        val profiled = Annotate.attachDafnyMethods(base, Map("GetOrder" -> "GetOrder"))
+        val kernel = DafnyKernel(
+          packagePath = scope.kernelPath,
+          files = scope.kernelFiles,
+          bindings = List(OperationBinding("GetOrder", "GetOrder"))
+        )
+        val files = Emit.emitProject(profiled, EmitOptions(dafnyKernel = Some(kernel)))
+        val service = files
+          .find(_.path == scope.servicePath)
+          .map(_.content)
+          .getOrElse(fail(s"No order service emitted at ${scope.servicePath}"))
+        assert(
+          service.contains(scope.orders),
+          s"Expected orders keyed by path parameter:\n$service"
+        )
+        assert(service.contains(scope.payments), s"Expected payments keyed by order IDs:\n$service")
+        assert(
+          service.contains(scope.inventory),
+          s"Expected inventory keyed by item SKUs:\n$service"
+        )
 
   test("go validators use package-unique pattern names across entities"):
     SpecFixtures.loadIR("auth_service").map: ir =>
