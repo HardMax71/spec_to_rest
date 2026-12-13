@@ -33,7 +33,7 @@ The corresponding check has outcome `sat` in the report.
 `queries/verdicts.json` uses schema version 1. Its `entries` associate the check
 `id` and `tool` with a file, `rawStatus`, normalized `outcome` and `durationMs`.
 The separate [diagnostic report](/pipelines/verification/diagnostics) uses
-`checks` and has its own schema version. Join the two by identifier, since
+`checks` and schema version 3. Join the two by identifier, since
 checks can finish out of order.
 
 ## What you can reproduce

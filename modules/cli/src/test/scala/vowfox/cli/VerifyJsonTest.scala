@@ -3,12 +3,93 @@ package vowfox.cli
 import cats.effect.IO
 import io.circe.parser
 import munit.CatsEffectSuite
+import vowfox.verify.CheckKind
+import vowfox.verify.CheckOutcome
+import vowfox.verify.CheckResult
+import vowfox.verify.ConsistencyReport
+import vowfox.verify.DiagnosticCategory
+import vowfox.verify.DiagnosticLevel
+import vowfox.verify.JsonReport
+import vowfox.verify.TrustLevel
+import vowfox.verify.VerificationDiagnostic
+import vowfox.verify.VerifierTool
 
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Files
 
 class VerifyJsonTest extends CatsEffectSuite:
+
+  private val passed = CheckResult(
+    "global",
+    CheckKind.Global,
+    VerifierTool.Z3,
+    None,
+    None,
+    CheckOutcome.Sat,
+    0.0,
+    None,
+    Nil,
+    None,
+    TrustLevel.Sound
+  )
+
+  private def unresolved(status: CheckOutcome, category: DiagnosticCategory): CheckResult =
+    val level =
+      if status == CheckOutcome.Skipped then DiagnosticLevel.Warning else DiagnosticLevel.Error
+    val diagnostic = VerificationDiagnostic(level, category, "test", None, Nil, None, None)
+    passed.copy(status = status, diagnostic = Some(diagnostic))
+
+  private val violation  = passed.copy(status = CheckOutcome.Unsat)
+  private val timeout    = unresolved(CheckOutcome.Unknown, DiagnosticCategory.SolverTimeout)
+  private val backend    = unresolved(CheckOutcome.Unknown, DiagnosticCategory.BackendError)
+  private val translator = unresolved(CheckOutcome.Skipped, DiagnosticCategory.TranslatorLimitation)
+  private val trust      = unresolved(CheckOutcome.Skipped, DiagnosticCategory.SoundnessLimitation)
+  private val alloy      = passed.copy(tool = VerifierTool.Alloy, trust = TrustLevel.BestEffort)
+
+  List(
+    ("all passed", List(passed), "passed", true, ExitStatus.Ok),
+    ("bounded pass", List(alloy), "passed", true, ExitStatus.Ok),
+    ("violation", List(violation), "violation", true, ExitStatus.Violations),
+    ("no checks", List.empty[CheckResult], "unknown", false, ExitStatus.Violations),
+    (
+      "unclassified skip",
+      List(passed.copy(status = CheckOutcome.Skipped)),
+      "unknown",
+      false,
+      ExitStatus.Violations
+    ),
+    ("trust skip", List(trust), "trust_limit", false, ExitStatus.Trust),
+    ("translation skip", List(translator), "translation_limit", false, ExitStatus.Translator),
+    (
+      "mixed skips",
+      List(passed, trust, translator),
+      "translation_limit",
+      false,
+      ExitStatus.Translator
+    ),
+    ("timeout and skip", List(translator, timeout), "unknown", false, ExitStatus.Violations),
+    ("violation and skip", List(violation, trust), "violation", false, ExitStatus.Violations),
+    ("violation and timeout", List(timeout, violation), "violation", false, ExitStatus.Violations),
+    (
+      "backend failure",
+      List(violation, timeout, backend),
+      "backend_error",
+      false,
+      ExitStatus.Backend
+    )
+  ).foreach:
+    case (label, checks, outcome, complete, expectedExit) =>
+      test(s"JSON and exit status agree for $label in either order"):
+        IO:
+          List(checks, checks.reverse).foreach: ordered =>
+            val report = ConsistencyReport(ordered)
+            val json   = JsonReport.toJson("test.spec", report, 0.0).hcursor
+            val exit   = ExitStatus.forVerification(report.outcome)
+            assertEquals(exit, expectedExit)
+            assertEquals(json.get[String]("outcome").toOption, Some(outcome))
+            assertEquals(json.get[Boolean]("complete").toOption, Some(complete))
+            assertEquals(json.get[Boolean]("ok").toOption, Some(exit == ExitStatus.Ok))
 
   private def log: Logger = Logger.fromFlags(verbose = false, quiet = true)
 
@@ -30,7 +111,7 @@ class VerifyJsonTest extends CatsEffectSuite:
         assertEquals(exit, ExitStatus.Ok)
         val parsed = parser.parse(out).toOption.getOrElse(fail(s"invalid JSON: $out"))
         val cur    = parsed.hcursor
-        assertEquals(cur.downField("schemaVersion").as[Int].toOption, Some(2))
+        assertEquals(cur.downField("schemaVersion").as[Int].toOption, Some(3))
         assertEquals(cur.downField("ok").as[Boolean].toOption, Some(true))
         val checks = cur.downField("checks").values.getOrElse(Vector.empty).toList
         assert(checks.nonEmpty)
@@ -84,7 +165,7 @@ class VerifyJsonTest extends CatsEffectSuite:
             assertEquals(exit, ExitStatus.Ok)
             assertEquals(out, "", "stdout should be empty when --json-out is active")
             val parsed = parser.parse(content).toOption.getOrElse(fail("invalid JSON in file"))
-            assertEquals(parsed.hcursor.downField("schemaVersion").as[Int].toOption, Some(2))
+            assertEquals(parsed.hcursor.downField("schemaVersion").as[Int].toOption, Some(3))
             assertEquals(parsed.hcursor.downField("ok").as[Boolean].toOption, Some(true))
 
   test("--json + --dump-smt is rejected with a clear error"):
@@ -135,8 +216,8 @@ class VerifyJsonTest extends CatsEffectSuite:
           .filter(_.nonEmpty)
         assert(nonEmpty.nonEmpty, s"expected at least one non-empty suggestion; got: $out")
 
-  test("best-effort checks always skip with soundness_limitation (default behavior)"):
-    // A Seq-comprehension cardinality is outside lower's coverage, so its checks
+  test("a soundness skip makes the report incomplete and exits with the trust limit"):
+    // A Seq-comprehension cardinality has no direct translation, so its checks
     // are skipped as best-effort soundness limitations. Use a self-contained spec
     // rather than a real fixture — fixtures get lifted into the subset over time
     // (e.g. auth_service is now fully verified), which would silently gut this test.
@@ -162,8 +243,12 @@ class VerifyJsonTest extends CatsEffectSuite:
     }.flatMap: tmp =>
       captureStdout(ps => Verify.run(tmp.toString, opts, log, ps))
         .guarantee(IO.blocking(Files.deleteIfExists(tmp)).void)
-        .map: (_, out) =>
+        .map: (exit, out) =>
           val parsed = parser.parse(out).toOption.getOrElse(fail(s"invalid JSON: $out"))
+          assertEquals(exit, ExitStatus.Trust)
+          assertEquals(parsed.hcursor.get[Boolean]("ok").toOption, Some(false))
+          assertEquals(parsed.hcursor.get[Boolean]("complete").toOption, Some(false))
+          assertEquals(parsed.hcursor.get[String]("outcome").toOption, Some("trust_limit"))
           val checks = parsed.hcursor.downField("checks").values.getOrElse(Vector.empty).toList
           val soundnessSkipped = checks.filter: c =>
             val status = c.hcursor.downField("status").as[String].toOption
@@ -175,6 +260,8 @@ class VerifyJsonTest extends CatsEffectSuite:
             s"expected at least one soundness_limitation skip; checks=$checks"
           )
           soundnessSkipped.foreach: c =>
+            val primary = c.hcursor.downField("diagnostic").downField("primarySpan")
+            assertEquals(primary.get[Int]("startLine").toOption, Some(7))
             assertEquals(
               c.hcursor.downField("trust").as[String].toOption,
               Some("best-effort")

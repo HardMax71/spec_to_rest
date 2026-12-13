@@ -99,7 +99,7 @@ object Diagnostic:
       )
     case DiagnosticCategory.SoundnessLimitation =>
       Some(
-        "The check involves a construct that is outside the formally verified subset captured by the Isabelle 'lower' projection. Narrow the spec to lowerable shapes — or, if the construct is essential to your spec, file a follow-up to extend the verified subset (see proofs/isabelle/STATUS.md for the current ledger)."
+        "Review the highlighted expression. If you can express the same rule with supported operations, rewrite it and run verification again. Otherwise this check remains unresolved."
       )
 
   private def contradictoryInvariantsSuggestion(ctx: SuggestionContext): Option[String] =

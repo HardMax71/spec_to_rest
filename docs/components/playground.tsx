@@ -79,6 +79,8 @@ export function Playground() {
   const current = run?.mode === mode ? run : undefined;
   const stale = current && current.input !== input;
   const data = current?.result;
+  const label = stale ? "Out of date" : data?.label;
+  const statusColor = label === "Complete" ? "pg-ok" : label === "Failed" ? "pg-error" : "pg-warning";
 
   function selectExample(next: string, action?: Mode) {
     const source = examples.find(e => e.name === next)?.spec ?? "";
@@ -226,8 +228,8 @@ export function Playground() {
           <div role="status" className="pg-header">
             <strong>{modes[mode][0]}</strong>
             {busy ? <span><LoaderCircle className="animate-spin" /> Running</span>
-              : current && <span className={stale || data?.issues.length && data.ok ? "pg-warning" : data?.ok ? "pg-ok" : "pg-error"}>
-                {stale ? "Out of date" : data?.ok ? data.issues.length ? "Review" : "Complete" : "Failed"} · {current.ms} ms
+              : current && <span className={statusColor}>
+                {label} · {current.ms} ms
               </span>}
           </div>
           <div className="pg-output" key={mode + String(busy)}>

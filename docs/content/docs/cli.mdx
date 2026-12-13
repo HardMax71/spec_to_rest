@@ -111,10 +111,10 @@ for Go and TypeScript.
 | 4 | Trust limit | Verification skipped a check outside the supported translation boundary. |
 
 For a mixed verification report the priority is backend failure, violation or unknown,
-translation limit, then trust limit. A skipped check can leave the JSON field `ok`
-true. Read the [diagnostic categories](/pipelines/verification/diagnostics) and the
-[exit mapping](https://github.com/HardMax71/vowfox/blob/main/modules/cli/src/main/scala/vowfox/cli/ExitCodes.scala)
-before setting a CI policy.
+translation limit, then trust limit. In [verification reports](/pipelines/verification/diagnostics#read-the-report-in-ci)
+with `schemaVersion: 3`, `ok` matches a zero exit status. Check `complete`
+to distinguish a conclusive failure from a run with unresolved checks. For older
+reports, inspect every check because a skip could leave `ok` true.
 
 ## Environment variables
 

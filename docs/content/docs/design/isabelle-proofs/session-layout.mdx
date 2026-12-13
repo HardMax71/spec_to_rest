@@ -26,6 +26,33 @@ The target here is the formal term evaluator. Building a full query, sending
 it to a solver, decoding the answer and running a generated handler all involve
 additional code. A theorem about one expression cannot certify those steps.
 
+## From a rule to a counterexample
+
+Suppose the library has two rules. Every loan needs a member, and every
+loan needs a copy in the catalog. To check whether `Borrow` preserves
+membership, the verifier assumes **both** rules before the call. A difficult
+catalog rule can change which solver handles the membership check.
+
+[VerifierDispatch.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/VerifierDispatch.thy)
+collects those rules together with the operation's requirements and promises.
+The solver selection and trust checks both use this list and the chosen
+invariant. `preservation_trust_iff` says exactly when every translation exists.
+
+[PreservationQuery.thy](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/soundness/PreservationQuery.thy)
+takes one more step. Assume the expression theorem's conditions hold, the
+initial rules and requirements hold, and the chosen invariant has a Boolean
+value after the call. The reference evaluator sees one state, so it cannot
+distinguish `count` from `count'`. The proof takes a relation between the two
+states as a separate assumption for the postconditions. For a pair of states
+that satisfies this relation, the translated query holds exactly when the
+final invariant is false.
+
+That last step depends on which states the search covers. To rule out a loan
+to Cy, the searched models must include the corresponding transition. The
+proof leaves the mapping of pre-state and post-state variables, extra frame
+constraints, query serialization and the solver's answer to be checked
+separately. A skipped check or a timeout gives no such guarantee.
+
 ## Find the right session
 
 An Isabelle session groups theories into a build unit. Arrows below run from a
@@ -36,7 +63,7 @@ flowchart TD
   A["Vowfox_IR"] --> B["Vowfox_Semantics"]
   B --> C["Vowfox_Codegen"]
   B --> D["Vowfox_Soundness"]
-  C -->|candidate definitions| D
+  C -->|compiler definitions| D
 ```
 
 | Directory | Start here when changing |

@@ -91,11 +91,20 @@ where
   "classifyEnabledVerifier op ir =
      foldVerifier (operationRequires op @ invariantBodies ir)"
 
-definition classifyPreservationVerifier ::
-  "operation_decl \<Rightarrow> invariant_decl \<Rightarrow> verifier_tool"
+text \<open>Both backends assume all invariants in the pre-state. The
+  negated goal uses just the selected invariant in the post-state.\<close>
+
+definition preservationAssumptions ::
+  "operation_decl \<Rightarrow> service_ir \<Rightarrow> expr list"
 where
-  "classifyPreservationVerifier op ivd =
-     foldVerifier (invariantBody ivd # operationRequires op @ operationEnsures op)"
+  "preservationAssumptions op ir =
+     invariantBodies ir @ operationRequires op @ operationEnsures op"
+
+definition classifyPreservationVerifier ::
+  "operation_decl \<Rightarrow> invariant_decl \<Rightarrow> service_ir \<Rightarrow> verifier_tool"
+where
+  "classifyPreservationVerifier op ivd ir =
+     foldVerifier (invariantBody ivd # preservationAssumptions op ir)"
 
 text \<open>Temporal checks always go to Alloy (Z3 doesn't support the
   trace semantics needed for \<open>always\<close>/\<open>eventually\<close>).\<close>
@@ -125,10 +134,23 @@ where
 
 definition trustPreservation ::
   "String.literal list \<Rightarrow> operation_decl \<Rightarrow> invariant_decl
-   \<Rightarrow> trust_level"
+   \<Rightarrow> service_ir \<Rightarrow> trust_level"
 where
-  "trustPreservation enums op ivd =
-     foldTrust enums (invariantBody ivd # operationRequires op @ operationEnsures op)"
+  "trustPreservation enums op ivd ir =
+     foldTrust enums (invariantBody ivd # preservationAssumptions op ir)"
+
+lemma preservation_z3_iff:
+  "classifyPreservationVerifier op ivd ir = VtZ3 \<longleftrightarrow>
+    (\<forall>e \<in> set (invariantBodies ir) \<union> set (operationRequires op) \<union>
+               set (operationEnsures op) \<union> {invariantBody ivd}. \<not> requiresAlloy e)"
+  by (auto simp: classifyPreservationVerifier_def foldVerifier_def
+                 preservationAssumptions_def list_ex_iff split: if_splits)
+
+lemma preservation_trust_iff:
+  "trustPreservation enums op ivd ir = TlSound \<longleftrightarrow>
+    translate enums (invariantBody ivd) \<noteq> None \<and>
+    (\<forall>e \<in> set (preservationAssumptions op ir). translate enums e \<noteq> None)"
+  by (auto simp: trustPreservation_def foldTrust_def list_all_iff split: if_splits)
 
 text \<open>Enum-name extraction from the IR. Lifts \<open>Trust.enumNames\<close>
   used to feed the \<open>foldTrust\<close> enum-recognition step.\<close>
@@ -150,6 +172,7 @@ lemmas classifyGlobalVerifier_code [code]      = classifyGlobalVerifier_def
 lemmas classifyInvariantVerifier_code [code]   = classifyInvariantVerifier_def
 lemmas classifyRequiresVerifier_code [code]    = classifyRequiresVerifier_def
 lemmas classifyEnabledVerifier_code [code]     = classifyEnabledVerifier_def
+lemmas preservationAssumptions_code [code] = preservationAssumptions_def
 lemmas classifyPreservationVerifier_code [code] = classifyPreservationVerifier_def
 lemmas classifyTemporalVerifier_code [code]    = classifyTemporalVerifier_def
 lemmas trustGlobal_code [code]                 = trustGlobal_def

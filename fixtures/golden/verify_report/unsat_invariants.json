@@ -1,7 +1,9 @@
 {
-  "schemaVersion" : 2,
+  "schemaVersion" : 3,
   "specFile" : "fixtures/spec/unsat_invariants.spec",
   "ok" : false,
+  "complete" : true,
+  "outcome" : "violation",
   "totalMs" : 0.0,
   "checks" : [
     {

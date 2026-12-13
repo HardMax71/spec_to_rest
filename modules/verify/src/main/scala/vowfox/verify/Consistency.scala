@@ -58,7 +58,37 @@ final case class CheckResult(
     trust: TrustLevel = TrustLevel.BestEffort
 )
 
-final case class ConsistencyReport(checks: List[CheckResult], ok: Boolean)
+enum VerificationOutcome(val token: String) derives CanEqual:
+  case Passed           extends VerificationOutcome("passed")
+  case Violation        extends VerificationOutcome("violation")
+  case Unknown          extends VerificationOutcome("unknown")
+  case TranslationLimit extends VerificationOutcome("translation_limit")
+  case TrustLimit       extends VerificationOutcome("trust_limit")
+  case BackendError     extends VerificationOutcome("backend_error")
+
+final case class ConsistencyReport(checks: List[CheckResult]):
+  val outcome: VerificationOutcome =
+    def skippedFor(category: DiagnosticCategory): Boolean =
+      checks.exists(c =>
+        c.status == CheckOutcome.Skipped && c.diagnostic.exists(_.category == category)
+      )
+
+    if checks.exists(_.diagnostic.exists(_.category == DiagnosticCategory.BackendError)) then
+      VerificationOutcome.BackendError
+    else if checks.exists(_.status == CheckOutcome.Unsat) then VerificationOutcome.Violation
+    else if checks.exists(_.status == CheckOutcome.Unknown) then VerificationOutcome.Unknown
+    else if skippedFor(DiagnosticCategory.TranslatorLimitation) then
+      VerificationOutcome.TranslationLimit
+    else if skippedFor(DiagnosticCategory.SoundnessLimitation) then VerificationOutcome.TrustLimit
+    else if checks.nonEmpty && checks.forall(_.status == CheckOutcome.Sat) then
+      VerificationOutcome.Passed
+    else VerificationOutcome.Unknown
+
+  val ok: Boolean = outcome == VerificationOutcome.Passed
+
+  val complete: Boolean =
+    checks.nonEmpty && outcome != VerificationOutcome.BackendError &&
+      checks.forall(c => c.status == CheckOutcome.Sat || c.status == CheckOutcome.Unsat)
 
 object Consistency:
 
@@ -126,7 +156,7 @@ object Consistency:
         plans.parTraverseN(config.maxParallel): plan =>
           backendsResource.use: (wasm, alloy) =>
             executePlan(plan, wasm, alloy, config, dump, enums)
-    results.map(rs => reportFromResults(rs.map(c => enrichSuggestion(c, ir, config))))
+    results.map(rs => ConsistencyReport(rs.map(c => enrichSuggestion(c, ir, config))))
 
   private def enrichSuggestion(
       check: CheckResult,
@@ -236,15 +266,9 @@ object Consistency:
     case CheckPlan.Op(ir, op, CheckKind.Enabled) =>
       TrustLevel.fromLifted(trustEnabled(enums, op, ir))
     case CheckPlan.Op(_, _, _) => TrustLevel.BestEffort
-    case CheckPlan.Preservation(_, op, inv) =>
-      TrustLevel.fromLifted(trustPreservation(enums, op, inv.decl))
+    case CheckPlan.Preservation(ir, op, inv) =>
+      TrustLevel.fromLifted(trustPreservation(enums, op, inv.decl, ir))
     case CheckPlan.Temporal(_, _) => TrustLevel.BestEffort
-
-  private def reportFromResults(results: List[CheckResult]): ConsistencyReport =
-    val ok = results.forall(c =>
-      c.status == CheckOutcome.Sat || c.status == CheckOutcome.Skipped
-    )
-    ConsistencyReport(results, ok)
 
   private def dumpZ3(
       dump: Option[DumpSink],
@@ -344,7 +368,7 @@ object Consistency:
         CheckOutcome.fromStatus
       )
     else if trust == TrustLevel.BestEffort then
-      IO.pure(soundnessSkipped("global", CheckKind.Global, tool, None, None, sourceSpans))
+      IO.pure(soundnessSkipped(ir, meta, invariantBodies(ir)))
     else
       runZ3Check(
         ir,
@@ -390,7 +414,8 @@ object Consistency:
           IO.pure(Left(VerifyError.AlloyTranslator(s"runOperationCheck: unexpected kind $kind")))
       runAlloyCheck(ir, meta, moduleIO, alloyBackend, config, dump, trust, CheckOutcome.fromStatus)
     else if trust == TrustLevel.BestEffort then
-      IO.pure(soundnessSkipped(id, kind, tool, Some(operName(op)), None, sourceSpans))
+      val assumptions = if kind == CheckKind.Enabled then invariantBodies(ir) else Nil
+      IO.pure(soundnessSkipped(ir, meta, operationRequires(op) ++ assumptions))
     else
       val scriptIO: IO[Either[VerifyError.Translator, Z3Script]] = kind match
         case CheckKind.Requires => Translator.translateOperationRequires(ir, op)
@@ -422,7 +447,7 @@ object Consistency:
   ): IO[CheckResult] =
     val id          = s"${operName(op)}.preserves.${inv.name}"
     val sourceSpans = preservationSpans(op, inv.decl)
-    val tool        = Classifier.classifyPreservation(op, inv.decl)
+    val tool        = Classifier.classifyPreservation(op, inv.decl, ir)
     val meta = CheckMeta(
       id,
       CheckKind.Preservation,
@@ -444,16 +469,8 @@ object Consistency:
         invertStatus
       )
     else if trust == TrustLevel.BestEffort then
-      IO.pure(
-        soundnessSkipped(
-          id,
-          CheckKind.Preservation,
-          tool,
-          Some(operName(op)),
-          Some(inv.name),
-          sourceSpans
-        )
-      )
+      val formulas = invariantBody(inv.decl) :: preservationAssumptions(op, ir)
+      IO.pure(soundnessSkipped(ir, meta, formulas))
     else
       runZ3Check(
         ir,
@@ -788,33 +805,49 @@ object Consistency:
     case CheckStatus.Unknown => CheckOutcome.Unknown
 
   private def soundnessSkipped(
-      id: String,
-      kind: CheckKind,
-      tool: VerifierTool,
-      operationName: Option[String],
-      invariantName: Option[String],
-      sourceSpans: List[span_t]
+      ir: service_ir,
+      meta: CheckMeta,
+      formulas: List[expr]
   ): CheckResult =
-    val message = "outside lower's coverage"
+    // The extracted trust classifier returns a flag. Locate the first unsupported
+    // formula only on skipped checks so successful checks do no extra translation.
+    val enums                     = Trust.enumNames(ir)
+    def outside(e: expr): Boolean = Trust.classify(enums, e) == TrustLevel.BestEffort
+
+    @scala.annotation.tailrec
+    def narrow(e: expr): expr =
+      // Descend through operators without stripping a quantifier or its bindings.
+      e match
+        case _: BinaryOpF | _: UnaryOpF =>
+          subexprs(e).find(child => spanOf(child).isDefined && outside(child)) match
+            case Some(child) => narrow(child)
+            case None        => e
+        case _ => e
+
+    val unsupported = formulas.find(outside).map(narrow)
+    val location    = unsupported.flatMap(spanOf)
+    val message = unsupported match
+      case Some(e) => s"no verified translation for ${PrettyPrint.expr(e)}"
+      case None    => "a required expression has no verified translation"
     val diagnostic = VerificationDiagnostic(
       level = DiagnosticLevel.Warning,
       category = DiagnosticCategory.SoundnessLimitation,
-      message = s"check '$id' skipped: $message",
-      primarySpan = sourceSpans.headOption,
+      message = s"check '${meta.id}' skipped: $message",
+      primarySpan = location.orElse(meta.sourceSpans.headOption),
       relatedSpans = Nil,
       counterexample = None,
       suggestion = Diagnostic.suggestionFor(DiagnosticCategory.SoundnessLimitation)
     )
     CheckResult(
-      id = id,
-      kind = kind,
-      tool = tool,
-      operationName = operationName,
-      invariantName = invariantName,
+      id = meta.id,
+      kind = meta.kind,
+      tool = VerifierTool.Z3,
+      operationName = meta.operationName,
+      invariantName = meta.invariantName,
       status = CheckOutcome.Skipped,
       durationMs = 0.0,
       detail = Some(s"soundness-limitation: $message"),
-      sourceSpans = sourceSpans,
+      sourceSpans = (meta.sourceSpans ++ location).distinct,
       diagnostic = Some(diagnostic),
       trust = TrustLevel.BestEffort
     )

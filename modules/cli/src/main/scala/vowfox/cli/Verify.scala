@@ -203,7 +203,7 @@ object Verify:
               writeIndex >> {
                 if opts.json || opts.jsonOut.isDefined then
                   emitJson(specFile, report, totalMs, opts, log, stdout)
-                else reportConsistency(specFile, report.checks, report.ok, totalMs, log)
+                else reportConsistency(specFile, report, totalMs, log)
               }
             }
           }
@@ -223,7 +223,7 @@ object Verify:
           IO.delay(log.success(s"Wrote JSON report to $path"))
       case None =>
         IO.blocking { stdout.print(rendered); stdout.flush() }
-    write.as(ExitStatus.forCheckResults(report.checks, report.ok))
+    write.as(ExitStatus.forVerification(report.outcome))
 
   def runGate(
       specFile: String,
@@ -234,20 +234,20 @@ object Verify:
     val tRun0 = System.nanoTime()
     Consistency.runConsistencyChecks(ir, config, None).flatMap: report =>
       val totalMs = (System.nanoTime() - tRun0) / 1_000_000.0
-      reportConsistency(specFile, report.checks, report.ok, totalMs, log)
+      reportConsistency(specFile, report, totalMs, log)
 
   private[cli] def reportConsistency(
       specFile: String,
-      checks: List[CheckResult],
-      ok: Boolean,
+      report: ConsistencyReport,
       totalMs: Double,
       log: Logger
   ): IO[ExitStatus] =
     IO.delay {
+      val checks   = report.checks
       val passes   = checks.count(_.status == CheckOutcome.Sat)
       val skipped  = checks.count(_.status == CheckOutcome.Skipped)
       val failures = checks.length - passes - skipped
-      val status   = ExitStatus.forCheckResults(checks, ok)
+      val status   = ExitStatus.forVerification(report.outcome)
 
       val translatorSkipped = checks.count: c =>
         c.status == CheckOutcome.Skipped &&

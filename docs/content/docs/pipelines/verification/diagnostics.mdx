@@ -42,7 +42,7 @@ include unnecessary constraints. Availability depends on the solver and query.
 | `invariant_violation_by_operation` | Check changed and unchanged values in the counterexample. |
 | `solver_timeout` | Inspect the query and try a larger per-check timeout. Treat an unknown answer as unresolved. |
 | `translator_limitation` | Find the unsupported expression and isolate it in a small spec. |
-| `soundness_limitation` | The verifier declined to rely on the translation. Inspect the trust classification. |
+| `soundness_limitation` | Follow the source location to the first rule without a verified translation. A different invariant can be the cause. |
 | `backend_error` | Check the solver environment and the error detail before changing the contract. |
 
 Use `-v` to see successful checks as well. In [the safe
@@ -58,7 +58,28 @@ vowfox verify --json-out report.json --explain library-loans.spec
 jq '.checks[] | select(.status != "sat") | {id, tool, trust, status, diagnostic}' report.json
 ```
 
-Schema version 2 includes `specFile`, `totalMs`, `ok` and `checks`. Each check
+Schema version 3 adds two top-level fields, `outcome` and `complete`.
+Only a nonempty run in which every check passes has `ok: true`.
+A run is complete when every check has a conclusive result, including a
+counterexample. Any timeout, backend failure or skipped check leaves work
+unresolved.
+
+| Example | `outcome` | `complete` | `ok` | Exit |
+| --- | --- | --- | --- | ---: |
+| All checks pass, including a bounded Alloy search | `passed` | true | true | 0 |
+| A counterexample, all other checks decided | `violation` | true | false | 1 |
+| A counterexample and a skipped check | `violation` | false | false | 1 |
+| A timeout and no counterexample | `unknown` | false | false | 1 |
+| An unsupported expression | `translation_limit` | false | false | 2 |
+| A backend failure | `backend_error` | false | false | 3 |
+| A skipped check outside the supported translation boundary | `trust_limit` | false | false | 4 |
+
+For a mixed run the first applicable outcome wins in this order. A backend
+failure takes priority, followed by a violation, an unknown answer, a
+translation limit and a trust limit. Completion says nothing about the scope
+of a solver's search. Check `trust` and `tool` separately.
+
+Each check
 records its kind, operation and invariant where applicable, solver, trust,
 duration, status, detail and source spans. Lines start at one and columns at
 zero. A diagnostic can add a primary location, related locations, `coreSpans`,
@@ -67,8 +88,9 @@ a decoded counterexample, a narrative and a suggestion.
 `sat` means the check passed, `unsat` means it failed, `unknown` means the
 solver could not decide and `skipped` means a check was left out. These are
 [normalized outcomes](/pipelines/verification/certificates). Preserve the
-[command exit code](/cli#exit-codes) even when you consume JSON. A report can
-have `ok: true` with skipped checks.
+[command exit code](/cli#exit-codes) even when you consume JSON. Version 2
+could report `ok: true` after skipping a check. When reading archived reports,
+require a nonempty `checks` array and inspect every status.
 
 Use `--no-narration` or `--no-suggestions` for shorter diagnostics. Set
 `--parallel 0` to run checks serially while investigating a failure. The

@@ -113,7 +113,7 @@ class JsonReportTest extends CatsEffectSuite:
       )
       val parsed = parser.parse(rendered).toOption.getOrElse(fail("re-parse failed"))
       val cur    = parsed.hcursor
-      assertEquals(cur.downField("schemaVersion").as[Int].toOption, Some(2))
+      assertEquals(cur.downField("schemaVersion").as[Int].toOption, Some(3))
       val checks = cur.downField("checks").values.getOrElse(Vector.empty).toList
       assert(checks.nonEmpty, "expected non-empty checks array")
       val preservation = checks.find: c =>
@@ -140,7 +140,10 @@ class JsonReportTest extends CatsEffectSuite:
     yield
       val json = JsonReport.toJson("x.spec", report, 42.0)
       val keys = json.asObject.map(_.keys.toSet).getOrElse(Set.empty[String])
-      assertEquals(keys, Set("schemaVersion", "specFile", "ok", "totalMs", "checks"))
+      assertEquals(
+        keys,
+        Set("schemaVersion", "specFile", "ok", "complete", "outcome", "totalMs", "checks")
+      )
       val checkKeys = json.hcursor
         .downField("checks")
         .downArray

@@ -1,6 +1,7 @@
 package vowfox.verify
 
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.verify.testutil.SpecFixtures
 
 class ClassifierTest extends munit.CatsEffectSuite:
 
@@ -74,7 +75,7 @@ class ClassifierTest extends munit.CatsEffectSuite:
     )
     assertEquals(Classifier.classifyGlobal(ir), VerifierTool.Alloy)
 
-  test("preservation classifies Alloy when any of inv/requires/ensures uses powerset"):
+  test("a powerset in the postcondition routes preservation to Alloy"):
     val op = OperationDeclFull(
       "op",
       Nil,
@@ -92,7 +93,8 @@ class ClassifierTest extends munit.CatsEffectSuite:
       None
     )
     val inv = InvariantDeclFull(Some("p"), bb(true), None)
-    assertEquals(Classifier.classifyPreservation(op, inv), VerifierTool.Alloy)
+    SpecFixtures.loadIR("safe_counter").map: ir =>
+      assertEquals(Classifier.classifyPreservation(op, inv, ir), VerifierTool.Alloy)
 
   test("VerifierTool.token renders tool names"):
     assertEquals(VerifierTool.token(VerifierTool.Z3), "z3")
