@@ -14,9 +14,9 @@ lives in the [changelog](https://github.com/HardMax71/vowfox/blob/main/CHANGELOG
 
 ## Language and tooling
 
-- `check` catches structural mistakes. [Fuller type checking](https://github.com/HardMax71/vowfox/issues/555)
-  would catch more invalid expressions before translation. [Shared validation](https://github.com/HardMax71/vowfox/issues/553)
-  would make the commands agree on which inputs to reject.
+- [Fuller type checking](https://github.com/HardMax71/vowfox/issues/555) would catch
+  more invalid expressions before translation. For example, a guard can refer to
+  two declared names yet compare incompatible types.
 - Import paths are recorded but the compiler doesn't load shared declarations. Keep
   inputs self-contained. The [import design](/research/spec_language_design/grammar#sharing-declarations-across-files)
   describes lookup, conflicts and cycles.

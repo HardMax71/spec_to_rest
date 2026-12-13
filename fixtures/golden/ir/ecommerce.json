@@ -9647,41 +9647,40 @@
           "to" : "PAID",
           "via" : "RecordPayment",
           "guard" : {
-            "kind" : "Call",
-            "callee" : {
+            "kind" : "BinaryOp",
+            "op" : "=",
+            "left" : {
               "kind" : "Identifier",
-              "name" : "paymentCaptured",
+              "name" : "amount",
               "span" : {
                 "startLine" : 113,
                 "startCol" : 56,
                 "endLine" : 113,
-                "endCol" : 71
+                "endCol" : 62
               }
             },
-            "args" : [
-              {
-                "kind" : "Identifier",
-                "name" : "order_id",
-                "span" : {
-                  "startLine" : 113,
-                  "startCol" : 72,
-                  "endLine" : 113,
-                  "endCol" : 80
-                }
+            "right" : {
+              "kind" : "Identifier",
+              "name" : "total",
+              "span" : {
+                "startLine" : 113,
+                "startCol" : 65,
+                "endLine" : 113,
+                "endCol" : 70
               }
-            ],
+            },
             "span" : {
               "startLine" : 113,
               "startCol" : 56,
               "endLine" : 113,
-              "endCol" : 81
+              "endCol" : 70
             }
           },
           "span" : {
             "startLine" : 113,
             "startCol" : 4,
             "endLine" : 113,
-            "endCol" : 81
+            "endCol" : 70
           }
         },
         {
@@ -9716,41 +9715,170 @@
           "to" : "CANCELLED",
           "via" : "CancelOrder",
           "guard" : {
-            "kind" : "Call",
-            "callee" : {
-              "kind" : "Identifier",
-              "name" : "refundIssued",
-              "span" : {
-                "startLine" : 116,
-                "startCol" : 56,
-                "endLine" : 116,
-                "endCol" : 68
-              }
-            },
-            "args" : [
+            "kind" : "Quantifier",
+            "quantifier" : "some",
+            "bindings" : [
               {
-                "kind" : "Identifier",
-                "name" : "order_id",
+                "variable" : "pid",
+                "domain" : {
+                  "kind" : "Identifier",
+                  "name" : "payments",
+                  "span" : {
+                    "startLine" : 116,
+                    "startCol" : 68,
+                    "endLine" : 116,
+                    "endCol" : 76
+                  }
+                },
+                "bindingKind" : "in",
                 "span" : {
                   "startLine" : 116,
-                  "startCol" : 69,
+                  "startCol" : 61,
                   "endLine" : 116,
-                  "endCol" : 77
+                  "endCol" : 76
                 }
               }
             ],
+            "body" : {
+              "kind" : "BinaryOp",
+              "op" : "and",
+              "left" : {
+                "kind" : "BinaryOp",
+                "op" : "=",
+                "left" : {
+                  "kind" : "FieldAccess",
+                  "base" : {
+                    "kind" : "Index",
+                    "base" : {
+                      "kind" : "Identifier",
+                      "name" : "payments",
+                      "span" : {
+                        "startLine" : 116,
+                        "startCol" : 79,
+                        "endLine" : 116,
+                        "endCol" : 87
+                      }
+                    },
+                    "index" : {
+                      "kind" : "Identifier",
+                      "name" : "pid",
+                      "span" : {
+                        "startLine" : 116,
+                        "startCol" : 88,
+                        "endLine" : 116,
+                        "endCol" : 91
+                      }
+                    },
+                    "span" : {
+                      "startLine" : 116,
+                      "startCol" : 79,
+                      "endLine" : 116,
+                      "endCol" : 92
+                    }
+                  },
+                  "field" : "order_id",
+                  "span" : {
+                    "startLine" : 116,
+                    "startCol" : 79,
+                    "endLine" : 116,
+                    "endCol" : 101
+                  }
+                },
+                "right" : {
+                  "kind" : "Identifier",
+                  "name" : "order_id",
+                  "span" : {
+                    "startLine" : 116,
+                    "startCol" : 104,
+                    "endLine" : 116,
+                    "endCol" : 112
+                  }
+                },
+                "span" : {
+                  "startLine" : 116,
+                  "startCol" : 79,
+                  "endLine" : 116,
+                  "endCol" : 112
+                }
+              },
+              "right" : {
+                "kind" : "BinaryOp",
+                "op" : "=",
+                "left" : {
+                  "kind" : "FieldAccess",
+                  "base" : {
+                    "kind" : "Index",
+                    "base" : {
+                      "kind" : "Identifier",
+                      "name" : "payments",
+                      "span" : {
+                        "startLine" : 116,
+                        "startCol" : 117,
+                        "endLine" : 116,
+                        "endCol" : 125
+                      }
+                    },
+                    "index" : {
+                      "kind" : "Identifier",
+                      "name" : "pid",
+                      "span" : {
+                        "startLine" : 116,
+                        "startCol" : 126,
+                        "endLine" : 116,
+                        "endCol" : 129
+                      }
+                    },
+                    "span" : {
+                      "startLine" : 116,
+                      "startCol" : 117,
+                      "endLine" : 116,
+                      "endCol" : 130
+                    }
+                  },
+                  "field" : "status",
+                  "span" : {
+                    "startLine" : 116,
+                    "startCol" : 117,
+                    "endLine" : 116,
+                    "endCol" : 137
+                  }
+                },
+                "right" : {
+                  "kind" : "Identifier",
+                  "name" : "CAPTURED",
+                  "span" : {
+                    "startLine" : 116,
+                    "startCol" : 140,
+                    "endLine" : 116,
+                    "endCol" : 148
+                  }
+                },
+                "span" : {
+                  "startLine" : 116,
+                  "startCol" : 117,
+                  "endLine" : 116,
+                  "endCol" : 148
+                }
+              },
+              "span" : {
+                "startLine" : 116,
+                "startCol" : 79,
+                "endLine" : 116,
+                "endCol" : 148
+              }
+            },
             "span" : {
               "startLine" : 116,
               "startCol" : 56,
               "endLine" : 116,
-              "endCol" : 78
+              "endCol" : 148
             }
           },
           "span" : {
             "startLine" : 116,
             "startCol" : 4,
             "endLine" : 116,
-            "endCol" : 78
+            "endCol" : 148
           }
         },
         {
@@ -9772,41 +9900,131 @@
           "to" : "RETURNED",
           "via" : "ProcessReturn",
           "guard" : {
-            "kind" : "Call",
-            "callee" : {
-              "kind" : "Identifier",
-              "name" : "withinReturnWindow",
+            "kind" : "BinaryOp",
+            "op" : "and",
+            "left" : {
+              "kind" : "BinaryOp",
+              "op" : "!=",
+              "left" : {
+                "kind" : "Identifier",
+                "name" : "delivered_at",
+                "span" : {
+                  "startLine" : 118,
+                  "startCol" : 57,
+                  "endLine" : 118,
+                  "endCol" : 69
+                }
+              },
+              "right" : {
+                "kind" : "NoneLit",
+                "span" : {
+                  "startLine" : 118,
+                  "startCol" : 73,
+                  "endLine" : 118,
+                  "endCol" : 77
+                }
+              },
               "span" : {
                 "startLine" : 118,
                 "startCol" : 57,
                 "endLine" : 118,
-                "endCol" : 75
+                "endCol" : 77
               }
             },
-            "args" : [
-              {
-                "kind" : "Identifier",
-                "name" : "order_id",
+            "right" : {
+              "kind" : "BinaryOp",
+              "op" : "<=",
+              "left" : {
+                "kind" : "BinaryOp",
+                "op" : "-",
+                "left" : {
+                  "kind" : "Call",
+                  "callee" : {
+                    "kind" : "Identifier",
+                    "name" : "now",
+                    "span" : {
+                      "startLine" : 118,
+                      "startCol" : 82,
+                      "endLine" : 118,
+                      "endCol" : 85
+                    }
+                  },
+                  "args" : [
+                  ],
+                  "span" : {
+                    "startLine" : 118,
+                    "startCol" : 82,
+                    "endLine" : 118,
+                    "endCol" : 87
+                  }
+                },
+                "right" : {
+                  "kind" : "Identifier",
+                  "name" : "delivered_at",
+                  "span" : {
+                    "startLine" : 118,
+                    "startCol" : 90,
+                    "endLine" : 118,
+                    "endCol" : 102
+                  }
+                },
                 "span" : {
                   "startLine" : 118,
-                  "startCol" : 76,
+                  "startCol" : 82,
                   "endLine" : 118,
-                  "endCol" : 84
+                  "endCol" : 102
                 }
+              },
+              "right" : {
+                "kind" : "Call",
+                "callee" : {
+                  "kind" : "Identifier",
+                  "name" : "days",
+                  "span" : {
+                    "startLine" : 118,
+                    "startCol" : 106,
+                    "endLine" : 118,
+                    "endCol" : 110
+                  }
+                },
+                "args" : [
+                  {
+                    "kind" : "IntLit",
+                    "value" : 30,
+                    "span" : {
+                      "startLine" : 118,
+                      "startCol" : 111,
+                      "endLine" : 118,
+                      "endCol" : 113
+                    }
+                  }
+                ],
+                "span" : {
+                  "startLine" : 118,
+                  "startCol" : 106,
+                  "endLine" : 118,
+                  "endCol" : 114
+                }
+              },
+              "span" : {
+                "startLine" : 118,
+                "startCol" : 82,
+                "endLine" : 118,
+                "endCol" : 114
               }
-            ],
+            },
             "span" : {
               "startLine" : 118,
               "startCol" : 57,
               "endLine" : 118,
-              "endCol" : 85
+              "endCol" : 114
             }
           },
           "span" : {
             "startLine" : 118,
             "startCol" : 4,
             "endLine" : 118,
-            "endCol" : 85
+            "endCol" : 114
           }
         }
       ],

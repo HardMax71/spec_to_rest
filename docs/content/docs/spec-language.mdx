@@ -153,14 +153,21 @@ backend, particularly format predicates in [Dafny](/synth/realizability).
 
 A `transition` names an entity and an enum-valued field, then lists changes such as
 `Available -> OnLoan via Borrow`. An optional `when` introduces a guard.
+It can use service names, the current entity's fields, `self` and the inputs
+of the operation named by `via`. For example, `when amount = total` compares
+the payment input with the order's total. Operation outputs and parameters
+from other operations are out of scope. Resolving those names does not yet
+guarantee [guard enforcement](/roadmap#verification-capabilities).
+
 `temporal` introduces a named temporal expression. Read the
 [encoding guide](/pipelines/verification/encoding) before interpreting `always` or
 `eventually` as statements about an execution.
 
 ## Structural lints
 
-`vowfox check <file>.spec` runs seven solver-free structural lints over the IR after parsing
-succeeds. Each diagnostic carries a stable code; warnings allow exit `0`, errors cause exit `1`.
+`vowfox check <file>.spec` runs seven structural lints after parsing succeeds.
+The same checks run before verification, compilation and drift detection.
+Each lint has a stable code. Warnings allow exit `0`, errors cause exit `1`.
 
 | Code | Level   | What it catches                                                                       |
 |------|---------|---------------------------------------------------------------------------------------|

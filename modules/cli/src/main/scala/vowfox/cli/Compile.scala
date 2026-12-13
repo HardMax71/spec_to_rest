@@ -10,7 +10,6 @@ import vowfox.codegen.migration.Dialect
 import vowfox.codegen.migration.Revision
 import vowfox.codegen.migration.SchemaDiff
 import vowfox.convention.Classify
-import vowfox.convention.Validate
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
@@ -79,13 +78,9 @@ object Compile:
     downgradeNotice *> warnIfStrictWithoutTests *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: CompileOptions, log: Logger): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log): ir =>
-      val routeDiags = Validate.validateRoutes(ir) ++ Validate.validateSecurity(ir)
+    Check.withValidatedIR(specFile, log): (ir, _) =>
       val gate =
-        if routeDiags.nonEmpty then
-          IO.delay(routeDiags.foreach(d => log.error(Check.renderConv(specFile, d))))
-            .as(ExitStatus.Violations)
-        else if opts.ignoreVerify then
+        if opts.ignoreVerify then
           IO.delay(log.warn("proceeding without verification (--ignore-verify)"))
             .as(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log)

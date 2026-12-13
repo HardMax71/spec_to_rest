@@ -50,7 +50,7 @@ service TodoList {
     TODO        -> IN_PROGRESS  via StartWork
     TODO        -> ARCHIVED     via Archive
     IN_PROGRESS -> DONE         via Complete
-    IN_PROGRESS -> TODO         via PauseWork
+
     DONE        -> ARCHIVED     via Archive
     DONE        -> IN_PROGRESS  via Reopen     when updated_at > completed_at
   }

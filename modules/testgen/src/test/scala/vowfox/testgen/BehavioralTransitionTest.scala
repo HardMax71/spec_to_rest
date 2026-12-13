@@ -128,7 +128,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
   // ---------- M5.9 PR #154 review fixes ----------
 
   test("M5.9 fix D: unknown-via skip uses viaName (not TransitionDecl name) as operation"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    loadProfiled("fixtures/lint/l02_unresolved_via.spec").map: profiled =>
       val out     = Behavioral.emitFor(profiled)
       val pwSkips = out.skips.filter(s => s.kind == "transition[PauseWork]")
       assert(pwSkips.nonEmpty, s"expected PauseWork transition skip; got skips=${out.skips}")
@@ -187,9 +187,9 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
         s"expected RecordPayment positive skip; got=${out.skips.map(s => s.operation -> s.kind)}"
       )
       assert(
-        rpPositiveSkip.get.reason.contains("paymentCaptured") &&
+        rpPositiveSkip.get.reason.contains("amount = total") &&
           rpPositiveSkip.get.reason.contains("seed-dict recognizer"),
-        s"reason should cite paymentCaptured + recognizer doc pointer; got=${rpPositiveSkip.get.reason}"
+        s"reason should cite amount = total + recognizer doc pointer; got=${rpPositiveSkip.get.reason}"
       )
       assert(
         !rpPositiveSkip.get.reason.contains("#155") &&

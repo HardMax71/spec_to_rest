@@ -4821,19 +4821,6 @@
         },
         {
           "kind" : "TransitionRule",
-          "from" : "IN_PROGRESS",
-          "to" : "TODO",
-          "via" : "PauseWork",
-          "guard" : null,
-          "span" : {
-            "startLine" : 53,
-            "startCol" : 4,
-            "endLine" : 53,
-            "endCol" : 45
-          }
-        },
-        {
-          "kind" : "TransitionRule",
           "from" : "DONE",
           "to" : "ARCHIVED",
           "via" : "Archive",

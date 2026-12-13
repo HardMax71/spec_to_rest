@@ -110,12 +110,12 @@ service OrderService {
 
     DRAFT      -> PLACED     via PlaceOrder
     DRAFT      -> CANCELLED  via CancelOrder
-    PLACED     -> PAID       via RecordPayment     when paymentCaptured(order_id)
+    PLACED     -> PAID       via RecordPayment     when amount = total
     PLACED     -> CANCELLED  via CancelOrder
     PAID       -> SHIPPED    via ShipOrder
-    PAID       -> CANCELLED  via CancelOrder       when refundIssued(order_id)
+    PAID       -> CANCELLED  via CancelOrder       when some pid in payments | payments[pid].order_id = order_id and payments[pid].status = CAPTURED
     SHIPPED    -> DELIVERED  via ConfirmDelivery
-    DELIVERED  -> RETURNED   via ProcessReturn      when withinReturnWindow(order_id)
+    DELIVERED  -> RETURNED   via ProcessReturn      when delivered_at != none and now() - delivered_at <= days(30)
   }
 
   // --- Operations ---

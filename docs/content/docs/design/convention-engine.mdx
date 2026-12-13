@@ -159,9 +159,9 @@ properties, missing required qualifiers, invalid values and duplicate rules.
 For headers, partial indexes and field strategies the qualifier is part of
 the identity. Two headers with different names are separate settings.
 
-Both `check` and `compile` validate routes and security declarations.
-`compile` runs the verification gate by default. Run `check` as well for
-the full override checks and structural lints.
+The same validation runs in `check`, `verify`, `compile` and `diff`. It includes
+override, route and security checks alongside the structural lints. Fix errors
+here first. The solver runs only after these checks succeed.
 
 - A placeholder must name an input and may occur only once in the path.
 - `/health`, `/ready`, `/metrics`, `/admin` and paths under any of those roots

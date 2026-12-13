@@ -32,8 +32,11 @@ vowfox inspect library-loans.spec
 vowfox inspect --format dafny-prompt --operation Borrow library-loans.spec
 ```
 
-`check` runs the [structural lints](/spec-language#structural-lints). Run it even if
-you plan to verify. The commands perform different checks. `inspect --format` (`-f`)
+Use `check` for fast feedback while editing. It runs the same [structural
+lints](/spec-language#structural-lints) and convention checks as `verify`, `compile`
+and `diff`, then stops before calling a solver.
+
+`inspect --format` (`-f`)
 accepts `summary` (default), `json`, `ir`, `dafny` and `dafny-prompt`. The operation
 filter applies to the prompt. Inspecting a prompt does not contact a model.
 
@@ -71,7 +74,7 @@ or `mysql`. The language follows from the framework. An explicit `--lang` must m
 
 Both commands support `--no-tests` to omit generated conformance suites and
 `--ignore-verify` to bypass the [verification gate](/pipelines/verification/compile-gate).
-The latter leaves the result unverified.
+The latter skips the solver checks. An undefined name or an invalid convention still stops either command.
 
 | Compile option | When to use it |
 | --- | --- |
