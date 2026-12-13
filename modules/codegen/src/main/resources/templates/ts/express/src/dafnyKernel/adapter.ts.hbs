@@ -4,6 +4,10 @@ import BigNumber from 'bignumber.js';
 // @ts-expect-error generated Dafny kernel ships without type declarations
 import kernel from './kernel.cjs';
 
+{{#if usesClock}}
+export const withOperationTime = kernel.withOperationTime as <T>(body: () => T) => T;
+
+{{/if}}
 interface DafnySeq {
   toVerbatimString(asLiteral: boolean): string;
 }

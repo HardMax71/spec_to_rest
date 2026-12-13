@@ -19,6 +19,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 {{/if}}
 {{#if serviceImports.needsDafnyKernel}}
+{{#if serviceImports.usesClock}}
+from app.dafny_kernel._externs import with_operation_time
+{{/if}}
 from app.dafny_kernel.module_ import default__ as _dafny_kernel
 {{/if}}
 {{#if serviceImports.needsModelImport}}
@@ -54,6 +57,9 @@ class {{entity.entityName}}Service:
 
 {{/unless}}
 {{#if this.dafnyMethod}}
+{{#if ../serviceImports.usesClock}}
+    @with_operation_time
+{{/if}}
 {{#if this.kernelHandlerParams.length}}
     async def {{this.handlerName}}(
         self,
