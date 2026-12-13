@@ -326,7 +326,9 @@ lazy val arch = (project in file("modules/arch"))
     coverageEnabled := false,
     libraryDependencies ++= Seq(
       slf4jApi               % Test,
-      "com.tngtech.archunit" % "archunit" % "1.3.0" % Test
+      "com.tngtech.archunit" % "archunit"     % "1.3.0"  % Test,
+      "org.scalameta"       %% "scalameta"    % "4.15.2" % Test,
+      "org.apache.commons"   % "commons-text" % "1.15.0" % Test
     ) ++ commonMainDeps ++ commonTestDeps
   )
 
@@ -350,3 +352,5 @@ lazy val root = (project in file("."))
     name           := "vowfox-root",
     publish / skip := true
   )
+
+addCommandAlias("sourceQuality", "arch/Test/runMain vowfox.arch.SourceQuality")
