@@ -750,3 +750,48 @@ class CliSmokeTest extends CatsEffectSuite:
           assertEquals(prodAfter, userMarker, s"$prod must be preserved")
           assert(baseAfter != "garbage", s"$base must be regenerated")
           assert(overrideAfter != "garbage", s"$overrideEx must be regenerated")
+
+  test("an impossible result is visible in JSON and VC dumps and blocks generation"):
+    tempOutPath.use: dir =>
+      val spec    = dir.resolve("post.spec")
+      val output  = dir.resolve("generated")
+      val report  = dir.resolve("report.json")
+      val queries = dir.resolve("queries")
+      val opts = VerifyOptions(
+        30_000L,
+        false,
+        None,
+        dumpVc = Some(queries.toString),
+        jsonOut = Some(report.toString)
+      )
+      for
+        _ <- IO.blocking:
+               java.nio.file.Files.createDirectories(dir)
+               java.nio.file.Files.writeString(
+                 spec,
+                 """service Counter {
+              |  state { n: Int }
+              |  operation SetCounter {
+              |    input: amount: Int
+              |    requires: amount >= 0
+              |    ensures:
+              |      n' = 0
+              |      n' = amount
+              |  }
+              |}""".stripMargin
+               )
+        _ <- Verify.run(spec.toString, opts, log).assertEquals(ExitStatus.Violations)
+        _ <- Compile.run(
+               spec.toString,
+               CompileOptions("python-fastapi-postgres", output.toString),
+               log
+             ).assertEquals(ExitStatus.Violations)
+        _ <- IO.blocking:
+               assert(!java.nio.file.Files.exists(output))
+               assert(java.nio.file.Files.readString(report).contains("missing_result"))
+               assert(java.nio.file.Files.readString(queries.resolve("SetCounter.realizable.smt2"))
+                 .contains("(not (exists"))
+               assert(java.nio.file.Files.readString(queries.resolve("verdicts.json")).contains(
+                 "SetCounter.realizable"
+               ))
+      yield ()

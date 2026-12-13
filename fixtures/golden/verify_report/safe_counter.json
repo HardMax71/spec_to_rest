@@ -85,6 +85,44 @@
       "diagnostic" : null
     },
     {
+      "id" : "Decrement.realizable",
+      "kind" : "realizability",
+      "tool" : "z3",
+      "trust" : "sound",
+      "operationName" : "Decrement",
+      "invariantName" : null,
+      "status" : "sat",
+      "durationMs" : 0.0,
+      "detail" : null,
+      "sourceSpans" : [
+        {
+          "startLine" : 14,
+          "startCol" : 2,
+          "endLine" : 20,
+          "endCol" : 3
+        },
+        {
+          "startLine" : 16,
+          "startCol" : 6,
+          "endLine" : 16,
+          "endCol" : 15
+        },
+        {
+          "startLine" : 19,
+          "startCol" : 6,
+          "endLine" : 19,
+          "endCol" : 24
+        },
+        {
+          "startLine" : 22,
+          "startCol" : 2,
+          "endLine" : 23,
+          "endCol" : 14
+        }
+      ],
+      "diagnostic" : null
+    },
+    {
       "id" : "Decrement.preserves.countNonNegative",
       "kind" : "preservation",
       "tool" : "z3",
@@ -164,6 +202,44 @@
           "startCol" : 6,
           "endLine" : 8,
           "endCol" : 10
+        },
+        {
+          "startLine" : 22,
+          "startCol" : 2,
+          "endLine" : 23,
+          "endCol" : 14
+        }
+      ],
+      "diagnostic" : null
+    },
+    {
+      "id" : "Increment.realizable",
+      "kind" : "realizability",
+      "tool" : "z3",
+      "trust" : "sound",
+      "operationName" : "Increment",
+      "invariantName" : null,
+      "status" : "sat",
+      "durationMs" : 0.0,
+      "detail" : null,
+      "sourceSpans" : [
+        {
+          "startLine" : 6,
+          "startCol" : 2,
+          "endLine" : 12,
+          "endCol" : 3
+        },
+        {
+          "startLine" : 8,
+          "startCol" : 6,
+          "endLine" : 8,
+          "endCol" : 10
+        },
+        {
+          "startLine" : 11,
+          "startCol" : 6,
+          "endLine" : 11,
+          "endCol" : 24
         },
         {
           "startLine" : 22,

@@ -89,7 +89,7 @@ class ParallelTest extends CatsEffectSuite:
       )
       assertEquals(par.ok, serial.ok)
 
-  test("CheckPlan enumerates 1 global + 2N op checks + N*M preservation + T temporals"):
+  test("CheckPlan enumerates 1 global + 3N op checks + N*M preservation + T temporals"):
     val cfg = VerificationConfig(timeoutMs = 30_000L, maxParallel = 1)
     for
       ir     <- SpecFixtures.loadIR("url_shortener")
@@ -100,8 +100,8 @@ class ParallelTest extends CatsEffectSuite:
       val t = svcTemporals(ir).size
       assertEquals(
         report.checks.size,
-        1 + 2 * n + n * m + t,
-        "expected formula 1 + 2N + N*M + T to match plan enumeration"
+        1 + 3 * n + n * m + t,
+        "expected formula 1 + 3N + N*M + T to match plan enumeration"
       )
 
   test("runConsistencyChecks returns an IO that is referentially transparent"):

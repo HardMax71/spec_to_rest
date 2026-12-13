@@ -160,11 +160,30 @@ object Translator:
       inv: invariant_decl,
       scope: Int
   ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
+    transition(ir, op, Some(inv), scope)
+
+  def translateOperationFeasibility(
+      ir: service_ir,
+      op: operation_decl,
+      scope: Int
+  ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
+    transition(ir, op, None, scope)
+
+  private def transition(
+      ir: service_ir,
+      op: operation_decl,
+      target: Option[invariant_decl],
+      scope: Int
+  ): IO[Either[VerifyError.AlloyTranslator, AlloyModule]] =
     IO.delay {
       boundary:
-        val preCtx  = buildCtxWithInputs(ir, op)
-        val postCtx = preCtx.copy(postStateSig = "StatePost")
-        val sigs    = buildPreservationSigs(preCtx)
+        val preCtx = buildCtxWithInputs(ir, op)
+        // The singleton Inputs signature binds all operation parameters for a transition.
+        // Outputs are only visible when rendering ensures.
+        val outputs = operOutputs(op).map(p => prmName(p) -> prmType(p))
+        val postCtx =
+          preCtx.copy(postStateSig = "StatePost", inputFields = preCtx.inputFields ++ outputs)
+        val sigs = buildPreservationSigs(postCtx)
 
         val invariantsPre = svcInvariants(ir).zipWithIndex.map {
           case (preInv, idx) =>
@@ -188,18 +207,20 @@ object Translator:
               )
           }
 
-        val postStateCtx  = preCtx.copy(currentStateSig = "StatePost")
-        val invariantName = invName(inv).getOrElse("invariant")
-        val postViolation = AlloyFact(
-          Some(s"${invariantName}_violated_post"),
-          s"not (${renderExpr(postStateCtx, invBody(inv))})",
-          invSpan(inv)
-        )
-
+        val postStateCtx = preCtx.copy(currentStateSig = "StatePost")
+        val postViolation = target.map: inv =>
+          val name = invName(inv).getOrElse("invariant")
+          AlloyFact(
+            Some(s"${name}_violated_post"),
+            s"not (${renderExpr(postStateCtx, invBody(inv))})",
+            invSpan(inv)
+          )
         val allFacts =
           serviceFacts(preCtx) ++ invariantsPre ++ opRequiresFacts ++ ensuresFacts ++
-            frameFacts ++ serviceFacts(postStateCtx) :+ postViolation
-        val cmdName = s"${operName(op)}_preserves_$invariantName"
+            frameFacts ++ serviceFacts(postStateCtx) ++ postViolation
+        val suffix =
+          target.fold("feasible")(inv => "preserves_" + invName(inv).getOrElse("invariant"))
+        val cmdName = s"${operName(op)}_$suffix"
         Right(AlloyModule(
           name = sanitizeName(svcName(ir)),
           sigs = sigs,

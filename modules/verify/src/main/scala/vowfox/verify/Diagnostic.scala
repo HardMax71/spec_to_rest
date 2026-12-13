@@ -5,7 +5,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 enum DiagnosticCategory derives CanEqual:
   case ContradictoryInvariants, UnsatisfiablePrecondition, UnreachableOperation,
     InvariantViolationByOperation, SolverTimeout, TranslatorLimitation, BackendError,
-    SoundnessLimitation
+    SoundnessLimitation, MissingResult, InfeasibleContract
 
 object DiagnosticCategory:
   def token(c: DiagnosticCategory): String = c match
@@ -17,6 +17,8 @@ object DiagnosticCategory:
     case TranslatorLimitation          => "translator_limitation"
     case BackendError                  => "backend_error"
     case SoundnessLimitation           => "soundness_limitation"
+    case MissingResult                 => "missing_result"
+    case InfeasibleContract            => "infeasible_contract"
 
 enum DiagnosticLevel derives CanEqual:
   case Error, Warning
@@ -66,7 +68,8 @@ object Diagnostic:
       case DiagnosticCategory.SolverTimeout        => solverTimeoutSuggestion(ctx)
       case DiagnosticCategory.TranslatorLimitation => suggestionFor(category)
       case DiagnosticCategory.BackendError         => suggestionFor(category)
-      case DiagnosticCategory.SoundnessLimitation  => suggestionFor(category)
+      case DiagnosticCategory.SoundnessLimitation | DiagnosticCategory
+            .MissingResult | DiagnosticCategory.InfeasibleContract => suggestionFor(category)
     raw.map(cap)
 
   def suggestionFor(category: DiagnosticCategory): Option[String] = category match
@@ -97,6 +100,10 @@ object Diagnostic:
     case DiagnosticCategory.BackendError =>
       Some(
         "The solver crashed on this check. Re-run with --verbose; if reproducible, file an issue including the --dump-smt output."
+      )
+    case DiagnosticCategory.MissingResult | DiagnosticCategory.InfeasibleContract =>
+      Some(
+        "Check the postconditions together with output refinements, facts and fields that must stay unchanged."
       )
     case DiagnosticCategory.SoundnessLimitation =>
       Some(
