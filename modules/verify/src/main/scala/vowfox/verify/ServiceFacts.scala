@@ -14,7 +14,8 @@ private[verify] object ServiceFacts:
   def spans(ir: service_ir): List[span_t] = svcFacts(ir).flatMap(fctSpan)
 
   def constraints(ir: service_ir): String =
-    if svcFacts(ir).isEmpty then "invariants"
+    if svcFacts(ir).isEmpty && svcInvariants(ir).isEmpty then "state constraints"
+    else if svcFacts(ir).isEmpty then "invariants"
     else if svcInvariants(ir).isEmpty then "service facts"
     else "service facts and invariants"
 

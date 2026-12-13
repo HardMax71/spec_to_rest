@@ -106,7 +106,9 @@ object Diagnostic:
   private def contradictoryInvariantsSuggestion(ctx: SuggestionContext): Option[String] =
     val names = invariantDisplayNames(ctx.ir)
     val facts = ServiceFacts.contributingNames(ctx.ir, ctx.coreSpans)
-    if facts.nonEmpty then
+    if facts.nonEmpty && ctx.coreSpans.isEmpty then
+      Some("Run with --explain to locate the conflicting service constraints.")
+    else if facts.nonEmpty then
       val invs = if names.isEmpty then "" else s" and invariants (${formatNameList(names, 3)})"
       Some(
         s"Check the service facts (${formatNameList(facts, 3)})$invs. No state satisfies all these constraints."
