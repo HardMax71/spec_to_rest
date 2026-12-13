@@ -4,6 +4,9 @@ import munit.CatsEffectSuite
 
 class DafnyOutputParserTest extends CatsEffectSuite:
 
+  private val checked    = DafnyOutputParser.MethodResult("Increment (correctness)", "Correct", Nil)
+  private val unresolved = DafnyOutputParser.MethodResult("Other (correctness)", "Errors", Nil)
+
   private val source =
     """method Increment(st: ServiceState)
       |  requires ServiceStateInv(st)
@@ -46,6 +49,18 @@ class DafnyOutputParserTest extends CatsEffectSuite:
     assertEquals(e.line, Some(3))
     assertEquals(e.column, Some(10))
     assertEquals(e.relatedClause, Some("ensures st.count == old(st.count) + 1"))
+
+    assert(e.diagnostic.contains(e.message))
+    assert(e.diagnostic.contains("ensures st.count == old(st.count) + 1"))
+
+  test("a failed batch does not single out its first assertion"):
+    val first      = VerifierError("assertion_failure", "assertion might not hold", Some(7))
+    val second     = VerifierError("postcondition_violation", "ensures clause might not hold", Some(3))
+    val failed     = checked.copy(outcome = "Errors", errors = List(first, second))
+    val run        = VerifierRun(List(failed), "", "", 4, 0L)
+    val diagnostic = run.diagnostic(first)
+    assert(diagnostic.contains(failed.name))
+    assert(!diagnostic.contains("line 7"))
 
   test("classifies via assertion description"):
     val descriptions = List(
@@ -177,6 +192,20 @@ class DafnyOutputParserTest extends CatsEffectSuite:
     assertEquals(correctness.errors.length, 2, "noise filtered out")
     assertEquals(correctness.errors.map(_.category).distinct, List("postcondition_violation"))
     assertEquals(correctness.errors.map(_.line), List(Some(9), Some(10)))
+
+  List(
+    ("target verified", List(checked), 0, true),
+    ("only well-formed", List(checked.copy(name = "Increment (well-formedness)")), 0, false),
+    ("nonzero exit after success", List(checked), 4, false),
+    ("failed placeholder", List(checked, unresolved), 4, true),
+    ("placeholder timeout", List(checked, unresolved.copy(outcome = "TimeOut")), 4, false),
+    ("failed helper", List(checked, unresolved.copy(name = "Helper (correctness)")), 4, false),
+    ("bad contract", List(checked, unresolved.copy(name = "Other (well-formedness)")), 4, false)
+  ).foreach: (label, methods, exit, expected) =>
+    test(s"implementation verification: $label"):
+      val skeleton = source + "\nmethod Other() { }"
+      val result   = VerifierRun(methods, "", "", exit, 0L)
+      assertEquals(result.implementationErrors(skeleton, Set("Increment")).isEmpty, expected)
 
   private def quoted(s: String): String =
     "\"" + s.replace("\"", "\\\"") + "\""

@@ -33,11 +33,27 @@ model name, temperature and prompt version. Match `--synthesis-model` and
 `--synthesis-temperature` to the run that produced the entry. A fallback
 run can succeed on a different model from the first one tried.
 
-A helper can change without changing a method that calls it. The key does
-not include every surrounding definition or the Dafny version. Translation
-uses `--no-verify`. Use a fresh cache and verify the bodies again when you
-change dependencies or the toolchain. Treat cached bodies as source code and
-review them before building.
+The key locates a candidate. It cannot tell whether a helper or an invariant
+changed. A verification run rechecks a cache hit with the selected Dafny
+executable and current definitions. A successful hit takes zero model
+iterations and incurs no new provider charge.
+
+When there are verified bodies to reuse, compilation checks the assembled
+program before translation. Each body
+loaded as verified needs a successful correctness result. A failure in a
+helper also stops the build. Direct operations and missing bodies can leave
+empty methods in the Dafny file. The compiler ignores their body failures
+but still checks the surrounding contracts. The final translation uses
+`--no-verify` on that same source. A build containing only fallback skeletons
+skips the proof step.
+
+Each step has a 60-second timeout by default. Larger services may need more
+time. For example, the ecommerce builds use `--dafny-translate-timeout 300`.
+
+Older entries follow the same rule. A stale body that fails verification
+stops the build before files are emitted. Review the failing contract and
+replace the entry with `synth accept` or use a fresh cache. Treat cache
+contents as source code and review them before use.
 
 ## When a candidate fails
 

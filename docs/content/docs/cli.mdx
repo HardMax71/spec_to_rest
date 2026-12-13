@@ -79,7 +79,7 @@ The latter leaves the result unverified.
 | `--strict-strategies` | Fail on an incomplete test strategy without an override. Requires tests to have an effect. |
 | `--with-synthesis` | Translate previously verified cached bodies during generation. |
 | `--synthesis-model`, `--synthesis-temperature`, `--synthesis-cache-dir` | Match the earlier synthesis run. |
-| `--dafny-bin`, `--dafny-translate-timeout` | Select Dafny and the translation timeout in seconds. |
+| `--dafny-bin`, `--dafny-translate-timeout` | Select Dafny and the timeout in seconds for each verification and translation step during compilation. |
 | `--synthesis-partial`, `--allow-skeletons` | Explicitly permit [incomplete output](/synth/compile-and-fallback). |
 
 `diff` exits nonzero for drift. It has no synthesis flags. Use `compile --dry-run`

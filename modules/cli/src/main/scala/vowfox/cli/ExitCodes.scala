@@ -55,6 +55,7 @@ object ExitStatus:
     case _: CegisOutcome.Verified => Ok
     case CegisOutcome.Aborted(reason, _, _) =>
       reason match
+        case _: AbortReason.CachedBodyRejected     => Violations
         case _: AbortReason.BudgetExhausted        => Violations
         case _: AbortReason.StuckOnSameError       => Violations
         case _: AbortReason.ResponseUnparseable    => Translator

@@ -238,7 +238,10 @@ object Main
       .option[String]("dafny-bin", "path to dafny binary (defaults to $DAFNY_BIN or PATH)")
       .orNone
     val compileTranslateTimeout = Opts
-      .option[Int]("dafny-translate-timeout", "wall-clock timeout for `dafny translate` (seconds)")
+      .option[Int](
+        "dafny-translate-timeout",
+        "timeout in seconds per step for Dafny verification and translation"
+      )
       .withDefault(60)
       .mapValidated: n =>
         if n > 0 then cats.data.Validated.valid(n)

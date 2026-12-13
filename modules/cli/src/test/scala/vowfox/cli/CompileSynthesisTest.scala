@@ -115,8 +115,8 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("--allow-skeletons + skeletons cache populated → compile succeeds with warning"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_)  => IO.unit
-      case Right(_) => runAllowSkeletonsHappyPath()
+      case Left(reason) => IO(assume(false, reason))
+      case Right(_)     => runAllowSkeletonsHappyPath()
 
   private def seedSkeletonCache(skeletonsRoot: Path): IO[Unit] =
     for
@@ -188,8 +188,8 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("--with-synthesis for go-chi translates + emits a kernel-routed Go project"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_)  => IO.unit
-      case Right(_) => runGoSynthesisHappyPath()
+      case Left(reason) => IO(assume(false, reason))
+      case Right(_)     => runGoSynthesisHappyPath()
 
   private def runGoSynthesisHappyPath(): IO[Unit] =
     withTempDir: dir =>
@@ -225,8 +225,8 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("--with-synthesis for ts-express translates + emits a kernel-routed TS project"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_)  => IO.unit
-      case Right(_) => runTsSynthesisHappyPath()
+      case Left(reason) => IO(assume(false, reason))
+      case Right(_)     => runTsSynthesisHappyPath()
 
   private def runTsSynthesisHappyPath(): IO[Unit] =
     withTempDir: dir =>
@@ -259,6 +259,46 @@ class CompileSynthesisTest extends CatsEffectSuite:
               s"service should route Shorten through the kernel — got:\n${Files.readString(service)}"
             )
           }
+
+  test("compile rechecks an accepted body against the current invariant before writing"):
+    DafnyCli.resolveBinary(None).flatMap:
+      case Left(reason) => IO(assume(false, reason))
+      case Right(binary) =>
+        withTempDir: dir =>
+          val spec    = Paths.get("docs/public/examples/library-loans.spec")
+          val body    = dir.resolve("borrow-body.dfy")
+          val changed = dir.resolve("changed.spec")
+          val cache   = Some(dir.resolve("cache").toString)
+          val good = baseOpts(dir.resolve("valid").toString, cache).copy(
+            synthesisPartial = true,
+            dafnyBin = Some(binary)
+          )
+          val bad = good.copy(outDir = dir.resolve("invalid").toString)
+          for
+            _ <- IO.blocking:
+                   Files.writeString(
+                     body,
+                     "loan := Loan(copy, reader);\nst.loans := st.loans[copy := loan];"
+                   )
+                   val source = Files.readString(spec)
+                   Files.writeString(
+                     changed,
+                     source.replace("c in copies and", "c != 7 and c in copies and")
+                   )
+            accept = SynthAcceptOptions(
+                       "Borrow",
+                       body.toString,
+                       good.synthesisModel,
+                       good.synthesisTemperature,
+                       cache,
+                       Some(binary),
+                       60
+                     )
+            _ <- Synth.runAccept(spec.toString, accept, log).assertEquals(ExitStatus.Ok)
+            _ <- Compile.run(spec.toString, good, log).assertEquals(ExitStatus.Ok)
+            _ <- Compile.run(changed.toString, bad, log).assertEquals(ExitStatus.Violations)
+            _ <- IO.blocking(Files.exists(Paths.get(bad.outDir))).assertEquals(false)
+          yield ()
 
   test("--allow-skeletons but no skeletons either → still fails with helpful error"):
     withTempDir: dir =>

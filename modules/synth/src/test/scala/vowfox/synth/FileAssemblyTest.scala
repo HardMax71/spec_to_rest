@@ -68,8 +68,11 @@ class FileAssemblyTest extends CatsEffectSuite:
       .spliceAll(
         skeleton,
         Map(
-          "Increment" -> FileAssembly.MethodPart("st.count := st.count + 1;"),
-          "Reset"     -> FileAssembly.MethodPart("st.count := 0;")
+          "Increment" -> FileAssembly.MethodPart(
+            "st.count := st.count + 1;",
+            outcome = CacheOutcome.Verified
+          ),
+          "Reset" -> FileAssembly.MethodPart("st.count := 0;", outcome = CacheOutcome.Verified)
         )
       )
       .getOrElse(fail("spliceAll failed"))
@@ -80,7 +83,8 @@ class FileAssemblyTest extends CatsEffectSuite:
   test("spliceAll injects a part's helper declarations before its method"):
     val part = FileAssembly.MethodPart(
       body = "st.count := Bump(st.count);",
-      helpers = "function Bump(n: int): int { n + 1 }"
+      helpers = "function Bump(n: int): int { n + 1 }",
+      outcome = CacheOutcome.Verified
     )
     val r = FileAssembly
       .spliceAll(skeleton, Map("Increment" -> part))
@@ -96,8 +100,8 @@ class FileAssemblyTest extends CatsEffectSuite:
     val r = FileAssembly.spliceAll(
       skeleton,
       Map(
-        "Increment" -> FileAssembly.MethodPart("ok;"),
-        "Ghost"     -> FileAssembly.MethodPart("no;")
+        "Increment" -> FileAssembly.MethodPart("ok;", outcome = CacheOutcome.Verified),
+        "Ghost"     -> FileAssembly.MethodPart("no;", outcome = CacheOutcome.Verified)
       )
     )
     assert(r.isLeft, s"expected Left, got $r")

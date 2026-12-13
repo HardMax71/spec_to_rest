@@ -270,7 +270,7 @@ object Synth:
                       case Left(backendErr) =>
                         IO.delay(log.error(s"$specFile: dafny failed: $backendErr"))
                           .as(ExitStatus.Backend)
-                      case Right(run) if run.verifiedFor(opName) =>
+                      case Right(run) if run.implementationErrors(skeleton, Set(opName)).isEmpty =>
                         val baseRoot = opts.cacheDir match
                           case Some(pth) => Paths.get(pth)
                           case None      => Cache.defaultRoot(Paths.get(""))
@@ -290,10 +290,10 @@ object Synth:
                       case Right(run) =>
                         IO.delay {
                           run
-                            .errorsFor(opName)
+                            .implementationErrors(skeleton, Set(opName))
                             .foreach(e =>
                               log.error(
-                                s"$opName: ${e.category}${e.line.fold("")(l => s" line $l")}: ${e.message}"
+                                s"$opName: ${e.diagnostic}"
                               )
                             )
                         }.as(ExitStatus.Violations)

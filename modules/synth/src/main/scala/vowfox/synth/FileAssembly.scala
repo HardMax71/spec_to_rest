@@ -8,11 +8,12 @@ object FileAssembly:
 
   final case class SpliceFailure(message: String) derives CanEqual
 
-  // A verified method body plus the helper functions/lemmas the candidate
-  // declared before it. The CEGIS verifier checks body and helpers spliced
-  // together, so consumers must splice the same pair or the body's helper
-  // references dangle (unresolved identifiers at dafny translate).
-  final case class MethodPart(body: String, helpers: String = "") derives CanEqual
+  // Helpers must travel with the body that references them.
+  final case class MethodPart(
+      body: String,
+      helpers: String = "",
+      outcome: CacheOutcome
+  ) derives CanEqual
 
   def spliceAll(
       skeleton: String,

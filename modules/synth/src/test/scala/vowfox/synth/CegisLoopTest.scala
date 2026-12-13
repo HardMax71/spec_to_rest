@@ -231,34 +231,88 @@ class CegisLoopTest extends CatsEffectSuite:
             assert(msg.contains("segfault"))
           case other => fail(s"expected VerifierBackendFailure, got $other")
 
-  test("cache hit short-circuits the loop"):
-    Fixtures.loadHeader("safe_counter", "Increment").flatMap:
-      case (c, h, skel) =>
-        val tmp = java.nio.file.Files.createTempDirectory("cegis-cache-hit")
+  private def withCache(body: Cache => IO[Unit]): IO[Unit] =
+    Fixtures.tempDir("cegis-cache-").use(dir => Cache.make(dir).flatMap(body))
+
+  test("a cache hit rechecks the exact program without a provider call or charge"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      withCache: cache =>
+        val req = SynthRequest(c, h, skel, "claude-sonnet-4-6")
         for
-          provider <- MockProvider.succeeding(validBody, model = "claude-sonnet-4-6")
-          verifier <-
-            MockDafnyVerifier.of(List(Right(correctRun(classificationOperationName(c)))))
+          provider  <- MockProvider.succeeding(validBody, model = req.model)
+          verifier  <- MockDafnyVerifier.of(List.fill(2)(Right(correctRun(h.name))))
           tracker   <- Tracker.empty
-          cache     <- Cache.make(tmp)
           loop       = new CegisLoop(provider, verifier, Some(cache), tracker, CegisBudget.Default)
-          first     <- loop.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
-          second    <- loop.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
+          first     <- loop.run(req)
+          second    <- loop.run(req)
           provCalls <- provider.calls
           verCalls  <- verifier.calls
-        yield
-          first match
-            case _: CegisOutcome.Verified => ()
-            case other                    => fail(s"first run expected Verified, got $other")
-          second match
-            case CegisOutcome.Verified(_, _, iter, _) =>
-              assertEquals(iter, 0, "cache hit reports 0 iterations")
-              assertEquals(provCalls.length, 1, "second run did not call provider")
-              assertEquals(verCalls.length, 1, "second run did not call verifier")
-            case other => fail(s"second run expected Verified, got $other")
-        end for
-    .void
-      *> IO.unit
+          records   <- tracker.all
+        yield (first, second) match
+          case (CegisOutcome.Verified(_, original, _, _), CegisOutcome.Verified(_, replay, 0, _)) =>
+            assertEquals(original, replay)
+            assertEquals(verCalls, List(original, original))
+            assertEquals(provCalls.length, 1)
+            assertEquals(
+              records.lastOption,
+              Some(CallRecord(h.name, req.model, TokenUsage(0, 0), 0.0, cached = true))
+            )
+          case other => fail(s"expected two verified results, got $other")
+
+  List("predicate", "helper", "body", "toolchain", "missing method", "skeleton").foreach: change =>
+    test(s"a cache hit fails closed after a change to the $change"):
+      Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+        withCache: cache =>
+          val req       = SynthRequest(c, h, skel, "claude-sonnet-4-6")
+          val key       = Cache.keyFor(h, req.model, req.temperature)
+          val helper    = "lemma Bad() ensures false {}"
+          val candidate = if change == "helper" then s"$helper\nmethod Increment()" else ""
+          val body      = if change == "body" then "st.count := 0;" else "st.count := st.count + 1;"
+          val kind      = if change == "skeleton" then CacheOutcome.Skeleton else CacheOutcome.Verified
+          val entry =
+            CacheEntry(candidate, body, TokenUsage(10, 5), req.model, SynthPromptVersion, kind)
+          val context = change match
+            case "predicate"      => skel.replace("st.count >= 0", "st.count > 7")
+            case "missing method" => ""
+            case _                => skel
+          val result = change match
+            case "toolchain" => Left("unable to run the selected Dafny")
+            case "helper" => Right(MockDafnyVerifier.run(List(
+                MockDafnyVerifier.correct(h.name),
+                MockDafnyVerifier.errors("Bad (correctness)", List(postcondError))
+              )))
+            case _ => Right(failingRun(h.name, List(postcondError)))
+          for
+            _        <- cache.store(key, entry)
+            provider <- MockProvider.of(Nil)
+            verifier <- MockDafnyVerifier.of(List(result))
+            tracker  <- Tracker.empty
+            loop      = new CegisLoop(provider, verifier, Some(cache), tracker, CegisBudget.Default)
+            outcome  <- loop.run(req.copy(skeleton = context))
+            calls    <- verifier.calls
+            requests <- provider.calls
+          yield
+            assertEquals(requests.length, 0)
+            (change, outcome) match
+              case ("missing method", CegisOutcome.Aborted(_: AbortReason.SpliceFailed, _, _)) =>
+                assertEquals(calls.length, 0)
+              case (
+                    "toolchain",
+                    CegisOutcome.Aborted(_: AbortReason.VerifierBackendFailure, _, _)
+                  ) =>
+                assertEquals(calls.length, 1)
+              case ("skeleton", CegisOutcome.Aborted(_: AbortReason.CachedBodyRejected, _, _)) =>
+                assertEquals(calls.length, 0)
+              case (_, CegisOutcome.Aborted(_: AbortReason.CachedBodyRejected, _, _)) =>
+                val expected = FileAssembly.splice(
+                  context,
+                  h.name,
+                  body,
+                  if change == "helper" then helper else ""
+                )
+                assertEquals(calls, expected.toOption.toList)
+                if change == "predicate" then assertNotEquals(context, skel)
+              case other => fail(s"unexpected cache outcome: $other")
 
   test("withHints=true threads category-matched snippets into the repair prompt"):
     Fixtures.loadHeader("safe_counter", "Increment").flatMap:

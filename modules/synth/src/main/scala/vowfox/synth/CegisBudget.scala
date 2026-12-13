@@ -27,6 +27,10 @@ object AbortReason:
       val where = error.line.fold("unknown line")(l => s"line $l")
       s"verifier reported the same ${error.category} error ${repeats}× in a row at $where"
 
+  final case class CachedBodyRejected(name: String, detail: String) extends AbortReason:
+    def message: String =
+      s"cached body for '$name' did not verify: $detail. Rebuild the entry with synth accept or use a fresh cache."
+
   final case class ProviderFailed(error: ProviderError, atIteration: Int) extends AbortReason:
     def message: String = s"provider error at iteration $atIteration: ${error.message}"
 
