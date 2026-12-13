@@ -3,7 +3,6 @@ package vowfox.testgen
 import vowfox.codegen.EmittedFile
 import vowfox.codegen.go.GoLit
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
-import vowfox.ir.generated.VowfoxGenerated.expr
 
 object GoTestHarness extends HarnessTemplates:
 
@@ -22,18 +21,14 @@ object GoTestHarness extends HarnessTemplates:
 
   def scaffoldFiles(ir: ServiceIRFull): List[EmittedFile] =
     List(
-      EmittedFile(RuntimeFile, TemplateResources.load(Root, RuntimeFile)),
-      EmittedFile(GenFile, TemplateResources.load(Root, GenFile)),
-      EmittedFile(ClientFile, TemplateResources.load(Root, ClientFile)),
-      EmittedFile(RedactionFile, TemplateResources.load(Root, RedactionFile)),
-      EmittedFile(
-        StrategiesUserFile,
-        TemplateResources.load(Root, StrategiesUserFile),
-        preserve = true
-      ),
+      TemplateResources.file(Root, RuntimeFile),
+      TemplateResources.file(Root, GenFile),
+      TemplateResources.file(Root, ClientFile),
+      TemplateResources.file(Root, RedactionFile),
+      TemplateResources.file(Root, StrategiesUserFile, preserve = true),
       EmittedFile(PredicatesFile, predicates(ir)),
-      EmittedFile(MainTestFile, TemplateResources.load(Root, MainTestFile)),
-      EmittedFile(RunConformanceFile, TemplateResources.load(Root, RunConformanceFile))
+      TemplateResources.file(Root, MainTestFile),
+      TemplateResources.file(Root, RunConformanceFile)
     )
 
   def strategiesPath: String =
@@ -60,31 +55,8 @@ object GoTestHarness extends HarnessTemplates:
        |""".stripMargin
 
   private def predicates(ir: ServiceIRFull): String =
-    val defs = UserDefs.renderAll(ir)((n, ps, b) => renderUserDef(n, ps, b, ir))
+    val defs = UserDefs.renderNative(ir, GoExprBackend): (name, params, result) =>
+      val signature = params.map(p => s"$p any").mkString(", ")
+      val statement = result.fold(msg => s"panic(${GoLit.str(msg)})", text => s"return $text")
+      s"func $name($signature) any {\n\t$statement\n}\n\n"
     (PredicatesHeader + defs).stripTrailing + "\n"
-
-  private def renderUserDef(
-      specName: String,
-      paramNames: List[String],
-      body: expr,
-      ir: ServiceIRFull
-  ): String =
-    val sigParams    = paramNames.map(p => s"$p any").mkString(", ")
-    val nameReserved = GoReservedNames.contains(specName)
-    val resParam     = paramNames.find(GoReservedNames.contains)
-
-    def stub(msg: String): String =
-      s"func $specName($sigParams) any {\n\tpanic(${GoLit.str(msg)})\n}\n\n"
-
-    if nameReserved then stub(s"testgen: '$specName' is a Go-reserved name")
-    else
-      resParam match
-        case Some(p) =>
-          stub(s"testgen: parameter '$p' of '$specName' is a Go-reserved name")
-        case None =>
-          val ctx = TestCtx.forPredicateBody(paramNames.toSet, ir)
-          GoExprBackend.translate(body, ctx) match
-            case Translated.Emit(text) =>
-              s"func $specName($sigParams) any {\n\treturn $text\n}\n\n"
-            case Translated.Skip(reason, _) =>
-              stub(s"testgen: cannot translate body of '$specName': $reason")

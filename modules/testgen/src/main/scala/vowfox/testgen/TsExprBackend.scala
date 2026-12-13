@@ -95,26 +95,11 @@ object TsExprBackend extends ExprBackendBase:
     s"($callee)(${args.mkString(", ")})"
 
   def binOp(op: bin_op, l: String, r: String): String = op match
-    case BAnd()       => s"(($l) && ($r))"
-    case BOr()        => s"(($l) || ($r))"
-    case BImplies()   => s"((!($l)) || ($r))"
-    case BIff()       => s"_eq(($l), ($r))"
-    case BEq()        => s"_eq(($l), ($r))"
-    case BNeq()       => s"(!_eq(($l), ($r)))"
-    case BLt()        => s"(($l) < ($r))"
-    case BGt()        => s"(($l) > ($r))"
-    case BLe()        => s"(($l) <= ($r))"
-    case BGe()        => s"(($l) >= ($r))"
-    case BIn()        => s"_in(($l), ($r))"
-    case BNotIn()     => s"(!_in(($l), ($r)))"
-    case BAdd()       => s"(($l) + ($r))"
-    case BSub()       => s"(($l) - ($r))"
-    case BMul()       => s"(($l) * ($r))"
-    case BDiv()       => s"(($l) / ($r))"
-    case BUnion()     => s"_union(($l), ($r))"
-    case BIntersect() => s"_inter(($l), ($r))"
-    case BDiff()      => s"_diff(($l), ($r))"
-    case BSubset()    => s"_subset(($l), ($r))"
+    case BAnd()                  => s"(($l) && ($r))"
+    case BOr()                   => s"(($l) || ($r))"
+    case BImplies()              => s"((!($l)) || ($r))"
+    case n: BinaryOps.Numeric    => BinaryOps.numericInfix(n, l, r)
+    case s: BinaryOps.Structural => BinaryOps.structuralCall(s, s"($l)", s"($r)")
 
   def unOp(op: un_op, x: String): String = op match
     case UNot()         => s"(!($x))"

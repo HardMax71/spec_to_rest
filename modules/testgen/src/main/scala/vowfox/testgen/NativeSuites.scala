@@ -2,7 +2,6 @@ package vowfox.testgen
 
 import vowfox.codegen.go.GoLit
 import vowfox.ir.HttpMethods
-import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledOperation
 import vowfox.profile.ProfiledService
@@ -22,25 +21,12 @@ private[testgen] object NativeTarget:
   val Go: NativeTarget = NativeTarget("go", GoRapidStrategy, GoExprBackend, "Test_")
   val Ts: NativeTarget = NativeTarget("ts", TsFastCheckStrategy, TsExprBackend, "test_")
 
-final private[testgen] case class PositiveTestSpec(
-    name: String,
-    docstring: String,
-    arbs: List[(String, String)],
-    pop: ProfiledOperation,
-    assertion: String,
-    nonTrivialRequires: Boolean
-)
-
 final private[testgen] case class NativeStepOp(
     name: String,
     pop: ProfiledOperation,
     args: List[(String, String)]
 )
 
-// Positive-ensures selection shared by the native behavioral emitters. Mirrors
-// the decision of the Python `Behavioral` (reusing its shared predicates) and
-// honestly skips the kinds not yet ported (negative/invariant/temporal/
-// transition). Python `Behavioral` stays the byte-identical oracle.
 private[testgen] object NativeBehavioral:
 
   def emitFor(profiled: ProfiledService, t: NativeTarget)(
@@ -55,7 +41,11 @@ private[testgen] object NativeBehavioral:
       else
         svcOperations(ir).find(o => operName(o) == pop.operationName) match
           case Some(opDecl) =>
-            ensuresTests(pop, opDecl, ir, t, buildPositiveTest) :+
+            val ensures =
+              Behavioral.ensuresTests(pop, opDecl, ir, Set.empty, t.expr, t.testNamePrefix)(
+                TestFormat.inputArbs(pop, ir, t.strategy)
+              )(buildPositiveTest)
+            ensures :+
               Left(
                 TestSkip(
                   operName(opDecl),
@@ -70,65 +60,6 @@ private[testgen] object NativeBehavioral:
       tests = collected.collect { case Right(gt) => gt },
       skips = collected.collect { case Left(sk) => sk }
     )
-
-  private def ensuresTests(
-      pop: ProfiledOperation,
-      opDecl: operation_decl,
-      ir: ServiceIRFull,
-      t: NativeTarget,
-      buildPositiveTest: PositiveTestSpec => GeneratedTest
-  ): List[Either[TestSkip, GeneratedTest]] =
-    val opSnake     = Naming.toSnakeCase(operName(opDecl))
-    val stateFields = irStateFieldNames(ir).toSet
-    val requiresHasStateRef =
-      operRequires(opDecl).exists(e => hasPrePrime(e) || free_vars(e).exists(stateFields.contains))
-    val nonTrivialRequires = operRequires(opDecl).exists(!isTrueLit(_))
-
-    if requiresHasStateRef then
-      List(
-        Left(
-          TestSkip(
-            operName(opDecl),
-            "ensures",
-            Behavioral.stateDepSkipReason(operName(opDecl), Set.empty)
-          )
-        )
-      )
-    else
-      TestFormat.inputArbs(pop, ir, t.strategy) match
-        case Left(reason) => List(Left(TestSkip(operName(opDecl), "ensures", reason)))
-        case Right(arbs) =>
-          val ctx = TestCtx.fromOperation(
-            opDecl,
-            ir,
-            CaptureMode.PreState,
-            StubOps.bareBodyOutput(pop, opDecl),
-            kernelRouted = pop.dafnyMethod.isDefined
-          )
-          operEnsures(opDecl).zipWithIndex.map: (clause, idx) =>
-            if Behavioral.isAggregateEqualityOverState(clause, opDecl) then
-              Left(TestSkip(
-                operName(opDecl),
-                s"ensures[$idx]",
-                Behavioral.aggregateEqualitySkipReason
-              ))
-            else
-              t.expr.translate(clause, ctx) match
-                case Translated.Skip(reason, _) =>
-                  Left(TestSkip(operName(opDecl), s"ensures[$idx]", reason))
-                case Translated.Emit(text) =>
-                  Right(
-                    buildPositiveTest(
-                      PositiveTestSpec(
-                        name = s"${t.testNamePrefix}${opSnake}_ensures_$idx",
-                        docstring = s"ensures: ${TestFormat.prettyOneLine(clause)}",
-                        arbs = arbs,
-                        pop = pop,
-                        assertion = text,
-                        nonTrivialRequires = nonTrivialRequires
-                      )
-                    )
-                  )
 
 // Rule/invariant selection shared by the native stateful emitters: which
 // operations become dispatch rules, which global invariants are assertable,

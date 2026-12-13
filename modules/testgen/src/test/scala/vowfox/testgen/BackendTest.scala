@@ -1,5 +1,6 @@
 package vowfox.testgen
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.parser.testutil.SpecFixtures
@@ -138,6 +139,34 @@ class BackendTest extends CatsEffectSuite:
     test(s"ExprBackend renders literal '$label' per-language"):
       assertEquals(pyText(e, ctx()), pyE)
       assertEquals(tsText(e, ctx()), tsE)
+
+  List(
+    (BAnd(), "((x) and (y))", "((x) && (y))", "(_truthy(x) && _truthy(y))"),
+    (BOr(), "((x) or (y))", "((x) || (y))", "(_truthy(x) || _truthy(y))"),
+    (BImplies(), "((not (x)) or (y))", "((!(x)) || (y))", "(!_truthy(x) || _truthy(y))"),
+    (BIff(), "((x) == (y))", "_eq((x), (y))", "_eq(x, y)"),
+    (BEq(), "((x) == (y))", "_eq((x), (y))", "_eq(x, y)"),
+    (BNeq(), "((x) != (y))", "(!_eq((x), (y)))", "(!_eq(x, y))"),
+    (BLt(), "((x) < (y))", "((x) < (y))", "_lt(x, y)"),
+    (BGt(), "((x) > (y))", "((x) > (y))", "_gt(x, y)"),
+    (BLe(), "((x) <= (y))", "((x) <= (y))", "_le(x, y)"),
+    (BGe(), "((x) >= (y))", "((x) >= (y))", "_ge(x, y)"),
+    (BIn(), "((x) in (y))", "_in((x), (y))", "_in(x, y)"),
+    (BNotIn(), "((x) not in (y))", "(!_in((x), (y)))", "(!_in(x, y))"),
+    (BAdd(), "((x) + (y))", "((x) + (y))", "_add(x, y)"),
+    (BSub(), "((x) - (y))", "((x) - (y))", "_sub(x, y)"),
+    (BMul(), "((x) * (y))", "((x) * (y))", "_mul(x, y)"),
+    (BDiv(), "((x) / (y))", "((x) / (y))", "_div(x, y)"),
+    (BUnion(), "((x) | (y))", "_union((x), (y))", "_union(x, y)"),
+    (BIntersect(), "((x) & (y))", "_inter((x), (y))", "_inter(x, y)"),
+    (BDiff(), "((x) - (y))", "_diff((x), (y))", "_diff(x, y)"),
+    (BSubset(), "((x) <= (y))", "_subset((x), (y))", "_subset(x, y)")
+  ).foreach: (op, python, typescript, golang) =>
+    test(s"binary expression $op preserves each backend's grouping and operators"):
+      IO:
+        assertEquals(ExprToPython.binOp(op, "x", "y"), python)
+        assertEquals(TsExprBackend.binOp(op, "x", "y"), typescript)
+        assertEquals(GoExprBackend.binOp(op, "x", "y"), golang)
 
   test("equality/membership: Python operators vs TS structural helpers"):
     val c  = ctx(inputs = Set("x"), stateFields = Set("s"))

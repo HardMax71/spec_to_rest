@@ -35,6 +35,9 @@ trait HarnessTemplates:
 // Loads a bundled testgen template resource. A missing resource is a build
 // packaging error, so it fails loudly.
 private[testgen] object TemplateResources:
+  def file(root: String, path: String, preserve: Boolean = false): EmittedFile =
+    EmittedFile(path, load(root, path), preserve = preserve)
+
   @SuppressWarnings(Array("org.wartremover.warts.Null"))
   def load(root: String, relPath: String): String =
     val resourcePath = s"$root/$relPath"

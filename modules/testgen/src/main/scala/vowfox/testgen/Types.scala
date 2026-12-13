@@ -251,3 +251,21 @@ private[testgen] object UserDefs:
       svcFunctions(ir).map(f => renderOne(fncName(f), fncParams(f).map(prmName), fncBody(f))) ++
         svcPredicates(ir).map(p => renderOne(prdName(p), prdParams(p).map(prmName), prdBody(p)))
     parts.mkString("")
+
+  def renderNative(ir: ServiceIRFull, backend: ExprBackendBase)(
+      render: (String, List[String], Either[String, String]) => String
+  ): String =
+    renderAll(ir): (name, params, body) =>
+      val reserved = backend.reservedNames
+      val language = backend.languageName
+      val result =
+        if reserved.contains(name) then Left(s"testgen: '$name' is a $language-reserved name")
+        else
+          params.find(reserved.contains) match
+            case Some(p) => Left(s"testgen: parameter '$p' of '$name' is a $language-reserved name")
+            case None =>
+              backend.translate(body, TestCtx.forPredicateBody(params.toSet, ir)) match
+                case Translated.Emit(text) => Right(text)
+                case Translated.Skip(reason, _) =>
+                  Left(s"testgen: cannot translate body of '$name': $reason")
+      render(name, params, result)
