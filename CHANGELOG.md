@@ -1,5 +1,50 @@
 # Changelog
 
+## [4.0.0](https://github.com/HardMax71/vowfox/compare/v3.2.0...v4.0.0) (2026-12-13)
+
+### Breaking changes
+
+- Run `vowfox` and update archive names in install scripts. Releases through 3.2.0 keep their
+  original filenames.
+- For local docs, set `VOWFOX_BIN`. Regenerated conformance suites read `VOWFOX_TEST_BASE_URL`,
+  `VOWFOX_TEST_PROFILE` and `VOWFOX_TEST_INPROC`. Check the base URL before running tests against a
+  server.
+- Verification JSON uses schema 3. Check `complete` to see whether all checks finished and `outcome`
+  to identify violations. Only a complete pass sets `ok` to `true`.
+
+### Features
+
+- rename the compiler and release artifacts to Vowfox and rebuild the docs
+  ([#582](https://github.com/HardMax71/vowfox/issues/582))
+  ([0fdfc26](https://github.com/HardMax71/vowfox/commit/0fdfc26fbee04e3d1ca5c387ded7d13d8adcbbea))
+
+### Bug Fixes
+
+- **convention:** reject unsafe http_path patterns and non-ASCII string literals
+  ([#533](https://github.com/HardMax71/vowfox/issues/533))
+  ([ebaef2e](https://github.com/HardMax71/vowfox/commit/ebaef2e38aa61967c046b163fdf2debd3132d9b4))
+- **synth:** reverify cached implementations against the current Dafny program
+  ([#584](https://github.com/HardMax71/vowfox/issues/584))
+  ([c31b37c](https://github.com/HardMax71/vowfox/commit/c31b37ca574e0951ec4b04cc0fdd5a0aa93e0988))
+- **verify:** distinguish incomplete checks and account for all preservation assumptions
+  ([#583](https://github.com/HardMax71/vowfox/issues/583))
+  ([34a6965](https://github.com/HardMax71/vowfox/commit/34a6965c61e103a50bb7f281ac3fb154a2162a5d))
+- **verify:** keep inner-bound variables out of quantifier E-matching triggers
+  ([#536](https://github.com/HardMax71/vowfox/issues/536))
+  ([236d83f](https://github.com/HardMax71/vowfox/commit/236d83fb46948e7452d4cc2956d72112e3cb18f2))
+
+### Code Refactoring
+
+- **codegen:** share compose scaffolding and unify kernel-output marshalling
+  ([#535](https://github.com/HardMax71/vowfox/issues/535))
+  ([4cc165c](https://github.com/HardMax71/vowfox/commit/4cc165c347dfdfc2f9622a2ea8deb8d40f519e7c))
+
+### Documentation
+
+- rename the project to Vowfox and update the documentation site
+  ([#549](https://github.com/HardMax71/vowfox/issues/549))
+  ([5d49b04](https://github.com/HardMax71/vowfox/commit/5d49b045d84a747842b16c3e800571df49d6e052))
+
 ## [3.2.0](https://github.com/HardMax71/vowfox/compare/v3.1.0...v3.2.0) (2026-07-09)
 
 ### Features
