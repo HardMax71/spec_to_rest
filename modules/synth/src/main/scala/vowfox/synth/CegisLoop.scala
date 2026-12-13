@@ -12,8 +12,11 @@ final case class IterationRecord(
     costUsd: Double
 ) derives CanEqual
 
-final case class CegisHistory(records: List[IterationRecord]) derives CanEqual:
-  def add(r: IterationRecord): CegisHistory = CegisHistory(records :+ r)
+final case class CegisHistory(
+    records: List[IterationRecord],
+    unconfirmed: Option[RequestEstimate] = None
+) derives CanEqual:
+  def add(r: IterationRecord): CegisHistory = copy(records = records :+ r)
   def lastBody: Option[String]              = records.lastOption.map(_.body)
 
 object CegisHistory:
@@ -78,7 +81,7 @@ final class CegisLoop(
                 case error :: _ =>
                   abort(AbortReason.CachedBodyRejected(name, run.diagnostic(error)), history)
                 case Nil =>
-                  tracker.record(CallRecord(name, entry.model, usage, 0.0, cached = true))
+                  tracker.record(CallRecord(name, entry.model, usage, Some(0.0), cached = true))
                     .as(CegisOutcome.Verified(entry.body, source, 0, history))
 
   private def iterate(
@@ -117,8 +120,9 @@ final class CegisLoop(
       val name = req.header.name
       reserve(llmReq, name, history).flatMap:
         case Left(reason) => abort(reason, history)
-        case Right(index) =>
-          def unconfirmed(reason: AbortReason) = abort(reason, history)
+        case Right((index, estimate)) =>
+          def unconfirmed(reason: AbortReason) =
+            abort(reason, history.copy(unconfirmed = Some(estimate)))
 
           provider.complete(llmReq).flatMap:
             case Left(err) => unconfirmed(AbortReason.ProviderFailed(err, i))
@@ -135,7 +139,7 @@ final class CegisLoop(
       request: LlmRequest,
       name: String,
       history: CegisHistory
-  ): IO[Either[AbortReason, Int]] =
+  ): IO[Either[AbortReason, (Int, RequestEstimate)]] =
     Pricing.estimate(request) match
       case Left(reason) => IO.pure(Left(reason))
       case Right(estimate) =>
@@ -148,7 +152,9 @@ final class CegisLoop(
         ) match
           case Some(reason) => IO.pure(Left(reason))
           case None =>
-            tracker.reserve(name, request.model, estimate, sharedBudget)
+            tracker.reserve(name, request.model, estimate, sharedBudget).map(_.map(i =>
+              (i, estimate)
+            ))
 
   private def afterLlm(
       req: SynthRequest,

@@ -7,7 +7,7 @@ final case class CallRecord(
     operationName: String,
     model: String,
     usage: TokenUsage,
-    costUsd: Double,
+    costUsd: Option[Double],
     cached: Boolean,
     estimate: Option[RequestEstimate] = None,
     unconfirmed: Boolean = false
@@ -22,7 +22,8 @@ final case class CostSummary(
     totalUsd: Double,
     cachedHits: Int,
     estimatedUsd: Double,
-    unconfirmedUsd: Double
+    unconfirmedUsd: Double,
+    unpricedCalls: Int
 )
 
 final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
@@ -39,12 +40,13 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
   ): IO[Either[AbortReason, Int]] =
     records.modify: rs =>
       val rejected = shared.flatMap: cap =>
-        cap.check(
-          estimate,
-          rs.map(_.chargedUsage.inputTokens.toLong).sum,
-          rs.map(_.chargedUsage.outputTokens.toLong).sum,
-          rs.map(r => BigDecimal(r.costUsd)).sum
-        )
+        rs.find(_.costUsd.isEmpty).map(r => AbortReason.UnpricedModel(r.model)).orElse:
+          cap.check(
+            estimate,
+            rs.map(_.chargedUsage.inputTokens.toLong).sum,
+            rs.map(_.chargedUsage.outputTokens.toLong).sum,
+            rs.flatMap(_.costUsd).map(BigDecimal(_)).sum
+          )
       rejected match
         case Some(reason) => (rs, Left(reason))
         case None =>
@@ -52,7 +54,7 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
             operation,
             model,
             TokenUsage(0, 0),
-            estimate.costUsd,
+            Some(estimate.costUsd),
             cached = false,
             estimate = Some(estimate),
             unconfirmed = true
@@ -66,7 +68,7 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
         rs(index).copy(
           model = response.model,
           usage = response.usage,
-          costUsd = cost,
+          costUsd = Some(cost),
           unconfirmed = false
         )
       )
@@ -79,10 +81,11 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
         operations = rs.size,
         inputTokens = rs.map(_.usage.inputTokens.toLong).sum,
         outputTokens = rs.map(_.usage.outputTokens.toLong).sum,
-        totalUsd = rs.map(_.costUsd).sum,
+        totalUsd = rs.flatMap(_.costUsd).sum,
         cachedHits = rs.count(_.cached),
         estimatedUsd = rs.flatMap(_.estimate).map(_.costUsd).sum,
-        unconfirmedUsd = rs.filter(_.unconfirmed).map(_.costUsd).sum
+        unconfirmedUsd = rs.filter(_.unconfirmed).flatMap(_.costUsd).sum,
+        unpricedCalls = rs.count(_.costUsd.isEmpty)
       )
 
 object Tracker:

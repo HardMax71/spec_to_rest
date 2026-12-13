@@ -207,9 +207,10 @@ object Synth:
     IO.blocking {
       out.println(r.body)
       val cacheTag = if r.cached then "(cached)" else ""
+      val cost     = r.costUsd.fold("unknown")(usd => f"$$$usd%.4f")
       err.println(
         f"[synth] op=$opName model=${r.model} in=${r.usage.inputTokens}tok " +
-          f"out=${r.usage.outputTokens}tok cost=$$${r.costUsd}%.4f $cacheTag".trim
+          f"out=${r.usage.outputTokens}tok cost=$cost $cacheTag".trim
       )
     }
 
@@ -352,9 +353,7 @@ object Synth:
         resources.use: (provider, cache, skelCache, verifier) =>
           Tracker.empty.flatMap: tracker =>
             if opts.fallback then
-              // The shared token pools must scale with the plan, or their
-              // defaults strangle the ladder after one attempt and escalation
-              // never fires; cost stays the binding global guard.
+              // Only input headroom scales with the plan. Output and cost caps cover the whole command.
               val planSize = ladder.length * PromptStrategy.FallbackOrder.length
               val fb = FallbackBudget.Default.copy(
                 modelLadder = ladder,

@@ -410,7 +410,52 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                )
         result <- orch.run(req)
         _      <- provider.calls.map(_.map(_.model)).assertEquals(List(req.model))
-      yield result.attempts.last.cegisOutcome match
-        case CegisOutcome.Aborted(AbortReason.BudgetExhausted(BudgetKind.Cost), _, history) =>
-          assertEquals(history, CegisHistory.empty)
+      yield result match
+        case s: FallbackOutcome.SkeletonOnly =>
+          assertEquals(s.attempts.map(_.model), List(req.model))
+          assert(s.reason.contains("Cost"), s.reason)
+          assert(s.body.contains("attempts=1"), s.body)
+          assert(s.body.contains("model=gpt-4o-mini"), s.body)
         case other => fail(s"expected the upgrade to exceed the budget, got $other")
+
+  test("a rejected plan has zero attempts and names no provider as its final model"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      val req = SynthRequest(c, h, skel, "gpt-4o-mini")
+      for
+        provider <- MockProvider.of(Nil)
+        verifier <- MockDafnyVerifier.of(Nil)
+        tracker  <- Tracker.empty
+        orch = new FallbackOrchestrator(
+                 provider,
+                 verifier,
+                 None,
+                 None,
+                 tracker,
+                 perAttempt,
+                 FallbackBudget(sharedCostCapUsd = 0.0)
+               )
+        result <- orch.run(req)
+        _      <- provider.calls.map(_.size).assertEquals(0)
+      yield result match
+        case s: FallbackOutcome.SkeletonOnly =>
+          assertEquals(s.attempts, Nil)
+          assert(s.reason.contains("Cost"), s.reason)
+          assert(s.body.contains("attempts=0 strategy=none model=none"), s.body)
+        case other => fail(s"expected zero attempts, got $other")
+
+  test("concurrent operations cannot reserve the same remaining dollar"):
+    val amount = RequestEstimate(TokenUsage(100, 100), 1.0)
+    for
+      tracker <- Tracker.empty
+      first    = tracker.reserve("first", "model", amount, Some(CegisBudget.Default))
+      second   = tracker.reserve("second", "model", amount, Some(CegisBudget.Default))
+      both    <- IO.both(first, second)
+      summary <- tracker.summary
+    yield
+      val reservations = List(both._1, both._2)
+      assertEquals(reservations.count(_.isRight), 1)
+      assertEquals(
+        reservations.flatMap(_.left.toOption),
+        List(AbortReason.BudgetExhausted(BudgetKind.Cost))
+      )
+      assertEquals(summary.unconfirmedUsd, 1.0)

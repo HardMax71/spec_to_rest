@@ -58,6 +58,11 @@ the remaining budget can cover the prompt and the full `--max-tokens` reply.
 If the estimate is too high, try a smaller reply limit. A verified cache hit
 still works when no budget remains.
 
+`synth try` makes a single uncapped attempt. It prints `cost=unknown` when the
+response model has no local price. Cached responses report zero new tokens and
+zero cost. The provider SDKs do not retry failed requests automatically. Each
+new provider call in a verification loop has to fit the budget again.
+
 For example, suppose a repair has `$0.02` left. A model priced at `$15` per
 million output tokens would cost about `$0.03` for 2,048 output tokens alone.
 The client declines that request before sending the prompt. Switching

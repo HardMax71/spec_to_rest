@@ -185,6 +185,7 @@ class CegisLoopTest extends CatsEffectSuite:
           case CegisOutcome.Aborted(AbortReason.ProviderFailed(perr, atIter), lastBody, history) =>
             assertEquals(atIter, 2)
             assertEquals(history.records.length, 1)
+            assert(history.unconfirmed.exists(_.costUsd > 0))
             assert(lastBody.exists(_.contains("st.count := st.count;")))
             assert(perr.message.contains("connection reset"))
           case other => fail(s"expected ProviderFailed, got $other")
@@ -259,7 +260,7 @@ class CegisLoopTest extends CatsEffectSuite:
             assertEquals(provCalls.length, 1)
             assertEquals(
               records.lastOption,
-              Some(CallRecord(h.name, req.model, TokenUsage(0, 0), 0.0, cached = true))
+              Some(CallRecord(h.name, req.model, TokenUsage(0, 0), Some(0.0), cached = true))
             )
           case other => fail(s"expected two verified results, got $other")
 

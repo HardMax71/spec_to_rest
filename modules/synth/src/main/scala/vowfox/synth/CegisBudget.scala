@@ -22,7 +22,7 @@ final case class CegisBudget(
       Some(AbortReason.BudgetExhausted(BudgetKind.Cost))
     else None
 
-final case class RequestEstimate(usage: TokenUsage, costUsd: Double)
+final case class RequestEstimate(usage: TokenUsage, costUsd: Double) derives CanEqual
 
 object CegisBudget:
   val Default: CegisBudget = CegisBudget()
@@ -39,7 +39,8 @@ object AbortReason:
     def message: String = s"no local price for '$model', cannot enforce the cost cap"
 
   case object InvalidRequestBound extends AbortReason:
-    def message: String = "the request needs a finite cost cap and a usable token bound"
+    def message: String =
+      "expected a finite cost cap, a positive token limit and nonnegative provider usage"
 
   final case class BudgetExhausted(kind: BudgetKind) extends AbortReason:
     def message: String = s"budget exhausted: $kind"

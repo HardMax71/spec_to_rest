@@ -63,7 +63,7 @@ final class FallbackOrchestrator(
         model <- ladder
         strat <- fallbackBudget.promptStrategies
       yield (model, strat)
-    runPlan(req, plan, Nil)
+    runPlan(req, plan, Nil, None)
 
   private val shared = CegisBudget(
     maxCostUsd = fallbackBudget.sharedCostCapUsd,
@@ -74,10 +74,15 @@ final class FallbackOrchestrator(
   private def runPlan(
       req: SynthRequest,
       plan: List[(String, PromptStrategy)],
-      history: List[AttemptRecord]
+      history: List[AttemptRecord],
+      lastReason: Option[String]
   ): IO[FallbackOutcome] = plan match
     case Nil =>
-      finalizeFromList(req, history.reverse, "exhausted all (model, strategy) combinations")
+      finalizeFromList(
+        req,
+        history.reverse,
+        lastReason.getOrElse("no model or prompt strategies available")
+      )
     case (model, strat) :: rest =>
       val loop = new CegisLoop(
         provider,
@@ -90,15 +95,20 @@ final class FallbackOrchestrator(
         Some(shared)
       )
       loop.run(req.copy(model = model, strategy = strat)).flatMap: outcome =>
-        val (cost, ins, outs) = outcomeCost(outcome)
-        val rec               = AttemptRecord(strat, model, outcome, cost, ins, outs)
-        val next              = rec :: history
         outcome match
-          case v: CegisOutcome.Verified =>
-            IO.pure(verifiedOutcome(rec, v, next.reverse))
-          case _: CegisOutcome.Aborted =>
-            // A later strategy may be cheaper or have a verified cache hit.
-            runPlan(req, rest, next)
+          case CegisOutcome.Aborted(reason, _, hist)
+              if hist.records.isEmpty && hist.unconfirmed.isEmpty =>
+            // A later strategy may cost less or have a verified cache hit.
+            runPlan(req, rest, history, Some(reason.message))
+          case _ =>
+            val (cost, ins, outs) = outcomeCost(outcome)
+            val rec               = AttemptRecord(strat, model, outcome, cost, ins, outs)
+            val next              = rec :: history
+            outcome match
+              case v: CegisOutcome.Verified =>
+                IO.pure(verifiedOutcome(rec, v, next.reverse))
+              case CegisOutcome.Aborted(reason, _, _) =>
+                runPlan(req, rest, next, Some(reason.message))
 
   private def verifiedOutcome(
       rec: AttemptRecord,
@@ -119,25 +129,22 @@ final class FallbackOrchestrator(
       attempts: List[AttemptRecord],
       reason: String
   ): IO[FallbackOutcome] =
-    val lastAbort = attempts.reverse.collectFirst:
-      case AttemptRecord(_, _, CegisOutcome.Aborted(r, _, _), _, _, _) => r.message
-    val abortReason = lastAbort.getOrElse(reason)
     val (finalStrategy, finalModel) = attempts.lastOption match
-      case Some(rec) => (rec.strategy, rec.model)
-      case None      => (req.strategy, req.model)
+      case Some(rec) => (PromptStrategy.displayName(rec.strategy), rec.model)
+      case None      => ("none", "none")
     val body = SkeletonGenerator.fallbackBody(
       header = req.header,
       attempts = attempts.length,
-      finalStrategy = PromptStrategy.displayName(finalStrategy),
+      finalStrategy = finalStrategy,
       finalModel = finalModel,
-      reason = abortReason
+      reason = reason
     )
     FileAssembly.splice(req.skeleton, req.header.name, body) match
       case Right(text) =>
-        val outcome = FallbackOutcome.SkeletonOnly(body, text, abortReason, attempts)
+        val outcome = FallbackOutcome.SkeletonOnly(body, text, reason, attempts)
         persistSkeleton(req, body, text).as(outcome)
       case Left(failure) =>
-        val outcome = FallbackOutcome.SkeletonOnly(body, req.skeleton, abortReason, attempts)
+        val outcome = FallbackOutcome.SkeletonOnly(body, req.skeleton, reason, attempts)
         IO.consoleForIO.errorln(
           s"warning: fallback skeleton splice failed for '${req.header.name}': ${failure.message}; " +
             "persisting body without splicing into the skeleton"

@@ -48,6 +48,3 @@ object Pricing:
         usage,
         _
       ))
-
-  def costOrZero(usage: TokenUsage, model: String): Double =
-    cost(usage, model).getOrElse(0.0)

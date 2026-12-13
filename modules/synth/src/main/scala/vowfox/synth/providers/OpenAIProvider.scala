@@ -61,19 +61,15 @@ object OpenAIProvider:
   private val RequestTimeout = Duration.ofMinutes(15)
 
   def make(apiKey: String): Resource[IO, OpenAIProvider] =
-    Resource
-      .make(
-        IO.blocking[OpenAIClient](
-          OpenAIOkHttpClient.builder().apiKey(apiKey).maxRetries(0).timeout(RequestTimeout).build()
-        )
-      )(c => IO.blocking(c.close()).handleError(_ => ()))
-      .map(new OpenAIProvider(_))
+    resource(OpenAIOkHttpClient.builder().apiKey(apiKey))
 
   def fromEnv: Resource[IO, OpenAIProvider] =
+    resource(OpenAIOkHttpClient.builder().fromEnv())
+
+  private[synth] def resource(builder: => OpenAIOkHttpClient.Builder)
+      : Resource[IO, OpenAIProvider] =
     Resource
       .make(
-        IO.blocking[OpenAIClient](
-          OpenAIOkHttpClient.builder().fromEnv().maxRetries(0).timeout(RequestTimeout).build()
-        )
+        IO.blocking[OpenAIClient](builder.maxRetries(0).timeout(RequestTimeout).build())
       )(c => IO.blocking(c.close()).handleError(_ => ()))
       .map(new OpenAIProvider(_))
