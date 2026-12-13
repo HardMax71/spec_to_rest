@@ -1,31 +1,14 @@
 package vowfox.lint
 
-import vowfox.ir.Builtins
+import vowfox.ir.IrIndex
 import vowfox.ir.generated.VowfoxGenerated.*
 
 object UndefinedRef extends LintPass:
   val code = "L02"
 
   def run(ir: service_ir): List[LintDiagnostic] =
-    val out         = List.newBuilder[LintDiagnostic]
-    val stateFields = irStateFieldNames(ir).toSet
-    val entityNames = svcEntities(ir).map(entName).toSet
-    val enumNames   = svcEnums(ir).map(enmName).toSet
-    val enumMembers = svcEnums(ir).flatMap(enmVariants).toSet
-    val typeAliases = svcTypeAliases(ir).map(talName).toSet
-    val predicates  = svcPredicates(ir).map(prdName).toSet
-    val functions   = svcFunctions(ir).map(fncName).toSet
-    val factImplicit = svcFacts(ir).flatMap { f =>
-      // Fact bodies sometimes call helper predicates by name with no
-      // explicit declaration; treat any Call(Identifier, _) callee as
-      // defined to avoid false positives. (Crucially, we whitelist
-      // CALLEE names only — not arbitrary identifiers from the fact
-      // body, which would silently mask real undefined-ref errors.)
-      collectAllCallNames(fctBody(f))
-    }.toSet
-    val global =
-      stateFields ++ entityNames ++ enumNames ++ enumMembers ++ typeAliases ++
-        predicates ++ functions ++ Builtins.names ++ factImplicit
+    val out    = List.newBuilder[LintDiagnostic]
+    val global = IrIndex.serviceNames(ir)
 
     def emit(refs: List[(String, Option[span_t])]): Unit =
       refs.foreach { case (name, span) =>
@@ -48,7 +31,7 @@ object UndefinedRef extends LintPass:
 
     svcInvariants(ir).foreach(inv => check(invBody(inv), global + "self"))
     svcTemporals(ir).foreach(t => check(temporalArg(tmpBody(t)), global + "self"))
-    svcFacts(ir).foreach(f => check(fctBody(f), global + "self"))
+    svcFacts(ir).foreach(f => check(fctBody(f), global))
 
     for e <- svcEntities(ir) do
       val entScope = global + "self" + "value" ++ entFields(e).map(fldName)

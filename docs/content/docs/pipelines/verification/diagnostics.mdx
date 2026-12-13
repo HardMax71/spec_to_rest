@@ -39,6 +39,8 @@ include unnecessary constraints. Availability depends on the solver and query.
 | `contradictory_invariants` | Find incompatible rules across the service. |
 | `unsatisfiable_precondition` | Try to supply a single input and state that meet all requirements. |
 | `unreachable_operation` | Compare the requirements with the invariants. This check considers a single state. |
+| `missing_result` | Use the reported input and start state to find clauses that leave no legal result. |
+| `infeasible_contract` | Check whether any transition can satisfy the requirements, effects and frame within the search scope. |
 | `invariant_violation_by_operation` | Check changed and unchanged values in the counterexample. |
 | `solver_timeout` | Inspect the query and try a larger per-check timeout. Treat an unknown answer as unresolved. |
 | `translator_limitation` | Find the unsupported expression and isolate it in a small spec. |

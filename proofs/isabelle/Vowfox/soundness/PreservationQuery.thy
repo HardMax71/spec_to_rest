@@ -3,7 +3,7 @@ theory PreservationQuery
 begin
 
 text \<open>The reference evaluator uses one state and erases prime and pre.
-  Only invariants and requirements are evaluated in the initial state.
+  Facts hold in both states. Invariants and requirements constrain the initial state.
   The caller supplies a relation on both models for the postconditions.
   Showing that the backend implements this relation, including frames,
   is a separate obligation.\<close>
@@ -14,8 +14,10 @@ definition preservationCounterexample ::
    \<Rightarrow> smt_model \<Rightarrow> smt_model \<Rightarrow> smt_env \<Rightarrow> bool"
 where
   "preservationCounterexample transition enums op ivd ir m post env \<longleftrightarrow>
-    (\<forall>e \<in> set (invariantBodies ir @ operationRequires op).
+    (\<forall>e \<in> set (stateAssumptions ir @ operationRequires op).
        \<exists>t. translate enums e = Some t \<and> smtEval m env t = Some (SBool True)) \<and>
+    (\<forall>e \<in> set (factBodies ir).
+       \<exists>t. translate enums e = Some t \<and> smtEval post env t = Some (SBool True)) \<and>
     transition (operationEnsures op) m post env \<and>
     (\<exists>t. translate enums (invariantBody ivd) = Some t \<and>
          smtEval post env (TNot t) = Some (SBool True))"
@@ -24,8 +26,10 @@ theorem translated_preservation_counterexample:
   assumes trusted: "trustPreservation enums op ivd ir = TlSound"
       and wf: "enums_wf s enums"
       and reserved: "builtins_reserved fs ps"
-      and sat_assms: "\<And>e. e \<in> set (invariantBodies ir @ operationRequires op) \<Longrightarrow>
+      and sat_assms: "\<And>e. e \<in> set (stateAssumptions ir @ operationRequires op) \<Longrightarrow>
                         eval fs ps fuel s st env e = Some (VBool True)"
+      and post_facts: "\<And>e. e \<in> set (factBodies ir) \<Longrightarrow>
+                         eval fs ps fuel s post env e = Some (VBool True)"
       and step: "transition (operationEnsures op) (correlate_model s st)
                        (correlate_model s post) (correlate_env env)"
       and target_eval: "eval fs ps fuel s post env (invariantBody ivd) = Some (VBool b)"
@@ -33,27 +37,40 @@ theorem translated_preservation_counterexample:
            (correlate_model s st) (correlate_model s post) (correlate_env env)
          \<longleftrightarrow> \<not> b"
 proof -
-  have inputs: "\<forall>e \<in> set (invariantBodies ir @ operationRequires op).
+  have translated_all: "\<forall>e \<in> set es.
       \<exists>t. translate enums e = Some t \<and>
-          smtEval (correlate_model s st) (correlate_env env) t = Some (SBool True)"
+          smtEval (correlate_model s state) (correlate_env env) t = Some (SBool True)"
+    if member: "set es \<subseteq> set (preservationAssumptions op ir)"
+      and holds: "\<And>e. e \<in> set es \<Longrightarrow> eval fs ps fuel s state env e = Some (VBool True)"
+    for es state
   proof
-    fix e assume mem: "e \<in> set (invariantBodies ir @ operationRequires op)"
-    have member: "e \<in> set (preservationAssumptions op ir)"
-      using mem by (auto simp: preservationAssumptions_def)
+    fix e assume mem: "e \<in> set es"
     obtain t where tr: "translate enums e = Some t"
-      using trusted member unfolding preservation_trust_iff by (meson not_None_eq)
-    have "smtEval (correlate_model s st) (correlate_env env) t = Some (SBool True)"
-      using translate_soundness_standalone[OF sat_assms[OF mem] tr wf reserved] by simp
+      using trusted member mem unfolding preservation_trust_iff by (meson not_None_eq subsetD)
+    have "smtEval (correlate_model s state) (correlate_env env) t = Some (SBool True)"
+      using translate_soundness_standalone[OF holds[OF mem] tr wf reserved] by simp
     then show "\<exists>t. translate enums e = Some t \<and>
-                    smtEval (correlate_model s st) (correlate_env env) t = Some (SBool True)"
+                    smtEval (correlate_model s state) (correlate_env env) t = Some (SBool True)"
       using tr by blast
   qed
+  have pre_set: "set (stateAssumptions ir @ operationRequires op) \<subseteq>
+                  set (preservationAssumptions op ir)"
+    by (auto simp: preservationAssumptions_def)
+  have post_set: "set (factBodies ir) \<subseteq> set (preservationAssumptions op ir)"
+    by (auto simp: preservationAssumptions_def stateAssumptions_def)
+  note inputs = translated_all[OF pre_set sat_assms]
+  note outputs = translated_all[OF post_set post_facts]
   obtain t where target: "translate enums (invariantBody ivd) = Some t"
     using trusted unfolding preservation_trust_iff by (meson not_None_eq)
   have result: "smtEval (correlate_model s post) (correlate_env env) t = Some (SBool b)"
     using translate_soundness_standalone[OF target_eval target wf reserved] by simp
+  have violation: "(\<exists>t. translate enums (invariantBody ivd) = Some t \<and>
+                     smtEval (correlate_model s post) (correlate_env env) (TNot t) =
+                       Some (SBool True)) \<longleftrightarrow> \<not> b"
+    by (simp add: target result)
   show ?thesis
-    by (simp add: preservationCounterexample_def inputs step target result)
+    unfolding preservationCounterexample_def
+    using inputs outputs step violation by blast
 qed
 
 text \<open>Absence of a counterexample is sufficient only when the searched
@@ -64,8 +81,10 @@ corollary preservation_from_no_counterexample:
   assumes trusted: "trustPreservation enums op ivd ir = TlSound"
       and wf: "enums_wf s enums"
       and reserved: "builtins_reserved fs ps"
-      and sat_assms: "\<And>e. e \<in> set (invariantBodies ir @ operationRequires op) \<Longrightarrow>
+      and sat_assms: "\<And>e. e \<in> set (stateAssumptions ir @ operationRequires op) \<Longrightarrow>
                         eval fs ps fuel s st env e = Some (VBool True)"
+      and post_facts: "\<And>e. e \<in> set (factBodies ir) \<Longrightarrow>
+                         eval fs ps fuel s post env e = Some (VBool True)"
       and step: "transition (operationEnsures op) (correlate_model s st)
                        (correlate_model s post) (correlate_env env)"
       and target_eval: "eval fs ps fuel s post env (invariantBody ivd) = Some (VBool b)"
@@ -74,7 +93,7 @@ corollary preservation_from_no_counterexample:
                            \<not> preservationCounterexample transition enums op ivd ir m p a"
   shows "b"
   using translated_preservation_counterexample[where transition=transition,
-          OF trusted wf reserved sat_assms step target_eval]
+          OF trusted wf reserved sat_assms post_facts step target_eval]
         unsat[OF covered] by blast
 
 end

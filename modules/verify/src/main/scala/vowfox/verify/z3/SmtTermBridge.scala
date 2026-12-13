@@ -434,9 +434,20 @@ private[z3] trait SmtTermBridge:
       case TPre(inner) =>
         withStateMode(ctx, StateMode.Pre, () => encodeFromSmtTerm(ctx, inner, env))
 
-      case TWithRec(base, fld, value) =>
-        val baseZ    = encodeFromSmtTerm(ctx, base, env)
-        val baseSort = inferSortOfZ3Expr(ctx, baseZ)
+      case update @ TWithRec(_, fld, _) =>
+        // Materializing intermediate entities would require each partial update to
+        // satisfy invariants that only hold after all fields have changed.
+        @annotation.tailrec
+        def collect(
+            t: smt_term,
+            fields: List[(String, smt_term)]
+        ): (smt_term, List[(String, smt_term)]) =
+          t match
+            case TWithRec(prev, name, value) => collect(prev, (name, value) :: fields)
+            case base                        => (base, fields)
+        val (base, updates) = collect(update, Nil)
+        val baseZ           = encodeFromSmtTerm(ctx, base, env)
+        val baseSort        = inferSortOfZ3Expr(ctx, baseZ)
         baseSort match
           case Some(Z3Sort.Uninterp(name)) =>
             ctx.entities.get(name) match
@@ -447,22 +458,19 @@ private[z3] trait SmtTermBridge:
                 val skolemRef = Z3Expr.App(skolemName, Nil)
                 // A bare `none` carries no element sort; in a record-update the target field's
                 // declared sort supplies it (e.g. `completed_at = none`, completed_at: Option[DateTime]).
-                val v = (value, entity.fields.get(fld).map(_._1)) match
-                  case (TNone(), Some(Z3Sort.OptionOf(elem))) => Z3Expr.OptNone(elem)
-                  case _                                      => encodeFromSmtTerm(ctx, value, env)
+                val changed = updates.reverse.distinctBy(_._1).map: (field, value) =>
+                  val v = (value, entity.fields.get(field).map(_._1)) match
+                    case (_, None)                              => fail(ctx, s"unknown field '$field' of '$name'")
+                    case (TNone(), Some(Z3Sort.OptionOf(elem))) => Z3Expr.OptNone(elem)
+                    case _                                      => encodeFromSmtTerm(ctx, value, env)
+                  field -> v
+                .toMap
                 for (fname, (_, funcName)) <- entity.fields do
-                  if fname == fld then
-                    ctx.assertions += Z3Expr.Cmp(
-                      CmpOp.Eq,
-                      Z3Expr.App(funcName, List(skolemRef)),
-                      v
-                    )
-                  else
-                    ctx.assertions += Z3Expr.Cmp(
-                      CmpOp.Eq,
-                      Z3Expr.App(funcName, List(skolemRef)),
-                      Z3Expr.App(funcName, List(baseZ))
-                    )
+                  ctx.assertions += Z3Expr.Cmp(
+                    CmpOp.Eq,
+                    Z3Expr.App(funcName, List(skolemRef)),
+                    changed.getOrElse(fname, Z3Expr.App(funcName, List(baseZ)))
+                  )
                 skolemRef
           case _ => fail(ctx, s"'with' on field '$fld' requires an entity-sorted base")
 

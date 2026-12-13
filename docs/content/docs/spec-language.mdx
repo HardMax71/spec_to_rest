@@ -133,9 +133,9 @@ a possibly absent key. Quantifiers include `all`, `some`, `no` and `exists`. A b
 can use membership or a type name. Separate the body with `|`. Use `=` for equality,
 `!=` for inequality and `and`, `or`, `not`, `implies` and `iff` for logical expressions.
 
-A service invariant must hold before and after a valid step. A `fact` declaration
-and a transition's `when` guard need separate review. Neither should be assumed to
-constrain every verification query. See [verification limits](/roadmap#verification-capabilities).
+A service invariant must hold before and after a valid step. A transition's
+`when` guard applies to the operation named by its edge. See
+[verification limits](/roadmap#verification-capabilities) for the scope of service facts.
 
 ### Functions and predicates
 
