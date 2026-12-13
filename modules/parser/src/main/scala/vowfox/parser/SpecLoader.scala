@@ -29,7 +29,7 @@ object SpecLoader:
       val code = if parents.isEmpty then "read" else "import"
       List(Problem(code, s"$reason: $chain", span))
 
-  final private case class UnitData(ir: ServiceIRFull, names: Set[String])
+  final private case class UnitData(ir: ServiceIRFull, names: Set[String], types: Set[String])
 
   final private class Loader(allowImports: Boolean):
     private val sources = new IdentityHashMap[span_t, String]()
@@ -95,7 +95,9 @@ object SpecLoader:
                 error.span.foreach(record)
                 List(Problem("build", s"Build error: ${error.message}", error.span))
               }))
-        names  = children.iterator.flatMap(child => units(child).names).toSet ++ Exports.names(ir)
-        errors = if request.parents.isEmpty then Nil else Exports.checkClosed(ir, names)
+        names = children.iterator.flatMap(child => units(child).names).toSet ++ Exports.names(ir)
+        types =
+          children.iterator.flatMap(child => units(child).types).toSet ++ Exports.typeNames(ir)
+        errors = if request.parents.isEmpty then Nil else Exports.checkClosed(ir, names, types)
         _     <- EitherT.cond[IO](errors.isEmpty, (), errors)
-      yield UnitData(ir.copy(b = imports.map(_._1)), names)
+      yield UnitData(ir.copy(b = imports.map(_._1)), names, types)

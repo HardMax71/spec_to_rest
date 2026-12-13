@@ -641,21 +641,16 @@ object Generator:
         Some(s"${name}Where($paramName)")
       case _ => None
 
+  private def externExpressions(ir: ServiceIRFull): List[expr] =
+    svcInvariants(ir).map(invBody) :::
+      svcTemporals(ir).map(td => temporalArg(tmpBody(td))) :::
+      svcFacts(ir).map(fctBody) :::
+      svcEntities(ir).flatMap(e => entInvariants(e) ::: entFields(e).flatMap(fldDefault)) :::
+      svcTypeAliases(ir).flatMap(talConstraint) :::
+      svcOperations(ir).flatMap(op => operRequires(op) ::: operEnsures(op))
+
   private def classifyExterns(ir: ServiceIRFull): (ListMap[String, ExternInfo], List[String]) =
-    def items(e: expr): List[extern_item] =
-      vowfox.ir.generated.VowfoxGenerated.collectExternItems(EkPredicate(), e)
-    val all: List[extern_item] =
-      svcInvariants(ir).map(invBody).flatMap(items) :::
-        svcTemporals(ir).map(td => temporalArg(tmpBody(td))).flatMap(items) :::
-        svcFacts(ir).map(fctBody).flatMap(items) :::
-        svcEntities(ir).flatMap { e =>
-          entInvariants(e).flatMap(items) :::
-            entFields(e).flatMap(f => fldDefault(f)).flatMap(items)
-        } :::
-        svcTypeAliases(ir).flatMap(a => talConstraint(a)).flatMap(items) :::
-        svcOperations(ir).flatMap { op =>
-          operRequires(op).flatMap(items) ::: operEnsures(op).flatMap(items)
-        }
+    val all = externExpressions(ir).flatMap(e => collectExternItems(EkPredicate(), e))
     val (externsAlist, patterns) =
       vowfox.ir.generated.VowfoxGenerated.classifyExternItems(all)
     // sum lowers through the generated set-sum functions, never as an extern.
@@ -788,7 +783,7 @@ object Generator:
   private def renderExterns(ctx: Ctx)(using DafnyLabel): String =
     val sb = new StringBuilder
 
-    def emit(name: String, pattern: String, span: Option[span_t]): Unit =
+    def emit(name: String, pattern: String, span: => Option[span_t]): Unit =
       val body = StringPredicates.body(pattern).getOrElse:
         failDafny(s"unsupported Dafny regex /$pattern/ in $name", span)
       sb ++= s"predicate $name(s: string)\n{\n  $body\n}\n"
@@ -806,11 +801,16 @@ object Generator:
           val span = pred.flatMap(prdSpan)
           emit(name, pattern.getOrElse(failDafny(s"unsupported Dafny external $name", span)), span)
 
-    val patterns = ctx.matchPatterns.distinct
-    val names    = patterns.map(matchPredicateName)
-    if names.distinct.size != names.size || names.exists(ctx.externs.contains) then
-      failDafny("distinct predicates map to the same Dafny regex name")
-    patterns.foreach(p => emit(matchPredicateName(p), p, None))
+    val used = scala.collection.mutable.Set.from(ctx.externs.keys)
+    lazy val origins = externExpressions(ctx.ir).iterator
+      .flatMap(allSubexprs)
+      .collect { case MatchesF(_, pattern, Some(span)) => pattern -> span }
+      .toList.distinctBy(_._1).toMap
+    ctx.matchPatterns.distinct.foreach: pattern =>
+      val name = matchPredicateName(pattern)
+      if !used.add(name) then
+        failDafny("distinct predicates map to the same Dafny regex name", origins.get(pattern))
+      emit(name, pattern, origins.get(pattern))
     sb.toString
 
   private def matchPredicateName(pattern: String): String =

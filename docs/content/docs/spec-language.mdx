@@ -48,11 +48,13 @@ that resolve to the same file contribute its declarations once. Absolute import
 paths, missing files, cycles and conflicting declarations are errors.
 
 Imports share aliases and their constraints, enums, entities with their invariants,
-functions and predicates. A shared rule can use its parameters, built-ins and
-definitions in its own file or its imports. A rule that reads service state belongs
-in the service that owns that state. Move such a rule out of a shared file if you
-get a scope error. Operations, state, transitions, service-wide rules, security
-settings and route conventions stay local.
+functions and predicates. A shared declaration can use its parameters, built-ins
+and definitions in its own file or its imports. If a field uses `CopyId`, the file
+that declares the field must also define or import `CopyId`.
+
+A rule that reads service state belongs in the service that owns that state.
+Operations, state, transitions, service-wide rules, security settings and route
+conventions stay local.
 
 If a diagnostic points to a shared file, change the rule there and recheck each
 service that uses it. The [design rationale](/research/spec_language_design/grammar#sharing-declarations-across-files)

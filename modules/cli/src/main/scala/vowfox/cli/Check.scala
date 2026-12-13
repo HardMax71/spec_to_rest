@@ -3,6 +3,7 @@ package vowfox.cli
 import cats.effect.IO
 import vowfox.convention.DiagnosticLevel as ConvDiagLevel
 import vowfox.convention.Validate
+import vowfox.dafny.DafnyError
 import vowfox.ir.SourceFiles
 import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
@@ -12,6 +13,14 @@ import vowfox.lint.LintLevel
 import vowfox.parser.SpecLoader
 
 object Check:
+
+  private[cli] def dafnyError(error: DafnyError, files: SourceFiles): String =
+    val loc = error.span.fold("") {
+      case span @ SpanT(line, col, _, _) =>
+        val prefix = files.fileFor(span).fold("")(_ + ":")
+        s" at $prefix$line:$col"
+    }
+    s"Dafny generation failed$loc: ${error.message}"
 
   def run(specFile: String, log: Logger): IO[ExitStatus] =
     withValidatedIR(specFile, log): (ir, _, _) =>

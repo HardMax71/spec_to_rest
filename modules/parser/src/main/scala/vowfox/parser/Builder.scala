@@ -323,8 +323,11 @@ final private class IRBuilder(record: SpanT => Unit) extends SpecBaseVisitor[Bui
   // before its children and source-mapped diagnostics point at an incomplete range.
   private def coverSpan(first: Option[span_t], last: Option[span_t]): Option[span_t] =
     (first, last) match
-      case (Some(SpanT(sl, sc, _, _)), Some(SpanT(_, _, el, ec))) => Some(SpanT(sl, sc, el, ec))
-      case (f, l)                                                 => f.orElse(l)
+      case (Some(SpanT(sl, sc, _, _)), Some(SpanT(_, _, el, ec))) =>
+        val span = SpanT(sl, sc, el, ec)
+        record(span)
+        Some(span)
+      case (f, l) => f.orElse(l)
 
   private def buildParam(ctx: ParamContext): BuildResult[ParamDeclFull] =
     buildTypeExpr(ctx.typeExpr).map(t => ParamDeclFull(ctx.lowerIdent.getText, t, sp(ctx)))

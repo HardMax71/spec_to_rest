@@ -121,6 +121,31 @@ class SpecImportsTest extends CatsEffectSuite:
       "lib/shared.spec"
     ),
     ("capture", "service Shared { predicate bad() = count > 0 }", "cannot capture", "count"),
+    (
+      "field type",
+      "service Shared { entity Item { code: Option[Code] } }",
+      "cannot capture type",
+      "Code"
+    ),
+    (
+      "parent",
+      "service Shared { entity Item extends Code { id: Int } }",
+      "cannot capture type",
+      "Code"
+    ),
+    ("alias", "service Shared { type Local = Code }", "cannot capture type", "Code"),
+    (
+      "function result",
+      "service Shared { function id(x: Int): Code = x }",
+      "cannot capture type",
+      "Code"
+    ),
+    (
+      "parameter",
+      "service Shared { predicate valid(x: Code) = true }",
+      "cannot capture type",
+      "Code"
+    ),
     ("syntax", "service Shared { type Code = }", "parse", "shared.spec")
   ).foreach: (name, nested, expected, detail) =>
     test(s"import failure reports origin and span for $name"):
@@ -192,3 +217,25 @@ class SpecImportsTest extends CatsEffectSuite:
       yield
         assert(hosted.value.left.exists(_.exists(_.message.contains("single-file"))))
         assert(single.left.exists(_.message.contains("file resolver")))
+
+  test("duplicate declarations in a single file report both locations"):
+    withFiles("single.spec" -> "service Main {\n type Id = Int\n type Id = String\n}"): dir =>
+      val path = dir.resolve("single.spec").toString
+      SpecLoader.load(path).map: loaded =>
+        val problem =
+          loaded.value.swap.toOption.flatMap(_.headOption).getOrElse(fail("Duplicate Id accepted"))
+        assert(problem.message.contains(s"$path:2:"), problem.message)
+        assert(problem.span.exists { case SpanT(line, _, _, _) => line == BigInt(3) })
+
+  test("Dafny translation failures retain the imported declaration's location"):
+    withFiles(
+      "model.spec" -> "service Model {\n type Code = String where value matches /^(ab|cd)+$/\n}",
+      "main.spec"  -> """import "model.spec" service Main { operation Read { input: x: Code requires: true ensures: true } }"""
+    ): dir =>
+      SpecLoader.load(dir.resolve("main.spec").toString).map: loaded =>
+        val ir = loaded.value.fold(errs => fail(errs.toString), identity)
+        val err = vowfox.dafny.Generator.generate(ir).swap.toOption.getOrElse(fail(
+          "Expected unsupported regex"
+        ))
+        val message = Check.dafnyError(err, loaded.files)
+        assert(message.contains("model.spec:2:"), message)

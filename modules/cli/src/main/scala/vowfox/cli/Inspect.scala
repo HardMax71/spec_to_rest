@@ -78,16 +78,9 @@ object Inspect:
           .generate(ir)
           .map(_.text.stripSuffix("\n"))
           .left
-          .map { err =>
-            val loc = err.span.fold("") {
-              case span @ SpanT(line, col, _, _) =>
-                val prefix = files.fileFor(span).fold("")(_ + ":")
-                s" at $prefix$line:$col"
-            }
-            s"Dafny generation failed$loc: ${err.message}"
-          }
+          .map(Check.dafnyError(_, files))
       case InspectFormat.DafnyPrompt =>
-        renderDafnyPrompt(ir, classifications, operation)
+        renderDafnyPrompt(ir, classifications, operation, files)
 
   private def isDirectEmit(s: synthesis_strategy): Boolean = s match
     case _: DirectEmit => true
@@ -105,15 +98,10 @@ object Inspect:
   private def renderDafnyPrompt(
       ir: ServiceIRFull,
       classifications: List[operation_classification],
-      operation: Option[String]
+      operation: Option[String],
+      files: SourceFiles
   ): Either[String, String] =
-    DafnyGenerator.generate(ir).left.map { err =>
-      val loc = err.span.fold("") {
-        case SpanT(line, col, _, _) =>
-          s" at $line:$col"
-      }
-      s"Dafny generation failed$loc: ${err.message}"
-    }.flatMap { dafny =>
+    DafnyGenerator.generate(ir).left.map(Check.dafnyError(_, files)).flatMap { dafny =>
       val byName: Map[String, DafnyMethodHeader] = dafny.methods.map(h => h.name -> h).toMap
       val targets = operation match
         case Some(name) =>
