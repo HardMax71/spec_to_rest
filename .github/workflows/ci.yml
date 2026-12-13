@@ -65,16 +65,8 @@ jobs:
       - name: Compile all modules
         run: sbt "all compile Test/compile"
 
-      - name: Check out the base Scala sources
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.base.sha || github.event.before }}
-          path: target/source-quality-base
-          sparse-checkout: modules
-
-      - name: Reject new one-line definitions and duplicate blocks
-        run: sbt "sourceQuality target/source-quality-base"
+      - name: Reject one-line Scala definitions and duplicate blocks
+        run: sbt sourceQuality
 
       - name: Check lint rules
         run: sbt "scalafixAll --check"

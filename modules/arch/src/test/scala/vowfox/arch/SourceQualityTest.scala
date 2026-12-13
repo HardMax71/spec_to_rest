@@ -7,7 +7,7 @@ import scala.meta.parsers.ParseException
 
 class SourceQualityTest extends CatsEffectSuite:
 
-  private def inspect(text: String): Vector[SourceQuality.Finding] =
+  private def inspect(text: String): Vector[String] =
     SourceQuality.findings(Vector("Sample.scala" -> text))
 
   test("the line of the def keyword counts independently of annotations and enclosing scopes"):
@@ -26,7 +26,7 @@ class SourceQualityTest extends CatsEffectSuite:
                    |class Example(x: Int):
                    |  def this() = this(0)
                    |""".stripMargin
-      inspect(code).map(_.message.split(" ")(0)).toList
+      inspect(code).map(_.split(" ")(0)).toList
     .assertEquals(List(4, 6, 9, 10, 11, 13).map(i => s"Sample.scala:$i"))
 
   test("a local def inside an annotation cannot hide the method on the next line"):
@@ -77,22 +77,16 @@ class SourceQualityTest extends CatsEffectSuite:
       inspect(vals).size
     .assertEquals(1)
 
-  test("a moved block keeps its baseline but a new copy or changed tokens fail"):
+  test("all three disjoint copies are compared and report both source locations"):
     IO:
-      val pair    = method("first", 0) + method("second", 0)
-      val before  = inspect(pair)
-      val moved   = inspect("// shifted\n" + pair)
-      val changed = inspect(method("first", 1) + method("second", 0))
-      val third   = inspect(pair + method("third", 0))
-      List(moved, changed, third).map(now => SourceQuality.introduced(now, before).size)
-    .assertEquals(List(0, 1, 2))
+      val errors = inspect(method("first", 0) + method("second", 0) + method("third", 0))
+      assertEquals(errors.size, 3)
+      errors.foreach: message =>
+        assertEquals(message.split("Sample.scala:").length, 3)
+        assert(message.contains("similarity 1.0000"), message)
 
-  test("a removed one-liner cannot compensate for a new one"):
-    IO:
-      val old = inspect("def before = 1")
-      val now = inspect("def after = 1")
-      SourceQuality.introduced(now, old).size
-    .assertEquals(1)
+  test("an empty checkout cannot silently pass"):
+    IO(SourceQuality.findings(Vector.empty)).intercept[IllegalArgumentException].void
 
   test("an unparseable input cannot silently pass"):
     IO(inspect("class Bad { def x: Unit = }")).intercept[ParseException].void

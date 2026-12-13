@@ -40,22 +40,18 @@ Pushing a new commit to a PR cancels that PR's in-progress runs (`concurrency` w
 `src/test/scala`, including benchmarks. It skips directories named `generated`. It reports every
 violation and fails until both counts reach zero.
 
-- Put a concrete method's body on the next line if the entire definition fits on one line. The check
-  starts at `def`, so a preceding annotation doesn't count as part of the signature. It covers
-  private, local, inline, extension and overriding methods and secondary constructors. Abstract
-  declarations and lambdas are allowed.
+- A concrete method must span more than one line. For short methods, put the body on the next line
+  after `=`. The check starts at `def`, so a preceding annotation doesn't count. It covers private,
+  local, inline, extension and overriding methods and secondary constructors. Abstract declarations
+  and lambdas are allowed.
 - Share repeated logic when two disjoint method bodies or nested blocks score above 80% similarity.
   Each must span at least five lines and contain at least 100 tokens. The score is one minus the
   number of token insertions, deletions and substitutions divided by the longer block's token count.
   The check ignores whitespace and comments, preserves names and literals, and accepts exactly 80%.
   It compares blocks across modules and between production and tests.
 
-During cleanup, `build-and-test` compares the entire tree with the PR base or the previous push. Run
-the same check locally with `sbt "sourceQuality ../base-checkout"`, where the directory contains the
-base revision's `modules/`. Existing findings match by relative file path and token content. Moving
-an unchanged method within a file is fine. Adding another copy, changing the tokens of a matching
-block or moving it to another file requires a fix. Removing an unrelated violation cannot offset a
-new one. There is no checked-in baseline.
+The required `build-and-test` job runs the same command against the entire checkout. There is no
+baseline or list of exceptions.
 
 Use the two locations in each report to decide what the code has in common. Keep differences such as
 target-specific escaping and error behavior explicit. Parameterize repeated tests with distinct
