@@ -351,8 +351,8 @@ class BackendTest extends CatsEffectSuite:
       out.tests.find(_.name == name).getOrElse(fail(s"missing $name, got ${out.tests.map(_.name)}"))
     assert(noInput.body.contains("client.post(\"/admin/reset\")"), noInput.body)
     assert(
-      out.skips.exists(_.kind == pendingKind),
-      s"expected $pendingKind, got ${out.skips.map(_.kind)}"
+      !out.skips.exists(_.kind == pendingKind),
+      s"unexpected $pendingKind, got ${out.skips.map(_.kind)}"
     )
     noInput.body
 

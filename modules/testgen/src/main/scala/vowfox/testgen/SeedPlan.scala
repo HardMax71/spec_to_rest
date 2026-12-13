@@ -76,10 +76,24 @@ private[testgen] object SeedPlan:
       case IdentifierF(m, _) if positive && members(m) && !inputs(m) => Some(e)
       case _                                                         => None
 
+    private def otherVariant(target: Slot, rhs: expr): Option[expr] =
+      target match
+        case Slot.Field(state, input, field) =>
+          for
+            member   <- literal(rhs, true).collect { case IdentifierF(name, _) => name }
+            row      <- rows.find(r => r.state == state && r.input == input)
+            decl     <- entFields(row.entity).find(f => fldName(f) == field)
+            variants <- enumValuesForField(decl, svcEnums(ir), svcTypeAliases(ir))
+            if variants.contains(member)
+            other <- variants.find(v => v != member && !inputs(v))
+          yield IdentifierF(other, None)
+        case _ => None
+
     private def equality(lhs: expr, rhs: expr, positive: Boolean): Option[Facts] =
       for
         target <- slot(lhs)
-        value  <- literal(rhs, positive)
+        value <-
+          literal(rhs, positive).orElse(Option.unless(positive)(otherVariant(target, rhs)).flatten)
       yield List(target -> value)
 
     def solve(

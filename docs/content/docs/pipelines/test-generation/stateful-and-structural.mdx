@@ -42,6 +42,24 @@ pending event leaves the test green. The generator skips `fairness`. Use
 [bounded traces](/pipelines/verification/encoding#bounded-traces) to search for
 a loop or a deadlock under weak fairness.
 
+## Follow an ID in Go and TypeScript
+
+After each call the suite reads `/admin/state`. When the next request needs
+a key from a nonempty collection, the test picks the first key in sorted
+order and converts it back to the declared key type for integer IDs.
+A deleted key disappears from the next draw. An empty collection leaves
+the request with a randomly generated ID, which can exercise rejection.
+
+For simple transitions the suite can seed an initial row. It avoids this
+shortcut when there are service invariants or the row needs repair.
+Where it can evaluate the full guard, the suite checks that the response
+agrees with it. A successful transition must satisfy the translated
+postconditions. A rejected one must leave the state unchanged.
+
+Both runners check invariants and `always` after each step. They report
+whether they observed each `eventually` condition, including in the initial
+snapshot. As in Python, a finite run cannot establish fairness or liveness.
+
 ## Structural tests
 
 The FastAPI suite uses Schemathesis to draw requests from `openapi.yaml`.
