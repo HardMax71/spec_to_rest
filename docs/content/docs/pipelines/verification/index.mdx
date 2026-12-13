@@ -26,8 +26,8 @@ service, followed by three checks for each operation.
 | --- | --- | --- |
 | `global` | Can all facts and invariants hold together? | One invariant requires an empty catalog and another requires a copy. |
 | `Borrow.requires` | Can the preconditions hold under the service facts? | The same copy must be on loan and available. |
-| `Borrow.enabled` | Can they hold in a state satisfying the invariants? | A precondition requires a loan to a nonmember. |
-| `Borrow.preserves.validLoans` | Is there a permitted transition that breaks the invariant? | A new loan names a nonmember. |
+| `Borrow.enabled` | Can they hold with both facts and invariants? | A precondition requires a loan to a nonmember. |
+| `Borrow.preserves.validLoans` | Can a step respecting the facts in both states break this invariant? | A new loan names a nonmember. |
 
 Each additional invariant adds a preservation check per operation. Each temporal
 declaration adds its own check. An enabled operation has a possible starting
@@ -56,7 +56,7 @@ its outputs or another state through a prime or `pre(...)`.
 
 ## What counts as a counterexample
 
-For preservation the solver assumes the invariants before the call, the
+For preservation the solver assumes facts in both states, invariants before the call, the
 preconditions, the postconditions and the [rules for unchanged state](/pipelines/verification/encoding).
 It then looks for a state after the call where the chosen invariant fails.
 

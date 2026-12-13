@@ -52,7 +52,8 @@ object Diagnostic:
       invariantName: Option[String],
       counterexample: Option[DecodedCounterExample],
       checkId: String,
-      timeoutMs: Long
+      timeoutMs: Long,
+      coreSpans: List[RelatedSpan] = Nil
   )
 
   def suggestionFor(category: DiagnosticCategory, ctx: SuggestionContext): Option[String] =
@@ -104,10 +105,11 @@ object Diagnostic:
 
   private def contradictoryInvariantsSuggestion(ctx: SuggestionContext): Option[String] =
     val names = invariantDisplayNames(ctx.ir)
-    val facts = ServiceFacts.names(ctx.ir)
+    val facts = ServiceFacts.contributingNames(ctx.ir, ctx.coreSpans)
     if facts.nonEmpty then
+      val invs = if names.isEmpty then "" else s" and invariants (${formatNameList(names, 3)})"
       Some(
-        s"Check the service facts (${formatNameList(facts, 3)}) together with the invariants. Use --explain to locate the conflicting clauses."
+        s"Check the service facts (${formatNameList(facts, 3)})$invs. No state satisfies all these constraints."
       )
     else
       names match
@@ -126,20 +128,19 @@ object Diagnostic:
     ctx.operationName match
       case None => suggestionFor(DiagnosticCategory.UnsatisfiablePrecondition)
       case Some(op) =>
+        val facts = if svcFacts(ctx.ir).isEmpty then "" else "service facts and "
         Some(
-          s"The preconditions of '$op' are unsatisfiable. Check them against the service facts and input refinements. Use --explain to locate the conflict."
+          s"The preconditions of '$op' are unsatisfiable. Check them against the ${facts}input refinements. Use --explain to locate the conflict."
         )
 
   private def unreachableOperationSuggestion(ctx: SuggestionContext): Option[String] =
     ctx.operationName match
       case None => suggestionFor(DiagnosticCategory.UnreachableOperation)
       case Some(op) =>
-        val invs = invariantDisplayNames(ctx.ir)
-        val invClause =
-          if invs.isEmpty then "the invariants"
-          else s"the invariants (e.g., ${formatNameList(invs, max = 3)})"
+        val invs     = invariantDisplayNames(ctx.ir)
+        val examples = if invs.isEmpty then "" else s" (e.g., ${formatNameList(invs, max = 3)})"
         Some(
-          s"'$op' is unreachable: 'requires' cannot hold together with the service facts and $invClause. Check the preconditions and input refinements."
+          s"'$op' is unreachable: 'requires' cannot hold together with the ${ServiceFacts.constraints(ctx.ir)}$examples. Check the preconditions and input refinements."
         )
 
   private def invariantViolationSuggestion(ctx: SuggestionContext): Option[String] =

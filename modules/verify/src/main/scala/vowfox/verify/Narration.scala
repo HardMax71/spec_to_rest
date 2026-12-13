@@ -64,11 +64,16 @@ object Narration:
 
   private def narrateContradictoryInvariants(ctx: Context): Option[String] =
     val invs  = svcInvariants(ctx.ir)
-    val facts = ServiceFacts.names(ctx.ir)
+    val facts = ServiceFacts.contributingNames(ctx.ir, ctx.coreSpans)
     if facts.nonEmpty then
-      Some(
-        s"No state satisfies all the service constraints. Check the facts ${facts.mkString(", ")} alongside the invariants."
-      )
+      val lines = List.newBuilder[String]
+      lines += s"No state satisfies all ${ServiceFacts.constraints(ctx.ir)}."
+      if ctx.coreSpans.nonEmpty then
+        lines += "The unsat core points at:"
+        ctx.coreSpans.take(4).foreach: rs =>
+          lines += s"  line ${spanLine(rs.span)}: ${rs.note}"
+      else lines += "Run with --explain to find the contributing clauses."
+      Some(lines.result().mkString("\n"))
     else if invs.isEmpty then None
     else
       val lines = List.newBuilder[String]
@@ -97,7 +102,7 @@ object Narration:
       val req = combineAnd(operRequires(op))
       lines += s"  1. Operation '$opName' has 'requires':"
       lines += s"       ${PrettyPrint.expr(req)}"
-      lines += "  2. No pre-state satisfies both 'requires' and the invariants."
+      lines += s"  2. No pre-state satisfies both 'requires' and the ${ServiceFacts.constraints(ctx.ir)}."
       if ctx.coreSpans.nonEmpty then
         lines += "     The unsat core points at:"
         ctx.coreSpans.take(4).foreach: rs =>

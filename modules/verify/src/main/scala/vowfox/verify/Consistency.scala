@@ -198,7 +198,8 @@ object Consistency:
                     invariantName = invDisplayName,
                     counterexample = diag.counterexample,
                     checkId = check.id,
-                    timeoutMs = config.timeoutMs
+                    timeoutMs = config.timeoutMs,
+                    coreSpans = diag.coreSpans
                   )
                 )
         val newNarrative: Option[String] =
@@ -331,6 +332,7 @@ object Consistency:
         name.stripPrefix("_t_").toIntOption.flatMap: idx =>
           script.assertions.lift(idx).flatMap(_.spanOpt).map: span =>
             RelatedSpan(span, noteForKind)
+      .distinctBy(_.span)
 
   private def enumerateInvariants(ir: service_ir): List[NamedInvariant] =
     svcInvariants(ir).zipWithIndex.map: (inv, i) =>
@@ -517,7 +519,8 @@ object Consistency:
           meta.sourceSpans,
           DiagnosticCategory.TranslatorLimitation,
           err.message,
-          trust
+          trust,
+          err.span
         ))
       case Right(translation) =>
         val outcomeOf = translation.kind match
@@ -557,7 +560,8 @@ object Consistency:
           meta.sourceSpans,
           DiagnosticCategory.TranslatorLimitation,
           err.message,
-          trust
+          trust,
+          err.span
         ))
       case Right(script) =>
         val checkConfig = if captureModel then config.copy(captureModel = true) else config
@@ -626,7 +630,8 @@ object Consistency:
           meta.sourceSpans,
           DiagnosticCategory.TranslatorLimitation,
           err.message,
-          trust
+          trust,
+          err.span
         ))
       case Right(module) =>
         val rendered = AlloyRender.renderWithLineMap(module)
@@ -750,11 +755,11 @@ object Consistency:
   ): String = category match
     case DiagnosticCategory.ContradictoryInvariants =>
       if svcFacts(ir).isEmpty then "invariants are jointly unsatisfiable — no valid state exists"
-      else "no state satisfies all service facts and invariants"
+      else s"no state satisfies all ${ServiceFacts.constraints(ir)}"
     case DiagnosticCategory.UnsatisfiablePrecondition =>
       s"'requires' of operation '${op.getOrElse("?")}' is unsatisfiable under the spec's base constraints"
     case DiagnosticCategory.UnreachableOperation =>
-      s"operation '${op.getOrElse("?")}' is unreachable — no valid pre-state satisfies the service facts, invariants and its 'requires'"
+      s"operation '${op.getOrElse("?")}' is unreachable — no valid pre-state satisfies both the ${ServiceFacts.constraints(ir)} and its 'requires'"
     case DiagnosticCategory.InvariantViolationByOperation =>
       s"operation '${op.getOrElse("?")}' violates invariant '${inv.getOrElse("?")}'"
     case DiagnosticCategory.SolverTimeout =>
@@ -868,7 +873,8 @@ object Consistency:
       sourceSpans: List[span_t],
       category: DiagnosticCategory,
       message: String,
-      trust: TrustLevel
+      trust: TrustLevel,
+      errorSpan: Option[span_t] = None
   ): CheckResult =
     val isTranslator = category == DiagnosticCategory.TranslatorLimitation
     val status: CheckOutcome =
@@ -882,7 +888,7 @@ object Consistency:
       message =
         if isTranslator then s"translator limitation on check '$id': $message"
         else s"solver backend error on check '$id': $message",
-      primarySpan = sourceSpans.headOption,
+      primarySpan = errorSpan.orElse(sourceSpans.headOption),
       relatedSpans = Nil,
       counterexample = None,
       suggestion = Diagnostic.suggestionFor(category)
@@ -927,10 +933,10 @@ object Consistency:
     case (CheckKind.Global, CheckOutcome.Unsat) =>
       if svcFacts(ir).isEmpty then
         Some("invariants are jointly contradictory — no valid state exists")
-      else Some("no state satisfies all service facts and invariants")
+      else Some(s"no state satisfies all ${ServiceFacts.constraints(ir)}")
     case (CheckKind.Global, CheckOutcome.Unknown) =>
       Some(
-        "solver could not decide whether the service facts and invariants can hold together within the timeout"
+        s"solver could not decide whether the ${ServiceFacts.constraints(ir)} can hold together within the timeout"
       )
     case (CheckKind.Requires, CheckOutcome.Unsat) =>
       Some(
@@ -942,13 +948,13 @@ object Consistency:
       )
     case (CheckKind.Enabled, CheckOutcome.Unsat) =>
       Some(
-        s"operation '${op.getOrElse("?")}' is dead — no valid pre-state satisfies the service facts, invariants and its 'requires'"
+        s"operation '${op.getOrElse("?")}' is dead — no valid pre-state satisfies both the ${ServiceFacts.constraints(ir)} and its 'requires'"
       )
     case (CheckKind.Enabled, CheckOutcome.Unknown) =>
       Some(s"solver could not decide enablement for operation '${op.getOrElse("?")}'")
     case (CheckKind.Temporal, CheckOutcome.Unsat) =>
       Some(
-        s"temporal property '${inv.getOrElse("?")}' does not hold under the service facts and invariants at the current Alloy scope"
+        s"temporal property '${inv.getOrElse("?")}' does not hold under the ${ServiceFacts.constraints(ir)} at the current Alloy scope"
       )
     case (CheckKind.Temporal, CheckOutcome.Unknown) =>
       Some(

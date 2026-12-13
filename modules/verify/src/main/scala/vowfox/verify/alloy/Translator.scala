@@ -132,13 +132,14 @@ object Translator:
   private def serviceFacts(ctx: Ctx)(using AlloyLabel): List[AlloyFact] =
     val scope = ctx.copy(inputFields = Map.empty)
     svcFacts(ctx.ir).zipWithIndex.map: (fact, index) =>
-      val body = fctBody(fact)
-      ServiceFacts.stateError(ctx.ir, body).foreach(msg => failAlloy(msg))
-      AlloyFact(
-        Some(s"service_${scope.currentStateSig}_$index"),
-        renderExpr(scope, body),
-        fctSpan(fact)
-      )
+      val rendered = boundary[Either[VerifyError.AlloyTranslator, String]]:
+        val body = fctBody(fact)
+        ServiceFacts.stateError(ctx.ir, body).foreach(msg => failAlloy(msg))
+        Right(renderExpr(scope, body))
+      rendered match
+        case Left(err) => boundary.break(Left(err.copy(span = fctSpan(fact))))
+        case Right(text) =>
+          AlloyFact(Some(s"service_${scope.currentStateSig}_$index"), text, fctSpan(fact))
 
   private def requiresFacts(ctx: Ctx, op: operation_decl)(using AlloyLabel): List[AlloyFact] =
     operRequires(op).zipWithIndex.map: (r, i) =>

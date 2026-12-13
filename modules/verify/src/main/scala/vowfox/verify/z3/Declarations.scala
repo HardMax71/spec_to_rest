@@ -26,8 +26,10 @@ private[z3] trait Declarations:
     // A fact cannot see the operation's inputs, even if a parameter shadows a state field.
     for fact <- svcFacts(ir) do
       val body = fctBody(fact)
+      ctx.factSpan = fctSpan(fact)
       ServiceFacts.stateError(ir, body).foreach(msg => fail(ctx, msg))
-      ctx.assertions += translateCheckedExpr(ctx, body, mutable.Map.empty).withSpan(fctSpan(fact))
+      ctx.assertions += translateCheckedExpr(ctx, body, mutable.Map.empty).withSpan(ctx.factSpan)
+    ctx.factSpan = None
 
   private[z3] def finalizeScript(ctx: TranslateCtx): Z3Script =
     emitStringLiteralDistinctness(ctx)

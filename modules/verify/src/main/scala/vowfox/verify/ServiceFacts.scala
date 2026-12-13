@@ -13,7 +13,18 @@ private[verify] object ServiceFacts:
 
   def spans(ir: service_ir): List[span_t] = svcFacts(ir).flatMap(fctSpan)
 
-  def names(ir: service_ir): List[String] =
+  def constraints(ir: service_ir): String =
+    if svcFacts(ir).isEmpty then "invariants"
+    else if svcInvariants(ir).isEmpty then "service facts"
+    else "service facts and invariants"
+
+  def contributingNames(ir: service_ir, core: List[RelatedSpan]): List[String] =
+    val spans = core.map(_.span).toSet
+    svcFacts(ir).zip(names(ir)).collect:
+      case (fact, name) if spans.isEmpty || fctSpan(fact).exists(spans.contains) =>
+        name
+
+  private def names(ir: service_ir): List[String] =
     svcFacts(ir).zipWithIndex.map: (f, index) =>
       fctName(f).getOrElse(s"fact_$index")
 

@@ -80,19 +80,50 @@ class ServiceFactsTest extends CatsEffectSuite:
       assertEquals(statuses("Register.enabled"), CheckOutcome.Unsat)
       assertEquals(statuses("temporal.notEmpty"), CheckOutcome.Unsat)
 
-  test("Alloy assumes facts in both states but only checks the invariant after the call"):
-    val spec = """service Members {
-            |  entity Reader { }
-            |  state { readers: Set[Reader] }
-            |  fact empty: some group in ^readers | group = readers and #group = 0
-            |  invariant noReaders: #readers = 0
-            |  operation Change {
-            |    requires: #readers = 0
-            |    ensures: #readers' >= 0
-            |  }
-            |}""".stripMargin
+  List((0, CheckOutcome.Sat), (1, CheckOutcome.Unsat)).foreach: (limit, expected) =>
+    test(s"Alloy assumes the fact in both states but checks the post-invariant for limit $limit"):
+      val spec = s"""service Members {
+             |  entity Reader { }
+             |  state { readers: Set[Reader] }
+             |  fact limit: some group in ^readers | group = readers and #group <= $limit
+             |  invariant noReaders: #readers = 0
+             |  operation Change {
+             |    requires: #readers = 0
+             |    ensures: #readers' >= 0
+             |  }
+             |}""".stripMargin
+      check(spec).map: report =>
+        val result =
+          report.checks.find(_.kind == CheckKind.Preservation).getOrElse(fail("missing check"))
+        assertEquals(result.tool, VerifierTool.Alloy)
+        assertEquals(result.status, expected)
+
+  test("an unrelated fact does not displace a conflicting invariant pair from the explanation"):
+    val spec = """service Counter {
+          |  state { n: Int }
+          |  fact unrelated: true
+          |  invariant negative: n < 0
+          |  invariant positive: n > 0
+          |}""".stripMargin
     check(spec).map: report =>
-      assert(report.ok, report.checks.map(c => c.id -> c.detail).toString)
+      val diag = report.checks.head.diagnostic.getOrElse(fail("missing diagnostic"))
+      assert(diag.suggestion.exists(s =>
+        s.contains("negative") && s.contains("positive") && !s.contains("unrelated")
+      ))
+      assert(diag.narrative.exists(_.contains("unsat core")))
+
+  test("a contradiction between facts does not name nonexistent invariants"):
+    val spec = """service Counter {
+          |  state { n: Int }
+          |  fact negative: n < 0
+          |  fact positive: n > 0
+          |}""".stripMargin
+    check(spec).map: report =>
+      val diag = report.checks.head.diagnostic.getOrElse(fail("missing diagnostic"))
+      assert(!List(Some(diag.message), diag.suggestion, diag.narrative).flatten.exists(
+        _.contains("invariant")
+      ))
+      assertEquals(diag.coreSpans.size, 2)
 
   test("a Boolean literal in a service fact is declared in an Alloy temporal query"):
     val spec = """service Members {
@@ -124,11 +155,18 @@ class ServiceFactsTest extends CatsEffectSuite:
   test("a fact cannot refer to a post-state"):
     val spec = """service One {
             |  state { n: Int }
+            |  invariant positive: n > 0
+            |  fact valid: n < 10
             |  fact invalid: n' = 1
             |}""".stripMargin
     check(spec).map: report =>
       assert(!report.ok)
       assertEquals(report.checks.head.status, CheckOutcome.Skipped)
+      val at = report.checks.head.diagnostic.flatMap(_.primarySpan)
+      assertEquals(
+        at.collect { case vowfox.ir.generated.VowfoxGenerated.SpanT(line, _, _, _) => line },
+        Some(BigInt(5))
+      )
 
   test("a fact cannot capture an operation parameter"):
     val spec = """service Counter {

@@ -75,7 +75,7 @@ fun fieldElementSigNameAlloy :: "type_expr \<Rightarrow> String.literal option" 
 
 text \<open>\<open>needsBoolSig\<close>: predicate deciding whether the Alloy module needs
   an explicit \<open>Bool\<close> sig hierarchy. True iff any entity field, state
-  field, input field, invariant body, temporal arg, or operation
+  field, input field, invariant body, service fact body, temporal arg, or operation
   pre/postcondition references the \<open>Bool\<close> type or a \<open>BoolLitF\<close>.
 
   Takes the IR plus the materialised state-/input-field type lists (as
