@@ -93,7 +93,8 @@ trait Dialect:
     * postgres/mysql/sqlite/sqlserver, so the default fits every dialect added so far; a future
     * CockroachDB dialect overrides it (that connector needs `@default(sequence())` + `BigInt`).
     */
-  def prismaAutoIncrement: String = "@default(autoincrement())"
+  def prismaAutoIncrement: String =
+    "@default(autoincrement())"
 
   /** Service-name-parameterised deployment facts (connection URLs, docker-compose db service,
     * FK-pragma need). The single source of truth for the database axis — `DialectView.of`-style
@@ -291,12 +292,16 @@ object Postgres extends Dialect:
       dsnRecipe = Some(recipe)
     )
 
-  def sqlColumnType(sqlType: String): String     = sqlType
-  def sqlServerDefault(expr: String): String     = expr
-  def alembicServerDefault(expr: String): String = expr
+  def sqlColumnType(sqlType: String): String =
+    sqlType
+  def sqlServerDefault(expr: String): String =
+    expr
+  def alembicServerDefault(expr: String): String =
+    expr
   def serialColumnDef(name: String, sqlType: String): String =
     postgresSerialColumnDef(name, DialectAdapter.parseOrDefault(sqlType))
-  def serialUsesSeparatePk: Boolean = true
+  def serialUsesSeparatePk: Boolean =
+    true
 
 object Sqlite extends Dialect:
   val id = "sqlite"
@@ -309,10 +314,13 @@ object Sqlite extends Dialect:
   def saType(t: CanonicalType): SaType =
     DialectAdapter.fromLifted(sqliteSaType(DialectAdapter.toLifted(t)))
 
-  def renderTrigger(t: trigger_spec): TriggerEmission = Dialect.perEventTriggerEmission(t)
-  def rawTrigger(t: trigger_spec): TriggerEmission    = Dialect.perEventRawTrigger(t)
+  def renderTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventTriggerEmission(t)
+  def rawTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventRawTrigger(t)
 
-  def regexCheck(column: String, pattern: String): Option[String] = None
+  def regexCheck(column: String, pattern: String): Option[String] =
+    None
 
   def partialIndex(ix: index_spec): FeatureEmission[String] =
     indexFilterClause(ix) match
@@ -336,13 +344,16 @@ object Sqlite extends Dialect:
     dsnRecipe = None
   )
 
-  def sqlColumnType(sqlType: String): String = Dialect.sqliteType(sqlType)
+  def sqlColumnType(sqlType: String): String =
+    Dialect.sqliteType(sqlType)
   def sqlServerDefault(expr: String): String =
     Dialect.normalizeNow(Dialect.stripPgCast(expr))
-  def alembicServerDefault(expr: String): String = Dialect.stripPgCast(expr)
+  def alembicServerDefault(expr: String): String =
+    Dialect.stripPgCast(expr)
   def serialColumnDef(name: String, sqlType: String): String =
     sqliteSerialColumnDef(name, DialectAdapter.parseOrDefault(sqlType))
-  def serialUsesSeparatePk: Boolean = false
+  def serialUsesSeparatePk: Boolean =
+    false
 
 object Mysql extends Dialect:
   val id = "mysql"
@@ -352,8 +363,10 @@ object Mysql extends Dialect:
   def saType(t: CanonicalType): SaType =
     DialectAdapter.fromLifted(mysqlSaType(DialectAdapter.toLifted(t)))
 
-  def renderTrigger(t: trigger_spec): TriggerEmission = Dialect.perEventTriggerEmission(t)
-  def rawTrigger(t: trigger_spec): TriggerEmission    = Dialect.perEventRawTrigger(t)
+  def renderTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventTriggerEmission(t)
+  def rawTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventRawTrigger(t)
 
   def regexCheck(column: String, pattern: String): Option[String] =
     Some(s"$column REGEXP '$pattern'")
@@ -400,7 +413,8 @@ object Mysql extends Dialect:
       dsnRecipe = Some(recipe)
     )
 
-  def sqlColumnType(sqlType: String): String = Dialect.mysqlType(sqlType)
+  def sqlColumnType(sqlType: String): String =
+    Dialect.mysqlType(sqlType)
   def sqlServerDefault(expr: String): String =
     Dialect
       .mysqlCollectionDefault(expr)
@@ -409,4 +423,5 @@ object Mysql extends Dialect:
     Dialect.mysqlCollectionDefault(expr).getOrElse(Dialect.stripPgCast(expr))
   def serialColumnDef(name: String, sqlType: String): String =
     mysqlSerialColumnDef(name, DialectAdapter.parseOrDefault(sqlType))
-  def serialUsesSeparatePk: Boolean = true
+  def serialUsesSeparatePk: Boolean =
+    true

@@ -4,7 +4,8 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 object PrettyPrint:
 
-  def expr(e: expr): String = render(e)
+  def expr(e: expr): String =
+    render(e)
 
   private def render(e: expr): String = e match
     case IntLitF(v, _) =>

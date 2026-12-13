@@ -47,7 +47,8 @@ object TranslatorPropTest:
     val raw    = (operRequires(op) ++ operEnsures(op)).flatMap(walk).toSet
     raw -- params
 
-  private def walkInv(inv: invariant_decl): Set[String] = walk(invBody(inv))
+  private def walkInv(inv: invariant_decl): Set[String] =
+    walk(invBody(inv))
 
   private def walk(e: expr): Set[String] = e match
     case IdentifierF(n, _)     => Set(n)

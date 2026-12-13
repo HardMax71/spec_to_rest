@@ -36,8 +36,10 @@ object GoTestHarness extends HarnessTemplates:
       EmittedFile(RunConformanceFile, TemplateResources.load(Root, RunConformanceFile))
     )
 
-  def strategiesPath: String = "tests/conf_strategies.go"
-  def skipsPath: String      = "tests/_testgen_skips.json"
+  def strategiesPath: String =
+    "tests/conf_strategies.go"
+  def skipsPath: String =
+    "tests/_testgen_skips.json"
 
   def behavioralTestPath(serviceSnake: String): String =
     s"tests/${serviceSnake}_behavioral_test.go"

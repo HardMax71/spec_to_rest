@@ -5,7 +5,8 @@ import munit.CatsEffectSuite
 
 class CliSmokeTest extends CatsEffectSuite:
 
-  private def log: Logger = Logger.fromFlags(verbose = false, quiet = true)
+  private def log: Logger =
+    Logger.fromFlags(verbose = false, quiet = true)
 
   test("check url_shortener is valid"):
     Check.run("fixtures/spec/url_shortener.spec", log).assertEquals(ExitStatus.Ok)

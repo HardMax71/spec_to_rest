@@ -122,7 +122,8 @@ class BackendTest extends CatsEffectSuite:
       unbackedStateFields = unbacked
     )
 
-  private def i1(n: Int): expr = IntLitF(BigInt(n), None)
+  private def i1(n: Int): expr =
+    IntLitF(BigInt(n), None)
   private def pyText(e: expr, c: TestCtx): String = ExprToPython.translate(e, c) match
     case Translated.Emit(t)    => t
     case Translated.Skip(r, _) => s"<skip:$r>"

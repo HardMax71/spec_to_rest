@@ -16,11 +16,16 @@ object ColorMode:
 final class Palette(val enabled: Boolean):
   private inline def wrap(code: String, s: String): String =
     if enabled then s"$code$s${Palette.Reset}" else s
-  def green(s: String): String  = wrap(Palette.Green, s)
-  def yellow(s: String): String = wrap(Palette.Yellow, s)
-  def red(s: String): String    = wrap(Palette.Red, s)
-  def dim(s: String): String    = wrap(Palette.Dim, s)
-  def bold(s: String): String   = wrap(Palette.Bold, s)
+  def green(s: String): String =
+    wrap(Palette.Green, s)
+  def yellow(s: String): String =
+    wrap(Palette.Yellow, s)
+  def red(s: String): String =
+    wrap(Palette.Red, s)
+  def dim(s: String): String =
+    wrap(Palette.Dim, s)
+  def bold(s: String): String =
+    wrap(Palette.Bold, s)
 
 object Palette:
   val Reset: String  = "\u001b[0m"

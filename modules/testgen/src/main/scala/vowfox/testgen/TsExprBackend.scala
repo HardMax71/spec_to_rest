@@ -56,17 +56,25 @@ private[testgen] val TsReservedNames: Set[String] = Set(
 // and the response body object `responseData`.
 object TsExprBackend extends ExprBackendBase:
 
-  def languageName: String             = "TypeScript"
-  def reservedNames: Set[String]       = TsReservedNames
-  def stringLiteral(s: String): String = TsLit.str(s)
+  def languageName: String =
+    "TypeScript"
+  def reservedNames: Set[String] =
+    TsReservedNames
+  def stringLiteral(s: String): String =
+    TsLit.str(s)
 
-  def builtinEmit: Builtins.BuiltinSpec => List[String] => String = _.ts
+  def builtinEmit: Builtins.BuiltinSpec => List[String] => String =
+    _.ts
 
-  def boolLit(v: Boolean): String = if v then "true" else "false"
-  def intLit(n: BigInt): String   = n.toString
-  def noneLit: String             = "null"
+  def boolLit(v: Boolean): String =
+    if v then "true" else "false"
+  def intLit(n: BigInt): String =
+    n.toString
+  def noneLit: String =
+    "null"
 
-  def responseData: String = "responseData"
+  def responseData: String =
+    "responseData"
 
   def stateObject(mode: CaptureMode): String = mode match
     case CaptureMode.PostState => "postState"
@@ -77,9 +85,11 @@ object TsExprBackend extends ExprBackendBase:
   def containerAccess(container: String, name: String): String =
     s"$container[${TsLit.str(name)}]"
 
-  def indexAccess(base: String, idx: String): String = s"$base[$idx]"
+  def indexAccess(base: String, idx: String): String =
+    s"$base[$idx]"
 
-  def userCallName(fname: String): String = fname
+  def userCallName(fname: String): String =
+    fname
 
   def calleeCall(callee: String, args: List[String]): String =
     s"($callee)(${args.mkString(", ")})"
@@ -112,23 +122,33 @@ object TsExprBackend extends ExprBackendBase:
     case UCardinality() => s"_len($x)"
     case UPower()       => s"_powerset($x)"
 
-  def mapMerge(l: String, r: String): String = s"{ ...($l), ...($r) }"
+  def mapMerge(l: String, r: String): String =
+    s"{ ...($l), ...($r) }"
 
-  def ifExpr(c: String, t: String, e: String): String = s"(($c) ? ($t) : ($e))"
+  def ifExpr(c: String, t: String, e: String): String =
+    s"(($c) ? ($t) : ($e))"
 
   def letExpr(v: String, value: String, body: String): String =
     s"(($v) => ($body))($value)"
 
-  def emptySet: String                   = "new Set()"
-  def setOf(elems: List[String]): String = s"new Set([${elems.mkString(", ")}])"
-  def seqOf(elems: List[String]): String = s"[${elems.mkString(", ")}]"
+  def emptySet: String =
+    "new Set()"
+  def setOf(elems: List[String]): String =
+    s"new Set([${elems.mkString(", ")}])"
+  def seqOf(elems: List[String]): String =
+    s"[${elems.mkString(", ")}]"
 
-  def emptyMap: String                      = "{}"
-  def mapPair(k: String, v: String): String = s"[$k, $v]"
-  def mapOf(pairs: List[String]): String    = s"Object.fromEntries([${pairs.mkString(", ")}])"
+  def emptyMap: String =
+    "{}"
+  def mapPair(k: String, v: String): String =
+    s"[$k, $v]"
+  def mapOf(pairs: List[String]): String =
+    s"Object.fromEntries([${pairs.mkString(", ")}])"
 
-  def fieldPair(name: String, value: String): String = s"${TsLit.str(name)}: $value"
-  def recordOf(pairs: List[String]): String          = s"{ ${pairs.mkString(", ")} }"
+  def fieldPair(name: String, value: String): String =
+    s"${TsLit.str(name)}: $value"
+  def recordOf(pairs: List[String]): String =
+    s"{ ${pairs.mkString(", ")} }"
 
   def withRecord(base: String, pairs: List[String]): String =
     s"{ ...($base), ${pairs.mkString(", ")} }"
@@ -151,11 +171,14 @@ object TsExprBackend extends ExprBackendBase:
   def theExpr(v: String, dom: String, body: String): String =
     s"(quantDomain($dom).find(($v) => ($body)) ?? null)"
 
-  def lambdaExpr(param: String, body: String): String = s"(($param) => ($body))"
+  def lambdaExpr(param: String, body: String): String =
+    s"(($param) => ($body))"
 
-  def setEquals(l: String, r: String): String = s"_setEq($l, $r)"
+  def setEquals(l: String, r: String): String =
+    s"_setEq($l, $r)"
 
-  def negate(cond: String): String = s"!($cond)"
+  def negate(cond: String): String =
+    s"!($cond)"
 
   def matchesExpr(target: String, pattern: String): String =
     s"(new RegExp(${TsLit.str(Strategies.fullMatchPattern(pattern))}).test($target))"

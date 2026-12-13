@@ -91,7 +91,8 @@ object Cache:
       new Cache(root)
     }
 
-  def disabled: Option[Cache] = None
+  def disabled: Option[Cache] =
+    None
 
   def keyFor(
       header: DafnyMethodHeader,
@@ -122,5 +123,7 @@ object Cache:
   def defaultRoot(workdir: Path): Path =
     workdir.resolve("fixtures").resolve("synth-cache")
 
-  def verifiedRoot(cacheRoot: Path): Path  = cacheRoot.resolve("verified")
-  def skeletonsRoot(cacheRoot: Path): Path = cacheRoot.resolve("skeletons")
+  def verifiedRoot(cacheRoot: Path): Path =
+    cacheRoot.resolve("verified")
+  def skeletonsRoot(cacheRoot: Path): Path =
+    cacheRoot.resolve("skeletons")

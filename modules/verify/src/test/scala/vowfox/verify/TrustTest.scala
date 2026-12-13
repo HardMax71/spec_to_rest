@@ -7,9 +7,12 @@ class TrustTest extends CatsEffectSuite:
 
   private val enums: List[String] = List("Color", "Status")
 
-  private def lit(b: Boolean): expr = BoolLitF(b, None)
-  private def i(n: Int): expr       = IntLitF(BigInt(n), None)
-  private def id(s: String): expr   = IdentifierF(s, None)
+  private def lit(b: Boolean): expr =
+    BoolLitF(b, None)
+  private def i(n: Int): expr =
+    IntLitF(BigInt(n), None)
+  private def id(s: String): expr =
+    IdentifierF(s, None)
 
   private val classifyCases: List[(String, expr, TrustLevel)] = List(
     ("Sound: in-subset BoolBin", BinaryOpF(BAnd(), lit(true), lit(false), None), TrustLevel.Sound),

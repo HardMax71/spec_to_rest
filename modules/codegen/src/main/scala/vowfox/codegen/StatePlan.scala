@@ -20,7 +20,8 @@ object StatePlan:
       valueField: Option[ProfiledField],
       isSeq: Boolean = false
   ):
-    def isEntityRow: Boolean = valueField.isEmpty && !isSeq
+    def isEntityRow: Boolean =
+      valueField.isEmpty && !isSeq
 
   final case class ScalarPlan(stateField: String, columnName: String)
 
@@ -31,7 +32,8 @@ object StatePlan:
   ):
     def entityRowRelations: List[RelationPlan] =
       relations.filter(_.isEntityRow).distinctBy(_.entity.entityName)
-    def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
+    def hasState: Boolean =
+      relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
 
   // Persist every nested field on an entity. Hydration of a projected
   // relation, however, only needs the field that supplies its value.

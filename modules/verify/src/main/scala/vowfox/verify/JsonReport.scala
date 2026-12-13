@@ -39,7 +39,8 @@ object JsonReport:
       "checks"        -> Json.arr(checks.map(checkJson)*)
     )
 
-  def render(json: Json): String = printer.print(json) + "\n"
+  def render(json: Json): String =
+    printer.print(json) + "\n"
 
   private def checkJson(c: CheckResult)(using SourceFiles): Json =
     Json.obj(

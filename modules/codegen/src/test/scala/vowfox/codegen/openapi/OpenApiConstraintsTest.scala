@@ -5,11 +5,14 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 class OpenApiConstraintsTest extends CatsEffectSuite:
 
-  private def ident(n: String): IdentifierF = IdentifierF(n, None)
-  private def intL(n: Int): IntLitF         = IntLitF(BigInt(n), None)
-  private def floatL(v: String): FloatLitF  = FloatLitF(v, None)
-  private val valueRef: IdentifierF         = ident("value")
-  private val lenOfValue: expr              = CallF(ident("len"), List(valueRef), None)
+  private def ident(n: String): IdentifierF =
+    IdentifierF(n, None)
+  private def intL(n: Int): IntLitF =
+    IntLitF(BigInt(n), None)
+  private def floatL(v: String): FloatLitF =
+    FloatLitF(v, None)
+  private val valueRef: IdentifierF = ident("value")
+  private val lenOfValue: expr      = CallF(ident("len"), List(valueRef), None)
 
   private def binOp(op: bin_op, l: expr, r: expr): BinaryOpF =
     BinaryOpF(op, l, r, None)
@@ -17,8 +20,10 @@ class OpenApiConstraintsTest extends CatsEffectSuite:
   private def walk(e: expr): openapi_bounds =
     visitConstraintOpenApi(e, emptyOpenApiBounds)
 
-  private def i(n: Int): BigInt                = BigInt(n)
-  private def dec(m: Int, e: Int): decimal_lit = DecimalLit(i(m), i(e))
+  private def i(n: Int): BigInt =
+    BigInt(n)
+  private def dec(m: Int, e: Int): decimal_lit =
+    DecimalLit(i(m), i(e))
 
   // Named accessors over the positional Isabelle-extracted case class.
   extension (b: openapi_bounds)

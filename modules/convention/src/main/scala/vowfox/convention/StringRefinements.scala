@@ -13,7 +13,8 @@ object StringRefinements:
       maxLen: Option[BigInt],
       patterns: List[String]
   ):
-    def isEmpty: Boolean = minLen.isEmpty && maxLen.isEmpty && patterns.isEmpty
+    def isEmpty: Boolean =
+      minLen.isEmpty && maxLen.isEmpty && patterns.isEmpty
     def merge(other: Reduced): Reduced =
       Reduced(
         List(minLen, other.minLen).flatten.maxOption,
@@ -28,7 +29,8 @@ object StringRefinements:
       .flatMap: pr =>
         matchesIdentityShape(prdBody(pr), prmName(prdParams(pr).head))
 
-  def fullMatch(pattern: String): String = s"^(?:$pattern)$$"
+  def fullMatch(pattern: String): String =
+    s"^(?:$pattern)$$"
 
   // Regex engines applied with search semantics need anchoring; multiple
   // patterns conjoin as anchored lookaheads.

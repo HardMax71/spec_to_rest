@@ -195,7 +195,8 @@ final class MockDafnyVerifier private (
       if i >= plan.length then Left(s"MockDafnyVerifier exhausted after $i calls")
       else plan(i)
 
-  def calls: IO[List[String]] = callsRef.get.map(_.reverse)
+  def calls: IO[List[String]] =
+    callsRef.get.map(_.reverse)
 
 object MockDafnyVerifier:
   def of(plan: List[Either[String, VerifierRun]]): IO[MockDafnyVerifier] =

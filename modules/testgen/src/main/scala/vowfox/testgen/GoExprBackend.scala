@@ -92,17 +92,25 @@ object GoIdent:
 // the response body via `_field(responseData, "x")`.
 object GoExprBackend extends ExprBackendBase:
 
-  def languageName: String             = "Go"
-  def reservedNames: Set[String]       = GoReservedNames
-  def stringLiteral(s: String): String = GoLit.str(s)
+  def languageName: String =
+    "Go"
+  def reservedNames: Set[String] =
+    GoReservedNames
+  def stringLiteral(s: String): String =
+    GoLit.str(s)
 
-  def builtinEmit: Builtins.BuiltinSpec => List[String] => String = _.go
+  def builtinEmit: Builtins.BuiltinSpec => List[String] => String =
+    _.go
 
-  def boolLit(v: Boolean): String = if v then "true" else "false"
-  def intLit(n: BigInt): String   = s"int64($n)"
-  def noneLit: String             = "nil"
+  def boolLit(v: Boolean): String =
+    if v then "true" else "false"
+  def intLit(n: BigInt): String =
+    s"int64($n)"
+  def noneLit: String =
+    "nil"
 
-  def responseData: String = "responseData"
+  def responseData: String =
+    "responseData"
 
   def stateObject(mode: CaptureMode): String = mode match
     case CaptureMode.PostState => "postState"
@@ -111,9 +119,11 @@ object GoExprBackend extends ExprBackendBase:
   def containerAccess(container: String, name: String): String =
     s"_field($container, ${GoLit.str(name)})"
 
-  def indexAccess(base: String, idx: String): String = s"_index($base, $idx)"
+  def indexAccess(base: String, idx: String): String =
+    s"_index($base, $idx)"
 
-  def userCallName(fname: String): String = fname
+  def userCallName(fname: String): String =
+    fname
 
   def calleeCall(callee: String, args: List[String]): String =
     s"_call($callee${if args.isEmpty then "" else ", " + args.mkString(", ")})"
@@ -146,7 +156,8 @@ object GoExprBackend extends ExprBackendBase:
     case UCardinality() => s"_len($x)"
     case UPower()       => s"_powerset($x)"
 
-  def mapMerge(l: String, r: String): String = s"_merge($l, $r)"
+  def mapMerge(l: String, r: String): String =
+    s"_merge($l, $r)"
 
   def ifExpr(c: String, t: String, e: String): String =
     s"func() any { if _truthy($c) { return $t }; return $e }()"
@@ -154,16 +165,24 @@ object GoExprBackend extends ExprBackendBase:
   def letExpr(v: String, value: String, body: String): String =
     s"func($v any) any { return $body }($value)"
 
-  def emptySet: String                   = "_set()"
-  def setOf(elems: List[String]): String = s"_set(${elems.mkString(", ")})"
-  def seqOf(elems: List[String]): String = s"[]any{${elems.mkString(", ")}}"
+  def emptySet: String =
+    "_set()"
+  def setOf(elems: List[String]): String =
+    s"_set(${elems.mkString(", ")})"
+  def seqOf(elems: List[String]): String =
+    s"[]any{${elems.mkString(", ")}}"
 
-  def emptyMap: String                      = "map[string]any{}"
-  def mapPair(k: String, v: String): String = s"$k, $v"
-  def mapOf(pairs: List[String]): String    = s"_mapOf(${pairs.mkString(", ")})"
+  def emptyMap: String =
+    "map[string]any{}"
+  def mapPair(k: String, v: String): String =
+    s"$k, $v"
+  def mapOf(pairs: List[String]): String =
+    s"_mapOf(${pairs.mkString(", ")})"
 
-  def fieldPair(name: String, value: String): String = s"${GoLit.str(name)}, $value"
-  def recordOf(pairs: List[String]): String          = s"_mapOf(${pairs.mkString(", ")})"
+  def fieldPair(name: String, value: String): String =
+    s"${GoLit.str(name)}, $value"
+  def recordOf(pairs: List[String]): String =
+    s"_mapOf(${pairs.mkString(", ")})"
 
   def withRecord(base: String, pairs: List[String]): String =
     s"_with($base, ${pairs.mkString(", ")})"
@@ -189,9 +208,11 @@ object GoExprBackend extends ExprBackendBase:
   def lambdaExpr(param: String, body: String): String =
     s"func($param any) any { return $body }"
 
-  def setEquals(l: String, r: String): String = s"_setEq($l, $r)"
+  def setEquals(l: String, r: String): String =
+    s"_setEq($l, $r)"
 
-  def negate(cond: String): String = s"!($cond)"
+  def negate(cond: String): String =
+    s"!($cond)"
 
   def matchesExpr(target: String, pattern: String): String =
     s"_matches($target, ${GoLit.str(Strategies.fullMatchPattern(pattern))})"

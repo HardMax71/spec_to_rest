@@ -76,7 +76,8 @@ class DialectTest extends CatsEffectSuite:
     assertEquals(e.upgrade.length, 2)
     assert(e.upgrade.mkString.contains("LANGUAGE plpgsql"))
 
-  private def perEventDialects: List[Dialect] = List(Sqlite, Mysql)
+  private def perEventDialects: List[Dialect] =
+    List(Sqlite, Mysql)
 
   perEventDialects.foreach: dialect =>
     test(s"${dialect.id} trigger emits three single-statement row triggers, no PL/pgSQL"):

@@ -19,9 +19,10 @@ object TransitionContracts:
   // A second declaration on the same status field contributes more alternatives.
   // Keep the original order for generated tests and verifiable method signatures.
   def grouped(ir: service_ir): List[transition_decl] =
-    val declarations            = svcTransitions(ir)
-    def key(t: transition_decl) = (trnEntity(t), trnField(t))
-    val byField                 = declarations.groupBy(key)
+    val declarations = svcTransitions(ir)
+    def key(t: transition_decl) =
+      (trnEntity(t), trnField(t))
+    val byField = declarations.groupBy(key)
     declarations.distinctBy(key).map:
       case td: TransitionDeclFull => td.copy(d = byField(key(td)).flatMap(trnRules))
 

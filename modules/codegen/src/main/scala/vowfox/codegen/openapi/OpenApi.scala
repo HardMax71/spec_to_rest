@@ -75,7 +75,8 @@ private[openapi] object SchemaObjectAdapter:
     case ls: vowfox.ir.generated.VowfoxGenerated.SOBSchema => SOBSchema(fromLifted(ls.a))
     case lb: vowfox.ir.generated.VowfoxGenerated.SOBBool   => SOBBool(lb.a)
 
-  private def asInt(i: BigInt): Int = i.toInt
+  private def asInt(i: BigInt): Int =
+    i.toInt
 
   private def decimalToDouble(d: decimal_lit): Double = d match
     case DecimalLit(m, e) =>

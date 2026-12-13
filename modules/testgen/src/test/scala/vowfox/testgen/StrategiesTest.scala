@@ -19,11 +19,16 @@ class StrategiesTest extends CatsEffectSuite:
     val src = scala.io.Source.fromFile(path).getLines.mkString("\n")
     loadIR(src)
 
-  private def named(t: String): NamedTypeF   = NamedTypeF(t, None)
-  private def ident(n: String): IdentifierF  = IdentifierF(n, None)
-  private def boolL(b: Boolean): BoolLitF    = BoolLitF(b, None)
-  private def stringL(s: String): StringLitF = StringLitF(s, None)
-  private def intL(n: Int): IntLitF          = IntLitF(BigInt(n), None)
+  private def named(t: String): NamedTypeF =
+    NamedTypeF(t, None)
+  private def ident(n: String): IdentifierF =
+    IdentifierF(n, None)
+  private def boolL(b: Boolean): BoolLitF =
+    BoolLitF(b, None)
+  private def stringL(s: String): StringLitF =
+    StringLitF(s, None)
+  private def intL(n: Int): IntLitF =
+    IntLitF(BigInt(n), None)
   private def alias(
       name: String,
       t: type_expr,

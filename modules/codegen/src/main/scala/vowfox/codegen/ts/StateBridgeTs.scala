@@ -97,7 +97,8 @@ object StateBridgeTs:
   private def camel(name: String): String =
     Naming.toCamelCase(name, Naming.CamelStrategy.Plain)
 
-  private def dafnyName(specName: String): String = specName.replace("_", "__")
+  private def dafnyName(specName: String): String =
+    specName.replace("_", "__")
 
   private def elemToDafny(el: String, ref: String): String =
     if el == "str" then s"stringToDafny($ref as string)" else s"intToDafny($ref as number)"
@@ -214,9 +215,12 @@ object StateBridgeTs:
       planned.relations.map(_.stateField).distinct.sorted.map(f => s"$f: [{ kind: 'full' }]")
     val persistDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => s"$f: { kind: 'full' }")
-    def relSel(r: StatePlan.RelationPlan): String     = s"${camel(r.stateField)}Sel"
-    def relAcc(r: StatePlan.RelationPlan): String     = s"${camel(r.stateField)}Acc"
-    def relRowsVar(r: StatePlan.RelationPlan): String = s"${camel(r.stateField)}Rows"
+    def relSel(r: StatePlan.RelationPlan): String =
+      s"${camel(r.stateField)}Sel"
+    def relAcc(r: StatePlan.RelationPlan): String =
+      s"${camel(r.stateField)}Acc"
+    def relRowsVar(r: StatePlan.RelationPlan): String =
+      s"${camel(r.stateField)}Rows"
     def keysCast(key: ProfiledField): String =
       if key.domainType == "string" then "string[]" else "number[]"
     val numCmp = "(a, b) => (a < b ? -1 : a > b ? 1 : 0)"

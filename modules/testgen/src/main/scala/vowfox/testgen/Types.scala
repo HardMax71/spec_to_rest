@@ -80,8 +80,10 @@ final case class TestCtx(
     // against `None` and crash. Such expressions are honest-skipped, not emitted.
     unbackedStateFields: Set[String] = Set.empty
 ):
-  def withCapture(c: CaptureMode): TestCtx        = copy(capture = c)
-  def withBound(names: Iterable[String]): TestCtx = copy(boundVars = boundVars ++ names)
+  def withCapture(c: CaptureMode): TestCtx =
+    copy(capture = c)
+  def withBound(names: Iterable[String]): TestCtx =
+    copy(boundVars = boundVars ++ names)
 
   def identCtx(reserved: List[String]): ident_ctx =
     IdentCtx(

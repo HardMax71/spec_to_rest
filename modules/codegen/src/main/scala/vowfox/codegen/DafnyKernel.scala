@@ -5,7 +5,8 @@ final case class DafnyKernel(
     files: Map[String, String],
     bindings: List[OperationBinding]
 ):
-  def fileFor(relPath: String): Option[String] = files.get(relPath)
+  def fileFor(relPath: String): Option[String] =
+    files.get(relPath)
 
 final case class OperationBinding(
     operationName: String,
@@ -18,7 +19,8 @@ object DafnyKernel:
   val GoDefaultPackagePath: String     = "internal/dafnykernel"
   val JsDefaultPackagePath: String     = "src/dafnyKernel"
 
-  def empty: DafnyKernel = DafnyKernel(PythonDefaultPackagePath, Map.empty, Nil)
+  def empty: DafnyKernel =
+    DafnyKernel(PythonDefaultPackagePath, Map.empty, Nil)
 
   private val GoBareImport = """^(\s*)(\w+\s+)?"(dafny|System_)"\s*$""".r
 

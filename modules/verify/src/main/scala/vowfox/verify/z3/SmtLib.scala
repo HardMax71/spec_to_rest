@@ -156,7 +156,8 @@ object SmtLib:
       }
 
   private def renderRe(re: Z3Regex): String =
-    def q(s: String): String = "\"" + s.replace("\"", "\"\"") + "\""
+    def q(s: String): String =
+      "\"" + s.replace("\"", "\"\"") + "\""
     re match
       case Z3Regex.Str(s)        => s"(str.to_re ${q(s)})"
       case Z3Regex.Range(lo, hi) => s"(re.range ${q(lo.toString)} ${q(hi.toString)})"

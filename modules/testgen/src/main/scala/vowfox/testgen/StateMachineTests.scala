@@ -34,9 +34,10 @@ private[testgen] object StateMachineTests:
   // to the forced enum field sets its consequent, and a two-field ordering
   // copies the bound.
   private def invariantRepairLines(entity: entity_decl): List[String] =
-    val atoms          = entInvariants(entity).flatMap(inv => flattenEnsures(List(inv)))
-    val fieldTypes     = entFields(entity).map(f => fldName(f) -> fldType(f)).toMap
-    def key(f: String) = ExprToPython.pyString(f)
+    val atoms      = entInvariants(entity).flatMap(inv => flattenEnsures(List(inv)))
+    val fieldTypes = entFields(entity).map(f => fldName(f) -> fldType(f)).toMap
+    def key(f: String) =
+      ExprToPython.pyString(f)
     // Entity invariants reference fields as bare identifiers; an identifier
     // that is not a field is an enum member (DONE in status = DONE).
     def fieldOf(e: expr): Option[String] = e match

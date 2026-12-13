@@ -31,8 +31,10 @@ object TsVitestHarness extends HarnessTemplates:
       EmittedFile(RunConformanceFile, TemplateResources.load(Root, RunConformanceFile))
     )
 
-  def strategiesPath: String = "tests/_strategies.ts"
-  def skipsPath: String      = "tests/_testgen_skips.json"
+  def strategiesPath: String =
+    "tests/_strategies.ts"
+  def skipsPath: String =
+    "tests/_testgen_skips.json"
 
   def behavioralTestPath(serviceSnake: String): String =
     s"tests/${serviceSnake}.behavioral.test.ts"

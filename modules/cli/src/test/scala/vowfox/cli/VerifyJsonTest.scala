@@ -91,7 +91,8 @@ class VerifyJsonTest extends CatsEffectSuite:
             assertEquals(json.get[Boolean]("complete").toOption, Some(complete))
             assertEquals(json.get[Boolean]("ok").toOption, Some(exit == ExitStatus.Ok))
 
-  private def log: Logger = Logger.fromFlags(verbose = false, quiet = true)
+  private def log: Logger =
+    Logger.fromFlags(verbose = false, quiet = true)
 
   private def captureStdout(
       run: PrintStream => IO[ExitStatus]

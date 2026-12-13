@@ -6,7 +6,8 @@ enum LanguageId(val slug: String) derives CanEqual:
   case Ts     extends LanguageId("ts")
 
 object LanguageId:
-  def parse(s: String): Option[LanguageId] = values.find(_.slug == s)
+  def parse(s: String): Option[LanguageId] =
+    values.find(_.slug == s)
 
 enum DatabaseId(val slug: String) derives CanEqual:
   case Postgres extends DatabaseId("postgres")
@@ -14,7 +15,8 @@ enum DatabaseId(val slug: String) derives CanEqual:
   case Mysql    extends DatabaseId("mysql")
 
 object DatabaseId:
-  def parse(s: String): Option[DatabaseId] = values.find(_.slug == s)
+  def parse(s: String): Option[DatabaseId] =
+    values.find(_.slug == s)
 
   def display(d: DatabaseId): String = d match
     case Postgres => "PostgreSQL"
@@ -23,10 +25,14 @@ object DatabaseId:
 
 final case class TargetKey(language: LanguageId, framework: String, database: DatabaseId)
     derives CanEqual:
-  def slug: String           = s"${language.slug}-$framework-${database.slug}"
-  def segments: List[String] = List(language.slug, framework, database.slug)
-  def frameworkPath: String  = TargetKey.frameworkPath(language, framework)
-  def layoutPath: String     = segments.mkString("/")
+  def slug: String =
+    s"${language.slug}-$framework-${database.slug}"
+  def segments: List[String] =
+    List(language.slug, framework, database.slug)
+  def frameworkPath: String =
+    TargetKey.frameworkPath(language, framework)
+  def layoutPath: String =
+    segments.mkString("/")
 
 object TargetKey:
   def frameworkPath(language: LanguageId, framework: String): String =
@@ -47,7 +53,8 @@ trait Framework:
   def id: String
   def supportedLanguages: Set[LanguageId]
   def supportedDialects: Set[DatabaseId]
-  def supportsTestgen(database: DatabaseId): Boolean = false
+  def supportsTestgen(database: DatabaseId): Boolean =
+    false
   def profile(language: LanguageId, database: DatabaseId): DeploymentProfile
 
 object Fastapi extends Framework:
@@ -56,7 +63,8 @@ object Fastapi extends Framework:
   val supportedDialects: Set[DatabaseId] =
     Set(DatabaseId.Postgres, DatabaseId.Sqlite, DatabaseId.Mysql)
 
-  override def supportsTestgen(database: DatabaseId): Boolean = true
+  override def supportsTestgen(database: DatabaseId): Boolean =
+    true
 
   def profile(language: LanguageId, database: DatabaseId): DeploymentProfile =
     val (driver, driverDep) = database match
@@ -119,7 +127,8 @@ object Chi extends Framework:
   val supportedLanguages: Set[LanguageId] = Set(LanguageId.Go)
   val supportedDialects: Set[DatabaseId] =
     Set(DatabaseId.Postgres, DatabaseId.Sqlite, DatabaseId.Mysql)
-  override def supportsTestgen(database: DatabaseId): Boolean = true
+  override def supportsTestgen(database: DatabaseId): Boolean =
+    true
 
   private val bunVersion = "v1.2.18"
 
@@ -193,7 +202,8 @@ object Express extends Framework:
   val supportedDialects: Set[DatabaseId] =
     Set(DatabaseId.Postgres, DatabaseId.Sqlite, DatabaseId.Mysql)
 
-  override def supportsTestgen(database: DatabaseId): Boolean = true
+  override def supportsTestgen(database: DatabaseId): Boolean =
+    true
 
   def profile(language: LanguageId, database: DatabaseId): DeploymentProfile =
     DeploymentProfile(

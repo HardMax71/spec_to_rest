@@ -35,7 +35,8 @@ object Plan:
     rows.mkString("\n")
 
   final case class Tally(create: Int, update: Int, unchanged: Int, preserved: Int):
-    def total: Int = create + update + unchanged + preserved
+    def total: Int =
+      create + update + unchanged + preserved
 
   def tally(plans: List[FilePlan]): Tally =
     Tally(

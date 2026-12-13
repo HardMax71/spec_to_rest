@@ -44,7 +44,8 @@ object HydrationScope:
     case Skip
 
   final case class OpScopes(byField: Map[String, Scope]):
-    def apply(field: String): Scope = byField.getOrElse(field, Scope.Skip)
+    def apply(field: String): Scope =
+      byField.getOrElse(field, Scope.Skip)
 
   // One hydration step: a full load (source = None) or one key source. A
   // derived source executes only after its source relation has rows, so
@@ -588,7 +589,8 @@ object HydrationScope:
         case IndexF(rel, IdentifierF(v, _), _) =>
           peelName(rel).filter(r => binderRelOf.get(v).contains(r)).map(_ -> v)
         case _ => None
-      def isOwnerRow(e: expr): Boolean = ownerOf(e).isDefined
+      def isOwnerRow(e: expr): Boolean =
+        ownerOf(e).isDefined
       // env: nested binders over a relation (var -> relation) and nested
       // binders over an owner field collection (var -> owner + collection).
       final case class Env(relVars: Map[String, String], elemVars: Map[String, (String, String)])

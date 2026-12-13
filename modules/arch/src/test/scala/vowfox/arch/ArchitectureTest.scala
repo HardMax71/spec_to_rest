@@ -16,7 +16,8 @@ class ArchitectureTest extends CatsEffectSuite:
       .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
       .importPackages("vowfox")
 
-  private def check(rule: ArchRule): IO[Unit] = IO(rule.check(classes))
+  private def check(rule: ArchRule): IO[Unit] =
+    IO(rule.check(classes))
 
   test("module dependencies follow the declared layering (mirrors build.sbt dependsOn)"):
     check(

@@ -57,7 +57,8 @@ object Templates:
       new String(out.toByteArray, StandardCharsets.UTF_8)
     finally is.close()
 
-  private def loadResource(relPath: String): String = loadResource(root, relPath)
+  private def loadResource(relPath: String): String =
+    loadResource(root, relPath)
 
   lazy val pythonFastapiPostgres: PythonFastapiPostgresTemplates =
     PythonFastapiPostgresTemplates(

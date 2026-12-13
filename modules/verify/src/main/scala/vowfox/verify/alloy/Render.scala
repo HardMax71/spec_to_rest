@@ -9,7 +9,8 @@ final case class RenderedAlloy(source: String, factSpans: Map[Int, span_t])
 @SuppressWarnings(Array("org.wartremover.warts.Var"))
 object Render:
 
-  def render(m: AlloyModule): String = renderWithLineMap(m).source
+  def render(m: AlloyModule): String =
+    renderWithLineMap(m).source
 
   def renderWithLineMap(m: AlloyModule): RenderedAlloy =
     val sb    = new StringBuilder

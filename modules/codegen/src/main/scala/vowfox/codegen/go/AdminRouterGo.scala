@@ -24,7 +24,8 @@ object AdminRouterGo:
     val entities = svcEntities(ir)
     val isPg     = profiled.profile.database == "postgres"
 
-    def tbl(e: entity_decl): String = Naming.toTableName(entName(e))
+    def tbl(e: entity_decl): String =
+      Naming.toTableName(entName(e))
 
     val scalarFields = ScalarState.fields(ir)
     val scalarReset =

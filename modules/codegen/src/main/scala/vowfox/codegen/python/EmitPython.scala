@@ -455,7 +455,8 @@ object EmitPython:
   // the kernel conversion constructs the datatype by member name and must
   // never see an invalid one. Fields reference a module-level alias, since a
   // wide inline Literal blows the line limit.
-  private def enumAliasName(typeName: String): String = s"${typeName}Value"
+  private def enumAliasName(typeName: String): String =
+    s"${typeName}Value"
 
   private def enumLiteralType(ir: ServiceIRFull, typeName: String): Option[String] =
     svcEnums(ir)
@@ -810,12 +811,13 @@ object EmitPython:
     // entities projects per element into a bare JSON array (list routes
     // return the array itself); scalar outputs unpack positionally; no
     // outputs at all is a plain effect call.
-    val shape                                 = EmitShared.kernelOutputShape(specOutputs, allEntities, kernelCtx.ir)
-    val entityOutput                          = shape.entityOutput
-    val seqEntityOutput                       = shape.seqEntityOutput
-    val entityOutputFields                    = shape.entityOutputFields
-    val entityFieldKinds                      = shape.outFieldKinds
-    def outFieldOk(f: ProfiledField): Boolean = EmitShared.outFieldOk(entityFieldKinds, f)
+    val shape              = EmitShared.kernelOutputShape(specOutputs, allEntities, kernelCtx.ir)
+    val entityOutput       = shape.entityOutput
+    val seqEntityOutput    = shape.seqEntityOutput
+    val entityOutputFields = shape.entityOutputFields
+    val entityFieldKinds   = shape.outFieldKinds
+    def outFieldOk(f: ProfiledField): Boolean =
+      EmitShared.outFieldOk(entityFieldKinds, f)
     val outsMarshalable =
       if specOutputs.isEmpty then true
       else if entityOutput.isDefined || seqEntityOutput.isDefined then

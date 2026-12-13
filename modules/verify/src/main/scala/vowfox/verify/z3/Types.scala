@@ -19,7 +19,8 @@ object Z3Sort:
 
   val numeric: Set[Z3Sort] = Set(Int, Real)
 
-  def isNumeric(s: Z3Sort): Boolean = numeric.contains(s)
+  def isNumeric(s: Z3Sort): Boolean =
+    numeric.contains(s)
 
   def key(s: Z3Sort): String = s match
     case Uninterp(n) => s"U:$n"
@@ -32,7 +33,8 @@ object Z3Sort:
     case MapOf(k, v) => s"Map(${key(k)},${key(v)})"
     case Str         => "Str"
 
-  def eq(a: Z3Sort, b: Z3Sort): Boolean = key(a) == key(b)
+  def eq(a: Z3Sort, b: Z3Sort): Boolean =
+    key(a) == key(b)
 
 final case class Z3FunctionDecl(
     name: String,

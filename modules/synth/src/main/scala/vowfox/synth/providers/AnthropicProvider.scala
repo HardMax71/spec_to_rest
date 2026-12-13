@@ -17,7 +17,8 @@ import scala.jdk.OptionConverters.*
 import scala.util.control.NonFatal
 
 final class AnthropicProvider(client: AnthropicClient) extends LlmProvider:
-  def name: String = "anthropic"
+  def name: String =
+    "anthropic"
 
   def complete(req: LlmRequest): IO[Either[ProviderError, LlmResponse]] =
     IO.blocking {

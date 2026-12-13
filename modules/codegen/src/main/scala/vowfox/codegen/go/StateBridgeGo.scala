@@ -81,7 +81,8 @@ object StateBridgeGo:
   private def pascal(name: String): String =
     Naming.toPascalCase(name, Naming.PascalStrategy.Go)
 
-  private def dafnyName(specName: String): String = specName.replace("_", "__")
+  private def dafnyName(specName: String): String =
+    specName.replace("_", "__")
 
   // Dafny's Go backend exports a state field by capitalizing its first rune
   // and keeping the doubled underscores: base_url becomes Base__url.
@@ -399,10 +400,14 @@ object StateBridgeGo:
       planned.relations.map(_.stateField).distinct.sorted.map(f => f -> "{{kind: \"full\"}}")
     val persistDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => f -> "{full: true}")
-    def camel(name: String): String                = Naming.toCamelCase(name, Naming.CamelStrategy.Plain)
-    def relRows(r: StatePlan.RelationPlan): String = camel(r.stateField) + "Rows"
-    def selVar(rel: String): String                = camel(rel) + "Sel"
-    def accVar(rel: String): String                = camel(rel) + "Acc"
+    def camel(name: String): String =
+      Naming.toCamelCase(name, Naming.CamelStrategy.Plain)
+    def relRows(r: StatePlan.RelationPlan): String =
+      camel(r.stateField) + "Rows"
+    def selVar(rel: String): String =
+      camel(rel) + "Sel"
+    def accVar(rel: String): String =
+      camel(rel) + "Acc"
     def goKeyType(key: ProfiledField): String =
       if key.domainType == "string" then "string" else "int64"
     def idsVar(ne: ProfiledEntity, pre: Boolean): String =

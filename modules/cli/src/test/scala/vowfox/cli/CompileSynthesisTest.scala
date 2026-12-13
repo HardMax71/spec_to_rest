@@ -23,7 +23,8 @@ import scala.jdk.CollectionConverters.*
 
 class CompileSynthesisTest extends CatsEffectSuite:
 
-  private def log: Logger = Logger.fromFlags(verbose = false, quiet = true)
+  private def log: Logger =
+    Logger.fromFlags(verbose = false, quiet = true)
 
   private def withTempDir(body: Path => IO[Unit]): IO[Unit] =
     IO.blocking(Files.createTempDirectory("vowfox-compile-synth-")).flatMap: dir =>

@@ -14,7 +14,8 @@ class BackendTest extends CatsEffectSuite:
   private def emptyArtifact: TranslatorArtifact =
     TranslatorArtifact(Nil, Nil, Nil, Nil, Nil, hasPostState = false)
 
-  private def intSet: Z3Sort = Z3Sort.SetOf(Z3Sort.Int)
+  private def intSet: Z3Sort =
+    Z3Sort.SetOf(Z3Sort.Int)
 
   private def runScript(script: Z3Script): IO[SmokeCheckResult] =
     wasmBackend.use: backend =>
@@ -236,7 +237,8 @@ class BackendTest extends CatsEffectSuite:
       )
       runScript(script).map(r => assertEquals(r.status, expected))
 
-  private def optInt: Z3Sort = Z3Sort.OptionOf(Z3Sort.Int)
+  private def optInt: Z3Sort =
+    Z3Sort.OptionOf(Z3Sort.Int)
 
   List(
     (

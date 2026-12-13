@@ -12,7 +12,8 @@ object SpecGen:
       case BoolT => "Bool"
 
   final case class StateField(name: String, ty: AtomicType):
-    def render: String = s"$name: ${ty.render}"
+    def render: String =
+      s"$name: ${ty.render}"
 
   enum GExpr derives CanEqual:
     case IntLit(v: Long)

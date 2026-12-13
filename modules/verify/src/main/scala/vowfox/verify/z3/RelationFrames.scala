@@ -332,7 +332,8 @@ private[z3] trait RelationFrames:
   // Spans differ between mentions of the same key, so identity must ignore
   // them or two ensures over metadata'[code] count as two distinct keys and
   // the frame emits duplicated (and for singleton field sets, wrong) clauses.
-  private[z3] def keyIdentity(expr: expr): String = stripSpans(expr).toString
+  private[z3] def keyIdentity(expr: expr): String =
+    stripSpans(expr).toString
 
   private[z3] def matchesFullReplacement(expr: expr, stateName: String): Boolean = expr match
     case BinaryOpF(BEq(), l, r, _) =>
@@ -599,7 +600,8 @@ private[z3] trait RelationFrames:
       exprStructurallyEqual(l, key) && referencesPreRelation(r, relName)
     case _ => false
 
-  private[z3] def exprStructurallyEqual(a: expr, b: expr): Boolean = a == b
+  private[z3] def exprStructurallyEqual(a: expr, b: expr): Boolean =
+    a == b
 
   final private[z3] case class PrimedRelEq(rhs: expr)
 

@@ -39,7 +39,8 @@ enum ExitStatus(val code: Int, val label: String, val meaning: String) derives C
         "a check is outside the formally verified subset and was skipped to preserve soundness, not a failure"
       )
 
-  def exit: ExitCode = ExitCode(code)
+  def exit: ExitCode =
+    ExitCode(code)
 
 object ExitStatus:
   val legend: String =

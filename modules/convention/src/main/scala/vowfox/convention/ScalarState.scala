@@ -59,11 +59,14 @@ object ScalarState:
                     case _ => None
       case _ => None
 
-  def fields(ir: ServiceIRFull): List[state_field_decl] = fieldsWithSeeds(ir).map(_._1)
+  def fields(ir: ServiceIRFull): List[state_field_decl] =
+    fieldsWithSeeds(ir).map(_._1)
 
-  def fieldNames(ir: ServiceIRFull): List[String] = fields(ir).map(stfName)
+  def fieldNames(ir: ServiceIRFull): List[String] =
+    fields(ir).map(stfName)
 
-  def columnName(specName: String): String = Naming.toColumnName(specName)
+  def columnName(specName: String): String =
+    Naming.toColumnName(specName)
 
   // Scalar counters a seeded row must stay below: an invariant of shape
   // `forall k in <relField> : k < counter` ties a relation's keys to a

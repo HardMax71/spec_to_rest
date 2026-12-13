@@ -85,7 +85,8 @@ object HintLibrary:
   def forCategory(category: String, limit: Int = 2): List[Hint] =
     all.filter(_.category == category).take(limit)
 
-  def categories: Set[String] = all.map(_.category).toSet
+  def categories: Set[String] =
+    all.map(_.category).toSet
 
   def loadSnippet(name: String): String =
     val path = s"$resourceRoot/$name.dfy"

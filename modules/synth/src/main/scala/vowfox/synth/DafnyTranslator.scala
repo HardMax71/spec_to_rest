@@ -184,7 +184,8 @@ final class MockDafnyTranslator private (
       if i >= plan.length then Left(s"MockDafnyTranslator exhausted after $i calls")
       else plan(i)
 
-  def calls: IO[List[String]] = callsRef.get.map(_.reverse)
+  def calls: IO[List[String]] =
+    callsRef.get.map(_.reverse)
 
 object MockDafnyTranslator:
 

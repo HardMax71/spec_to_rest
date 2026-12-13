@@ -13,9 +13,12 @@ final case class IrIndex(
     enumNames: Set[String],
     aliasNames: Set[String]
 ):
-  def aliasAList: List[(String, type_alias_decl)] = aliasByName.toList
-  def enumAList: List[(String, enum_decl)]        = enumByName.toList
-  def entityNamesList: List[String]               = entities.map(entName)
+  def aliasAList: List[(String, type_alias_decl)] =
+    aliasByName.toList
+  def enumAList: List[(String, enum_decl)] =
+    enumByName.toList
+  def entityNamesList: List[String] =
+    entities.map(entName)
 
 object IrIndex:
   private val cache: java.util.Map[service_ir, IrIndex] =
@@ -51,4 +54,6 @@ object IrIndex:
       aliasNames = aliases.map(talName).toSet
     )
 
-extension (ir: service_ir) def idx: IrIndex = IrIndex.of(ir)
+extension (ir: service_ir)
+  def idx: IrIndex =
+    IrIndex.of(ir)

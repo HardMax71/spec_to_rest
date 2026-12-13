@@ -9,8 +9,10 @@ import vowfox.ir.generated.VowfoxGenerated.svcOperations
 
 class HydrationScopeTest extends CatsEffectSuite:
 
-  private def keys(names: String*): Scope      = Scope.Keys(names.toList.map(KeySource.Input(_)))
-  private def srcs(sources: KeySource*): Scope = Scope.Keys(sources.toList)
+  private def keys(names: String*): Scope =
+    Scope.Keys(names.toList.map(KeySource.Input(_)))
+  private def srcs(sources: KeySource*): Scope =
+    Scope.Keys(sources.toList)
 
   private val orderPayments = KeySource.ValueColumn("orders", "order_id")
   private val orderItemSkus = KeySource.DependentField("orders", "items", "product_sku")

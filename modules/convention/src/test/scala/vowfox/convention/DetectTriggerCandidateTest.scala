@@ -5,7 +5,8 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 class DetectTriggerCandidateTest extends CatsEffectSuite:
 
-  private def named(t: String): NamedTypeF = NamedTypeF(t, None)
+  private def named(t: String): NamedTypeF =
+    NamedTypeF(t, None)
 
   private def fieldD(name: String, ty: type_expr): FieldDeclFull =
     FieldDeclFull(name, ty, None, None)

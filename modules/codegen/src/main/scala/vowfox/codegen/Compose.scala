@@ -41,7 +41,8 @@ object Compose:
       volumes: List[String] = Nil,
       header: Option[String] = None
   ) derives CanEqual:
-    def yaml: String = ComposeYaml.render(this)
+    def yaml: String =
+      ComposeYaml.render(this)
 
   final case class Inputs(
       family: Family,
@@ -57,7 +58,8 @@ object Compose:
       dsnRecipe: Option[Dsn.Recipe],
       envExampleHeaderLine: Option[String]
   ):
-    def hasMigrations: Boolean = family == Family.Python
+    def hasMigrations: Boolean =
+      family == Family.Python
 
   object Preset:
     val AppProd: Limits    = Limits("512M", "0.5")

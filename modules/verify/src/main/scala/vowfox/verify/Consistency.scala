@@ -130,7 +130,8 @@ object Consistency:
     val ps = svcPredicates(ir)
     if fs.isEmpty && ps.isEmpty then ir
     else
-      def inl(e: expr): expr = inlineExpr(fs, ps, e)
+      def inl(e: expr): expr =
+        inlineExpr(fs, ps, e)
       ir match
         // positional fields: ServiceIRFull g=operations i=invariants k=facts;
         // OperationDeclFull d=requires e=ensures; InvariantDeclFull b=body
@@ -880,8 +881,9 @@ object Consistency:
   ): CheckResult =
     // The extracted trust classifier returns a flag. Locate the first unsupported
     // formula only on skipped checks so successful checks do no extra translation.
-    val enums                     = Trust.enumNames(ir)
-    def outside(e: expr): Boolean = Trust.classify(enums, e) == TrustLevel.BestEffort
+    val enums = Trust.enumNames(ir)
+    def outside(e: expr): Boolean =
+      Trust.classify(enums, e) == TrustLevel.BestEffort
 
     @scala.annotation.tailrec
     def narrow(e: expr): expr =

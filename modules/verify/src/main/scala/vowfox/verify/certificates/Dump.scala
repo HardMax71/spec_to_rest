@@ -27,9 +27,11 @@ final case class DumpEntry(
 final class DumpSink(val dir: Path):
   private val entries = scala.collection.mutable.ArrayBuffer.empty[DumpEntry]
 
-  def entryCount: Int = entries.size
+  def entryCount: Int =
+    entries.size
 
-  def close(): Unit = ()
+  def close(): Unit =
+    ()
 
   def writeZ3(
       checkId: String,

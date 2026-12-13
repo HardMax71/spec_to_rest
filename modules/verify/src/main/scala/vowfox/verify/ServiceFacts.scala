@@ -11,7 +11,8 @@ private[verify] object ServiceFacts:
       walkUndefinedExpr(body, IrIndex.serviceNames(ir).toList).headOption.map: (name, _) =>
         s"'$name' is not in scope in a service fact"
 
-  def spans(ir: service_ir): List[span_t] = svcFacts(ir).flatMap(fctSpan)
+  def spans(ir: service_ir): List[span_t] =
+    svcFacts(ir).flatMap(fctSpan)
 
   def constraints(ir: service_ir): String =
     if svcFacts(ir).isEmpty && svcInvariants(ir).isEmpty then "state constraints"

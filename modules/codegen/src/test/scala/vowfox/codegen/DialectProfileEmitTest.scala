@@ -29,7 +29,8 @@ class DialectProfileEmitTest extends CatsEffectSuite:
     CanonicalType.Json
   )
 
-  private def dialects: List[Dialect] = List(Postgres, Sqlite, Mysql)
+  private def dialects: List[Dialect] =
+    List(Postgres, Sqlite, Mysql)
 
   dialects.foreach: d =>
     test(s"${d.id}: every CanonicalType maps to a non-empty SaType"):

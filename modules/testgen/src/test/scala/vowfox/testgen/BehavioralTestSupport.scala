@@ -48,9 +48,11 @@ trait BehavioralTestSupport extends CatsEffectSuite:
         |}
         |""".stripMargin
 
-  protected def profileSource(label: String, src: String) = buildProfiled(src, label)
+  protected def profileSource(label: String, src: String) =
+    buildProfiled(src, label)
 
-  protected def loadProfiledFromSpec(spec: String) = buildProfiled(spec, "spec")
+  protected def loadProfiledFromSpec(spec: String) =
+    buildProfiled(spec, "spec")
 
   protected def cardinalitySpec =
     """|service Demo {

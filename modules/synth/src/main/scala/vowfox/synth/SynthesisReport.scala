@@ -122,7 +122,8 @@ object Reporter:
     val modelPad  = padRight(o.finalModel, 23)
     s"  $opPad $verdShown $stratPad $modelPad $iterCol  $costCol"
 
-  private def verdictText(v: Verdict): String = Verdict.displayName(v)
+  private def verdictText(v: Verdict): String =
+    Verdict.displayName(v)
 
   private def colored(s: String, v: Verdict, useColor: Boolean): String =
     if !useColor then s

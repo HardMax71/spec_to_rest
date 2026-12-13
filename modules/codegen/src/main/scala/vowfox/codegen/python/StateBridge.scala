@@ -27,7 +27,8 @@ object StateBridge:
 
   export vowfox.codegen.StatePlan.Plan
 
-  def dafnyName(specName: String): String = specName.replace("_", "__")
+  def dafnyName(specName: String): String =
+    specName.replace("_", "__")
 
   // Renders `<prefix>{e1, e2, ...}` on one line when it fits the generated
   // project's 100-column ruff limit, one entry per line otherwise.
@@ -88,7 +89,8 @@ object StateBridge:
       seqSupported = true
     )
 
-  def hasState(plan: Plan): Boolean = plan.hasState
+  def hasState(plan: Plan): Boolean =
+    plan.hasState
 
   private def toDafnyFieldExpr(kind: Option[Kind], f: ProfiledField, rowRef: String): String =
     val access = s"$rowRef.${f.columnName}"
@@ -201,7 +203,8 @@ object StateBridge:
     val persistDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => s"\"$f\": (\"full\",)")
 
-    def relRows(r: StatePlan.RelationPlan): String = s"${r.stateField}_rows"
+    def relRows(r: StatePlan.RelationPlan): String =
+      s"${r.stateField}_rows"
     def pyKey(key: ProfiledField): String =
       if baseType(key.domainType) == "str" then "str" else "int"
     def fit(single: String, wrapped: => List[String]): List[String] =

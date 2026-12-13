@@ -2,9 +2,11 @@ package vowfox.verify.z3
 
 class TriggerInferenceTest extends munit.CatsEffectSuite:
 
-  private val S                    = Z3Sort.Uninterp("S")
-  private def v(n: String): Z3Expr = Z3Expr.Var(n, S)
-  private def bind(n: String)      = Z3Binding(n, S)
+  private val S = Z3Sort.Uninterp("S")
+  private def v(n: String): Z3Expr =
+    Z3Expr.Var(n, S)
+  private def bind(n: String) =
+    Z3Binding(n, S)
 
   private val cases: List[(String, List[Z3Binding], Z3Expr, List[Z3Expr])] = List(
     (

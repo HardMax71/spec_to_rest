@@ -8,7 +8,8 @@ import vowfox.synth.ModelFamily
 import vowfox.synth.ProviderError
 
 final class RoutingProvider(byFamily: Map[ModelFamily, LlmProvider]) extends LlmProvider:
-  def name: String = "routing"
+  def name: String =
+    "routing"
 
   def complete(req: LlmRequest): IO[Either[ProviderError, LlmResponse]] =
     ModelFamily.of(req.model) match

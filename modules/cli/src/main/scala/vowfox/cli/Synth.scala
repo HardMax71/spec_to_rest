@@ -63,7 +63,8 @@ final case class SynthVerifyOptions(
     escalateTo: List[String] = Nil,
     withHints: Option[Boolean] = None
 ):
-  def hintsEnabled: Boolean = withHints.getOrElse(fallback)
+  def hintsEnabled: Boolean =
+    withHints.getOrElse(fallback)
 
 final case class SynthAcceptOptions(
     operation: String,
@@ -89,7 +90,8 @@ final case class SynthVerifyAllOptions(
     escalateTo: List[String] = Nil,
     withHints: Option[Boolean] = None
 ):
-  def hintsEnabled: Boolean = withHints.getOrElse(true)
+  def hintsEnabled: Boolean =
+    withHints.getOrElse(true)
 
 object Synth:
 
