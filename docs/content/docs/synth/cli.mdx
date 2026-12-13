@@ -21,6 +21,7 @@ if the contract needs to stay on your machine.
 | `synth try` | Request or retrieve one candidate and check its shape. A returned body still needs verification. |
 | `synth verify` | Verify a candidate and feed errors into further attempts within the configured limits. |
 | `synth verify-all` | Run the [fallback process](/synth/compile-and-fallback#when-a-candidate-fails) across operations marked for synthesis and print a report. |
+| `synth discover-hints` | [Replay saved repairs](#review-proof-patterns-offline) with local Dafny and list candidate hints. |
 
 The first three take `--operation` (`-o`). Use `--dafny-bin` or `DAFNY_BIN`
 to select the verifier if `dafny` is absent from `PATH`.
@@ -92,3 +93,47 @@ Use `--cache-dir` for an experiment. `--no-cache` bypasses reads and writes
 on model runs, so a successful run with that option will not supply an
 entry for a later compile. Check the [exit code](/cli#exit-codes) and retain
 the error details when a run ends early.
+
+## Review proof patterns offline
+
+Suppose a loan-counting method failed until you added a line revealing
+an opaque function. You can compare this repair with others without
+sending the examples to a model.
+
+For each repair, save two complete, self-contained Dafny programs in
+one private directory. Name the last failed candidate `failed.dfy` and
+the next successful attempt `verified.dfy`. Use the same declarations
+and contract. A final cache entry alone cannot reconstruct these files.
+
+```bash
+vowfox synth discover-hints ./repairs/loans ./repairs/fees > candidates.json
+```
+
+The command accepts one new proof line. It recognizes a reveal, a ghost
+binding, a membership or equality assertion, or a loop invariant. It
+rejects multiple edits and conservatively skips programs with assumptions,
+external declarations, attributes, strings or block comments. Run it on
+trusted, local examples.
+
+Dafny must reproduce one failing method and one diagnostic category.
+Every scope of the second program must verify. The report groups edits
+by category and pattern, then removes duplicate pairs by SHA-256 digest.
+Keep the input directories to trace those fingerprints. The report omits
+identifiers, source, paths and diagnostics. Fingerprints can still link
+identical examples across reports.
+
+Each suggestion has status `needs_review`. Check the cause of the
+failure, write a fresh minimal example, test it on separate operations
+and submit a normal review for a change to
+[HintLibrary](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/vowfox/synth/HintLibrary.scala).
+The prompt builder never reads the report.
+
+### What changed on separate examples
+
+A repair for an opaque increment function suggested revealing the
+definition. We applied that edit by hand to two other methods, one
+computing a fee and one counting a sequence of loans. Dafny 4.11.0
+verified 0 of 2 before the edit and 2 of 2 afterward. Both methods were
+chosen to exercise opacity. The [local checks](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/test/scala/vowfox/synth/HintDiscoveryTest.scala)
+measure whether this proof edit works on those methods. They cannot
+estimate model success or the benefit on unrelated errors.
