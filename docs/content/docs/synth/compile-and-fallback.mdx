@@ -29,8 +29,8 @@ change what the handler does.
 
 The [cache key](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/vowfox/synth/Cache.scala)
 hashes the method signature, `requires`, `ensures` and `modifies` clauses,
-model name, temperature and prompt version. When the skeleton contains
-string predicates, their definitions also contribute to the key. Match `--synthesis-model` and
+model name, temperature and prompt version. The key also includes emitted type aliases,
+their refinements and executable string predicates. Match `--synthesis-model` and
 `--synthesis-temperature` to the run that produced the entry. A fallback
 run can succeed on a different model from the first one tried.
 
