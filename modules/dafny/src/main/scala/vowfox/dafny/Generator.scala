@@ -80,6 +80,8 @@ object Generator:
 
   def generate(source: ServiceIRFull): Either[DafnyError, DafnyOutput] =
     boundary[Either[DafnyError, DafnyOutput]]:
+      vowfox.ir.RelationClosure.firstUse(source).foreach: call =>
+        failDafny(vowfox.ir.RelationClosure.unsupported, spanOf(call))
       val ir = TransitionContracts.lower(source).fold(e => failDafny(e.message, e.span), identity)
       val stateFields = svcState(ir) match
         case Some(sd) =>

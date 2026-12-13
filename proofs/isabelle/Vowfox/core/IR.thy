@@ -403,11 +403,15 @@ where
 | "allSubexprs_bindings (QuantifierBindingFull n d a sp # bs)   = allSubexprs d @ allSubexprs_bindings bs"
 
 text \<open>Phase 8 (verifier classifier port): \<open>requiresAlloy\<close> identifies \<open>expr\<close>
-  shapes that contain a \<open>UPower\<close> (set-power) constructor anywhere in the tree.
+  shapes that contain a powerset constructor or a relation closure call.
   The verifier routes such checks to the Alloy backend (which models set power)
   instead of Z3. Defined as a structural mutual \<open>fun\<close> alongside its wrapper-list
   companions, so the per-constructor simp rules the Soundness proofs rely on are
   generated automatically.\<close>
+
+fun isClosureCallee :: "expr \<Rightarrow> bool" where
+  "isClosureCallee (IdentifierF name _) = (name = STR ''closure'')"
+| "isClosureCallee _ = False"
 
 fun requiresAlloy :: "expr \<Rightarrow> bool"
   and requiresAlloy_list :: "expr list \<Rightarrow> bool"
@@ -423,7 +427,7 @@ where
 | "requiresAlloy (FieldAccessF base fld sp)       = requiresAlloy base"
 | "requiresAlloy (EnumAccessF base mem sp)        = requiresAlloy base"
 | "requiresAlloy (IndexF base idx sp)             = (requiresAlloy base \<or> requiresAlloy idx)"
-| "requiresAlloy (CallF callee args sp)           = (requiresAlloy callee \<or> requiresAlloy_list args)"
+| "requiresAlloy (CallF callee args sp)           = (isClosureCallee callee \<or> requiresAlloy callee \<or> requiresAlloy_list args)"
 | "requiresAlloy (PrimeF x sp)                    = requiresAlloy x"
 | "requiresAlloy (PreF x sp)                      = requiresAlloy x"
 | "requiresAlloy (WithF base upds sp)             = (requiresAlloy base \<or> requiresAlloy_fields upds)"

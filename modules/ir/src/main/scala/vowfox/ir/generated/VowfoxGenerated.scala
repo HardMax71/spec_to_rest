@@ -696,10 +696,11 @@ object VowfoxGenerated {
   final case class VMap(a: List[(ir_value, ir_value)])              extends ir_value
 
   sealed abstract class alloy_field_multiplicity
-  final case class AfmOne()  extends alloy_field_multiplicity
-  final case class AfmLone() extends alloy_field_multiplicity
-  final case class AfmSome() extends alloy_field_multiplicity
-  final case class AfmSet()  extends alloy_field_multiplicity
+  final case class AfmOne()                                extends alloy_field_multiplicity
+  final case class AfmLone()                               extends alloy_field_multiplicity
+  final case class AfmSome()                               extends alloy_field_multiplicity
+  final case class AfmSet()                                extends alloy_field_multiplicity
+  final case class AfmRelation(a: String, b: multiplicity) extends alloy_field_multiplicity
 
   sealed abstract class alloy_field
   final case class AlloyFieldLifted(a: String, b: alloy_field_multiplicity, c: String)
@@ -2035,6 +2036,36 @@ object VowfoxGenerated {
     case (UNot(), UNot())                 => true
   }
 
+  def isClosureCallee(x0: expr): Boolean = x0 match {
+    case IdentifierF(name, uu)            => name == "closure"
+    case BinaryOpF(v, va, vb, vc)         => false
+    case UnaryOpF(v, va, vb)              => false
+    case QuantifierF(v, va, vb, vc)       => false
+    case SomeWrapF(v, va)                 => false
+    case TheF(v, va, vb, vc)              => false
+    case FieldAccessF(v, va, vb)          => false
+    case EnumAccessF(v, va, vb)           => false
+    case IndexF(v, va, vb)                => false
+    case CallF(v, va, vb)                 => false
+    case PrimeF(v, va)                    => false
+    case PreF(v, va)                      => false
+    case WithF(v, va, vb)                 => false
+    case IfF(v, va, vb, vc)               => false
+    case LetF(v, va, vb, vc)              => false
+    case LambdaF(v, va, vb)               => false
+    case ConstructorF(v, va, vb)          => false
+    case SetLiteralF(v, va)               => false
+    case MapLiteralF(v, va)               => false
+    case SetComprehensionF(v, va, vb, vc) => false
+    case SeqLiteralF(v, va)               => false
+    case MatchesF(v, va, vb)              => false
+    case IntLitF(v, va)                   => false
+    case FloatLitF(v, va)                 => false
+    case StringLitF(v, va)                => false
+    case BoolLitF(v, va)                  => false
+    case NoneLitF(v)                      => false
+  }
+
   def requiresAlloy_bindings(x0: List[quantifier_binding]): Boolean = x0 match {
     case Nil => false
     case QuantifierBindingFull(nm, d, a, sp) :: bs =>
@@ -2069,7 +2100,8 @@ object VowfoxGenerated {
     case EnumAccessF(base, mem, sp)  => requiresAlloy(base)
     case IndexF(base, idx, sp)       => requiresAlloy(base) || requiresAlloy(idx)
     case CallF(callee, args, sp) =>
-      requiresAlloy(callee) || requiresAlloy_list(args)
+      isClosureCallee(callee) ||
+      (requiresAlloy(callee) || requiresAlloy_list(args))
     case PrimeF(x, sp) => requiresAlloy(x)
     case PreF(x, sp)   => requiresAlloy(x)
     case WithF(base, upds, sp) =>
@@ -6676,12 +6708,13 @@ object VowfoxGenerated {
   }
 
   def typeContainsNamed(n: String, x1: type_expr): Boolean = (n, x1) match {
-    case (n, NamedTypeF(m, uu))             => n == m
-    case (n, SetTypeF(inner, uv))           => typeContainsNamed(n, inner)
-    case (n, OptionTypeF(inner, uw))        => typeContainsNamed(n, inner)
-    case (ux, MapTypeF(v, va, vb))          => false
-    case (ux, SeqTypeF(v, va))              => false
-    case (ux, RelationTypeF(v, va, vb, vc)) => false
+    case (n, NamedTypeF(m, uu))      => n == m
+    case (n, SetTypeF(inner, uv))    => typeContainsNamed(n, inner)
+    case (n, OptionTypeF(inner, uw)) => typeContainsNamed(n, inner)
+    case (n, RelationTypeF(src, ux, dst, uy)) =>
+      typeContainsNamed(n, src) || typeContainsNamed(n, dst)
+    case (uz, MapTypeF(v, vb, vc)) => false
+    case (uz, SeqTypeF(v, vb))     => false
   }
 
   def fieldTypeHasBool(x0: field_decl): Boolean = x0 match {
@@ -11053,9 +11086,23 @@ object VowfoxGenerated {
           case None    => None
           case Some(n) => Some[(alloy_field_multiplicity, String)]((AfmLone(), n))
         }
-      case MapTypeF(v, va, vb)          => None
-      case SeqTypeF(v, va)              => None
-      case RelationTypeF(v, va, vb, vc) => None
+      case RelationTypeF(NamedTypeF(src, ux), mult, NamedTypeF(dst, uy), uz) =>
+        Some[(alloy_field_multiplicity, String)]((
+          AfmRelation(mapAlloyPrimitive(src), mult),
+          mapAlloyPrimitive(dst)
+        ))
+      case MapTypeF(v, vb, vc)                                      => None
+      case SeqTypeF(v, vb)                                          => None
+      case RelationTypeF(SetTypeF(va, ve), vb, vc, vd)              => None
+      case RelationTypeF(MapTypeF(va, ve, vf), vb, vc, vd)          => None
+      case RelationTypeF(SeqTypeF(va, ve), vb, vc, vd)              => None
+      case RelationTypeF(OptionTypeF(va, ve), vb, vc, vd)           => None
+      case RelationTypeF(RelationTypeF(va, ve, vf, vg), vb, vc, vd) => None
+      case RelationTypeF(v, vb, SetTypeF(va, ve), vd)               => None
+      case RelationTypeF(v, vb, MapTypeF(va, ve, vf), vd)           => None
+      case RelationTypeF(v, vb, SeqTypeF(va, ve), vd)               => None
+      case RelationTypeF(v, vb, OptionTypeF(va, ve), vd)            => None
+      case RelationTypeF(v, vb, RelationTypeF(va, ve, vf, vg), vd)  => None
     }
 
   def expandItem(x0: class_item): List[nat] = x0 match {

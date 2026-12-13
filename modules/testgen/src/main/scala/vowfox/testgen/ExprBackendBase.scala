@@ -100,6 +100,8 @@ private[testgen] trait ExprBackendBase extends ExprBackend:
         Translated.Emit(indexAccess(b, i))
       )
 
+    case CallF(IdentifierF(vowfox.ir.RelationClosure.name, _), _, span) =>
+      Translated.Skip(vowfox.ir.RelationClosure.unsupported, span)
     case CallF(callee, args, span) => callExpr(callee, args, ctx, span)
 
     case IfF(c, t, e, _) =>

@@ -554,3 +554,7 @@ class ExprToPythonTest extends CatsEffectSuite:
     r match
       case Translated.Skip(reason, _) => assert(reason.contains("Python-reserved"))
       case other                      => fail(s"expected Skip, got $other")
+
+  test("a relation closure reports its verification-only scope"):
+    val call = CallF(id("closure"), List(id("store"), id("x")), None)
+    assertEquals(reason(ExprToPython.translate(call, ctx)), vowfox.ir.RelationClosure.unsupported)

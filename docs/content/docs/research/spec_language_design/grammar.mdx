@@ -70,7 +70,9 @@ question. The parentheses and the binding tell us which meaning to use.
 The notation for states should make the usual questions short. In `loans'[copy]`
 we first select the new loans and then look up the copy. In `#dom(loans) + 1` the
 call happens before the count, and the count before the addition. `^copies` means
-the set of all subsets of `copies`.
+the set of all subsets of `copies`. Graph reachability uses an ordinary call,
+`closure(routes, first)`. Using two arguments makes both the relation and the
+starting point explicit. The parser needs no second meaning for `^`.
 
 The table follows the alternative order in
 [Spec.g4](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/main/antlr4/Spec.g4).
