@@ -84,8 +84,11 @@ final case class RenderResult(fileName: String, content: String)
 final case class TemplateSource(name: String, content: String)
 
 object RenderContext:
-  private[codegen] def templateFields(ctx: RenderContext): Map[String, Any] =
-    Map(
+  private[codegen] def templateFields(
+      ctx: RenderContext,
+      currentEntity: Option[?]
+  ): Map[String, Any] =
+    val base = Map[String, Any](
       "profile"           -> ctx.profile,
       "scalarStateFields" -> ctx.scalarStateFields,
       "hasScalarOps"      -> ctx.hasScalarOps,
@@ -93,6 +96,9 @@ object RenderContext:
       "pagination"        -> Pagination.view,
       "pins"              -> ctx.pins
     )
+    currentEntity match
+      case Some(entity) => base ++ Map("entity" -> entity, "entityCtx" -> entity)
+      case None         => base
 
   import vowfox.ir.Naming
   import vowfox.profile.{DeploymentProfile, ProfiledService, TypeMapping}

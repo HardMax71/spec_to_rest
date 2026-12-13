@@ -771,18 +771,8 @@ object EmitPython:
     val kernelScopeAssign = specOp match
       case None => "        _scope: dict[str, Any] | None = None"
       case Some(decl) =>
-        import HydrationScope.Descriptor
-        val scopes = HydrationScope.analyze(decl, kernelCtx.ir)
-        val entries = HydrationScope.descriptors(scopes, n => Some(paramAccess(n))).map:
-          (rel, descriptors) =>
-            val values = descriptors.map:
-              case Descriptor.Full                => "(\"full\",)"
-              case Descriptor.Keys(inputs)        => s"(\"keys\", [${inputs.mkString(", ")}])"
-              case Descriptor.FieldOfRows(src, f) => s"(\"field_of\", \"$src\", \"$f\")"
-              case Descriptor.DependentField(src, coll, ef) =>
-                s"(\"dependent\", \"$src\", \"$coll\", \"$ef\")"
-              case Descriptor.ValueColumn(src, col) => s"(\"value_col\", \"$src\", \"$col\")"
-            s"\"$rel\": [${values.mkString(", ")}]"
+        val scopes  = HydrationScope.analyze(decl, kernelCtx.ir)
+        val entries = StateBridge.scopeRenderer.render(scopes, n => Some(paramAccess(n)))
         StateBridge.scopeAssign(scopePrefix, entries)
     // A single entity-valued output marshals by field projection; a seq of
     // entities projects per element into a bare JSON array (list routes

@@ -23,6 +23,16 @@ object StateBridge:
 
   import vowfox.codegen.KernelTypes.Kind
 
+  private[codegen] val scopeRenderer = HydrationScope.DescriptorRenderer(
+    full = "(\"full\",)",
+    keys = inputs => s"(\"keys\", [$inputs])",
+    fieldOfRows = (src, field) => s"(\"field_of\", \"$src\", \"$field\")",
+    dependentField = (src, collection, field) =>
+      s"(\"dependent\", \"$src\", \"$collection\", \"$field\")",
+    valueColumn = (src, column) => s"(\"value_col\", \"$src\", \"$column\")",
+    entry = (relation, values) => s"\"$relation\": [$values]"
+  )
+
   private val ScalarPyTypes = Set("str", "int", "bool", "datetime")
 
   export vowfox.codegen.StatePlan.Plan

@@ -27,6 +27,16 @@ object StateBridgeTs:
 
   import vowfox.codegen.KernelTypes.Kind
 
+  private[codegen] val scopeRenderer = HydrationScope.DescriptorRenderer(
+    full = "{ kind: 'full' }",
+    keys = inputs => s"{ kind: 'keys', keys: [$inputs] }",
+    fieldOfRows = (src, field) => s"{ kind: 'fieldOf', src: '$src', field: '$field' }",
+    dependentField = (src, collection, field) =>
+      s"{ kind: 'dependent', src: '$src', collection: '$collection', elem: '$field' }",
+    valueColumn = (src, column) => s"{ kind: 'valueCol', src: '$src', column: '$column' }",
+    entry = (relation, values) => s"$relation: [$values]"
+  )
+
   private val ScalarTsTypes = Set("string", "number", "boolean", "Date")
 
   private[codegen] def kindFor(ir: ServiceIRFull, entityName: String, f: ProfiledField) =

@@ -11,7 +11,7 @@ import vowfox.ir.Naming
 import scala.jdk.CollectionConverters.*
 
 @SuppressWarnings(Array("org.wartremover.warts.Null"))
-final class TemplateEngine:
+final class TemplateEngine extends JavaValues:
   private val hbs: Handlebars =
     val h = new Handlebars()
     // standalone block-tag lines must not leak blank lines into output
@@ -26,33 +26,11 @@ final class TemplateEngine:
   def renderAny(templateSource: String, context: Any): String =
     hbs.compileInline(templateSource).apply(toJava(context).orNull)
 
-  private[codegen] def toJava(v: Any): Option[AnyRef] = Option(v).flatMap {
-    case _: None.type         => None
-    case Some(x)              => toJava(x)
-    case s: String            => Some(s)
-    case b: Boolean           => Some(java.lang.Boolean.valueOf(b))
-    case i: Int               => Some(java.lang.Integer.valueOf(i))
-    case l: Long              => Some(java.lang.Long.valueOf(l))
-    case d: Double            => Some(java.lang.Double.valueOf(d))
-    case f: Float             => Some(java.lang.Float.valueOf(f))
-    case n: java.lang.Number  => Some(n)
-    case b: java.lang.Boolean => Some(b)
-    case m: Map[?, ?] =>
-      val out = new java.util.LinkedHashMap[String, AnyRef]()
-      m.foreach: (k, v) =>
-        toJava(v).foreach(ja => out.put(k.toString, ja))
-      Some(out)
-    case xs: Iterable[?]                   => Some(xs.flatMap(toJava).toList.asJava)
-    case arr: Array[?]                     => Some(arr.toList.flatMap(toJava).asJava)
-    case p: Product if p.productArity == 0 => Some(p.toString)
-    case p: Product =>
-      val out = new java.util.LinkedHashMap[String, AnyRef]()
-      p.productElementNames.toList.zip(p.productIterator.toList).foreach: (k, v) =>
-        toJava(v).foreach(ja => out.put(k, ja))
-      Some(out)
-    case x: AnyRef => Some(x)
-    case other     => Some(other.toString)
-  }
+  override protected def arrayValue(values: Array[?]): AnyRef =
+    values.toList.flatMap(toJava).asJava
+
+  override protected def productValue(value: Product): Option[AnyRef] =
+    if value.productArity == 0 then Some(value.toString) else super.productValue(value)
 
   def compileTemplate(source: String): Template =
     hbs.compileInline(source)

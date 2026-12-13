@@ -530,7 +530,7 @@ object EmitTs:
       proj: TsProjectCtx,
       currentEntity: Option[TsEntityCtx] = None
   ): Map[String, Any] =
-    val base = RenderContext.templateFields(ctx) ++ Map[String, Any](
+    RenderContext.templateFields(ctx, currentEntity) ++ Map[String, Any](
       "service"         -> proj.service,
       "packageName"     -> proj.packageName,
       "entities"        -> proj.entities,
@@ -542,10 +542,6 @@ object EmitTs:
       "authSchemaLines" -> proj.authSchemaLines,
       "authConfigLines" -> proj.authConfigLines
     )
-    currentEntity match
-      case Some(e) =>
-        base + ("entity" -> e) + ("entityCtx" -> e)
-      case None => base
 
   private def buildEntityCtx(
       packageName: String,
@@ -1110,21 +1106,8 @@ object EmitTs:
       val scopeLines: List[String] = specOp match
         case None => List("const scope = undefined;")
         case Some(decl) =>
-          import HydrationScope.Descriptor
-          val scopes = HydrationScope.analyze(decl, kernelCtx.ir)
-          val entries = HydrationScope.descriptors(scopes, accessByName.get).map:
-            (rel, descriptors) =>
-              val values = descriptors.map:
-                case Descriptor.Full => "{ kind: 'full' }"
-                case Descriptor.Keys(inputs) =>
-                  s"{ kind: 'keys', keys: [${inputs.mkString(", ")}] }"
-                case Descriptor.FieldOfRows(src, f) =>
-                  s"{ kind: 'fieldOf', src: '$src', field: '$f' }"
-                case Descriptor.DependentField(src, coll, ef) =>
-                  s"{ kind: 'dependent', src: '$src', collection: '$coll', elem: '$ef' }"
-                case Descriptor.ValueColumn(src, col) =>
-                  s"{ kind: 'valueCol', src: '$src', column: '$col' }"
-              s"$rel: [${values.mkString(", ")}]"
+          val scopes  = HydrationScope.analyze(decl, kernelCtx.ir)
+          val entries = StateBridgeTs.scopeRenderer.render(scopes, accessByName.get)
           StateBridgeTs.scopeAssign("const scope: HydrationScope = ", entries, margin = 4)
       val outputs     = op.responseFields
       val specOutputs = specOp.map(operOutputs).getOrElse(Nil)

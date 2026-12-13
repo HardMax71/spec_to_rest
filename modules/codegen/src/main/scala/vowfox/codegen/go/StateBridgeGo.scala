@@ -30,6 +30,16 @@ object StateBridgeGo:
 
   import vowfox.codegen.KernelTypes.Kind
 
+  private[codegen] val scopeRenderer = HydrationScope.DescriptorRenderer(
+    full = "{kind: \"full\"}",
+    keys = inputs => s"{kind: \"keys\", keys: []any{$inputs}}",
+    fieldOfRows = (src, field) => s"{kind: \"fieldOf\", src: \"$src\", a: \"$field\"}",
+    dependentField = (src, collection, field) =>
+      s"{kind: \"dependent\", src: \"$src\", a: \"$collection\", b: \"$field\"}",
+    valueColumn = (src, column) => s"{kind: \"valueCol\", src: \"$src\", a: \"$column\"}",
+    entry = (relation, values) => relation -> s"{$values}"
+  )
+
   private val ScalarGoTypes = Set("string", "int64", "bool", "time.Time")
 
   private[codegen] def kindFor(profiled: ProfiledService, entityName: String, f: ProfiledField) =

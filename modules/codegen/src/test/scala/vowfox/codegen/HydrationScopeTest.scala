@@ -1,9 +1,13 @@
 package vowfox.codegen
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.codegen.HydrationScope.KeySource
 import vowfox.codegen.HydrationScope.Scope
+import vowfox.codegen.go.StateBridgeGo
+import vowfox.codegen.python.StateBridge
 import vowfox.codegen.testutil.SpecFixtures
+import vowfox.codegen.ts.StateBridgeTs
 import vowfox.ir.generated.VowfoxGenerated.operName
 import vowfox.ir.generated.VowfoxGenerated.svcOperations
 
@@ -183,3 +187,24 @@ class HydrationScopeTest extends CatsEffectSuite:
       val scope = HydrationScope.analyze(op, ir)
       assertEquals(scope("books"), Scope.Full)
       assertEquals(scope("shelves"), keys("id"))
+
+  test("scope renderers preserve write-only entries and fall back when an input is missing"):
+    IO:
+      val scopes = HydrationScope.OpScopes(Map(
+        "unread" -> Scope.Skip,
+        "writes" -> Scope.Keys(Nil),
+        "orders" -> keys("id", "missing")
+      ))
+      val access = Map("id" -> "request.id")
+      assertEquals(
+        StateBridgeGo.scopeRenderer.render(scopes, access.get),
+        List("orders" -> "{{kind: \"full\"}}", "writes" -> "{{kind: \"keys\", keys: []any{}}}")
+      )
+      assertEquals(
+        StateBridgeTs.scopeRenderer.render(scopes, access.get),
+        List("orders: [{ kind: 'full' }]", "writes: [{ kind: 'keys', keys: [] }]")
+      )
+      assertEquals(
+        StateBridge.scopeRenderer.render(scopes, access.get),
+        List("\"orders\": [(\"full\",)]", "\"writes\": [(\"keys\", [])]")
+      )
