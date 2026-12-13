@@ -138,6 +138,20 @@ subsets of the catalogue. For copies 7 and 8 it contains the empty set, each sin
 and the pair. A rule about every possible shipment could range over those groups.
 Adding one more copy doubles the number of groups a search might have to consider.
 
+## Which branches can exchange books?
+
+Suppose a van runs from West to Central and another from Central to East.
+There is no direct service from West to East. A book can still get there.
+The [transfer example](/examples/library-transfers.spec) calls the set of
+destinations `closure(routes, first)`. It includes every branch at the end of
+a path of **one or more** legs.
+
+West appears in its own result only if a route leads back to it. Adding a
+return service from East makes that possible. An island with no incoming
+routes stays outside the result in both cases. This question uses a single
+timetable. To ask whether the book actually leaves West while the timetable
+changes, we need a history.
+
 ## Which histories count?
 
 A history, or *trace*, joins calls so that one call's final state becomes the next

@@ -71,7 +71,7 @@ support for assigning that comprehension to a variable.
 ## Bounded searches
 
 The classifier chooses a solver for each check. Ordinary first-order checks go
-to Z3. Powerset expressions can route a check to [Alloy](https://alloytools.org/).
+to Z3. Powerset expressions and [relation closure](/spec-language#relation-closure) can route a check to [Alloy](https://alloytools.org/).
 Temporal declarations also go to Alloy. A Z3 timeout does not trigger a retry
 with a different solver.
 

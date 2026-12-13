@@ -42,12 +42,14 @@ object TypeMismatch extends LintPass:
         case b             => condition(temporalArg(b), global, "temporal condition")
     svcFacts(ir).foreach(f => condition(fctBody(f), global, "fact"))
 
-    def definition(name: String, body: expr): Unit =
+    def definition(name: String, body: expr, span: Option[span_t]): Unit =
+      if name == vowfox.ir.RelationClosure.name then
+        report("'closure' is reserved for relation reachability", span)
       val sig = types.signatures(name)
       checker.check(body, TypeScope(sig.params.toMap), sig.result, s"result of '$name'")
 
-    svcFunctions(ir).foreach(f => definition(fncName(f), fncBody(f)))
-    svcPredicates(ir).foreach(p => definition(prdName(p), prdBody(p)))
+    svcFunctions(ir).foreach(f => definition(fncName(f), fncBody(f), fncSpan(f)))
+    svcPredicates(ir).foreach(p => definition(prdName(p), prdBody(p), prdSpan(p)))
 
     val inputs =
       svcOperations(ir).map(op => operName(op) -> types.params(operInputs(op)).toMap).toMap

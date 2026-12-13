@@ -88,6 +88,8 @@ object Compile:
             .as(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sourceFiles)
       gate.flatMap:
+        case ok if ok == ExitStatus.Ok && vowfox.ir.RelationClosure.firstUse(ir).isDefined =>
+          Check.generationError(specFile, log)
         case ok if ok == ExitStatus.Ok =>
           val strictGate =
             if opts.withTests && opts.strictStrategies then

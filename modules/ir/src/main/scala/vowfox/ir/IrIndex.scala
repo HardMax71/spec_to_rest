@@ -13,6 +13,16 @@ final case class IrIndex(
     enumNames: Set[String],
     aliasNames: Set[String]
 ):
+  def entityNameOf(t: type_expr): Option[String] =
+    def resolve(current: type_expr, seen: Set[String]): Option[String] =
+      current match
+        case NamedTypeF(n, _) if entityNames(n) => Some(n)
+        case NamedTypeF(n, _) if !seen(n) =>
+          aliasByName.get(n).filter(a => talConstraint(a).isEmpty)
+            .flatMap(a => resolve(talType(a), seen + n))
+        case _ => None
+    resolve(t, Set.empty)
+
   def aliasAList: List[(String, type_alias_decl)] =
     aliasByName.toList
   def enumAList: List[(String, enum_decl)] =

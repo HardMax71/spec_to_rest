@@ -4,13 +4,15 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 enum AlloyFieldMultiplicity derives CanEqual:
   case One, Lone, Some_, Set
+  case Relation(source: String, targets: AlloyFieldMultiplicity)
 
 object AlloyFieldMultiplicity:
   def token(m: AlloyFieldMultiplicity): String = m match
-    case One   => "one"
-    case Lone  => "lone"
-    case Some_ => "some"
-    case Set   => "set"
+    case One                       => "one"
+    case Lone                      => "lone"
+    case Some_                     => "some"
+    case Set                       => "set"
+    case Relation(source, targets) => s"$source -> ${token(targets)}"
 
 private[alloy] object AlloyAdapter:
   def fromLiftedMult(m: alloy_field_multiplicity): AlloyFieldMultiplicity = m match
@@ -18,6 +20,13 @@ private[alloy] object AlloyAdapter:
     case _: AfmLone => AlloyFieldMultiplicity.Lone
     case _: AfmSome => AlloyFieldMultiplicity.Some_
     case _: AfmSet  => AlloyFieldMultiplicity.Set
+    case AfmRelation(source, mult) =>
+      val targets = mult match
+        case MultOne()  => AlloyFieldMultiplicity.One
+        case MultLone() => AlloyFieldMultiplicity.Lone
+        case MultSome() => AlloyFieldMultiplicity.Some_
+        case MultSet()  => AlloyFieldMultiplicity.Set
+      AlloyFieldMultiplicity.Relation(source, targets)
 
   def fromLiftedField(f: alloy_field): AlloyField = f match
     case lifted: vowfox.ir.generated.VowfoxGenerated.AlloyFieldLifted =>

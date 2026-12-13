@@ -220,4 +220,5 @@ object Builtins:
 
   val byName: Map[String, BuiltinSpec] = all.map(b => b.name -> b).toMap
 
-  val names: Set[String] = byName.keySet
+  // Closure is recognized by the checker but has no executable target implementation.
+  val names: Set[String] = byName.keySet + RelationClosure.name
