@@ -2,7 +2,6 @@ package vowfox.testgen
 
 import vowfox.codegen.EmittedFile
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
-import vowfox.ir.generated.VowfoxGenerated.expr
 
 object TsVitestHarness extends HarnessTemplates:
 
@@ -18,21 +17,19 @@ object TsVitestHarness extends HarnessTemplates:
 
   def scaffoldFiles(ir: ServiceIRFull): List[EmittedFile] =
     List(
-      EmittedFile(RuntimeFile, TemplateResources.load(Root, RuntimeFile)),
-      EmittedFile(ClientFile, TemplateResources.load(Root, ClientFile)),
-      EmittedFile(RedactionFile, TemplateResources.load(Root, RedactionFile)),
-      EmittedFile(
-        StrategiesUserFile,
-        TemplateResources.load(Root, StrategiesUserFile),
-        preserve = true
-      ),
+      TemplateResources.file(Root, RuntimeFile),
+      TemplateResources.file(Root, ClientFile),
+      TemplateResources.file(Root, RedactionFile),
+      TemplateResources.file(Root, StrategiesUserFile, preserve = true),
       EmittedFile(PredicatesFile, predicates(ir)),
-      EmittedFile(VitestConfigFile, TemplateResources.load(Root, VitestConfigFile)),
-      EmittedFile(RunConformanceFile, TemplateResources.load(Root, RunConformanceFile))
+      TemplateResources.file(Root, VitestConfigFile),
+      TemplateResources.file(Root, RunConformanceFile)
     )
 
-  def strategiesPath: String = "tests/_strategies.ts"
-  def skipsPath: String      = "tests/_testgen_skips.json"
+  def strategiesPath: String =
+    "tests/_strategies.ts"
+  def skipsPath: String =
+    "tests/_testgen_skips.json"
 
   def behavioralTestPath(serviceSnake: String): String =
     s"tests/${serviceSnake}.behavioral.test.ts"
@@ -60,32 +57,9 @@ object TsVitestHarness extends HarnessTemplates:
        |""".stripMargin
 
   private def predicates(ir: ServiceIRFull): String =
-    PredicatesHeader + UserDefs.renderAll(ir)((n, ps, b) => renderUserDef(n, ps, b, ir))
-
-  private def renderUserDef(
-      specName: String,
-      paramNames: List[String],
-      body: expr,
-      ir: ServiceIRFull
-  ): String =
-    val sigParams    = paramNames.map(p => s"$p: any").mkString(", ")
-    val nameReserved = TsReservedNames.contains(specName)
-    val resParam     = paramNames.find(TsReservedNames.contains)
-
-    def stub(msg: String): String =
-      s"export function $specName($sigParams): any {\n" +
-        s"  throw new Error(${TsLit.str(msg)});\n}\n\n"
-
-    if nameReserved then
-      stub(s"testgen: '$specName' is a TypeScript-reserved name")
-    else
-      resParam match
-        case Some(p) =>
-          stub(s"testgen: parameter '$p' of '$specName' is a TypeScript-reserved name")
-        case None =>
-          val ctx = TestCtx.forPredicateBody(paramNames.toSet, ir)
-          TsExprBackend.translate(body, ctx) match
-            case Translated.Emit(text) =>
-              s"export function $specName($sigParams): any {\n  return $text;\n}\n\n"
-            case Translated.Skip(reason, _) =>
-              stub(s"testgen: cannot translate body of '$specName': $reason")
+    val defs = UserDefs.renderNative(ir, TsExprBackend): (name, params, result) =>
+      val signature = params.map(p => s"$p: any").mkString(", ")
+      val statement =
+        result.fold(msg => s"throw new Error(${TsLit.str(msg)})", text => s"return $text")
+      s"export function $name($signature): any {\n  $statement;\n}\n\n"
+    PredicatesHeader + defs

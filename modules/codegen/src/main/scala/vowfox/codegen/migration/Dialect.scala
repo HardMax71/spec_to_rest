@@ -93,7 +93,8 @@ trait Dialect:
     * postgres/mysql/sqlite/sqlserver, so the default fits every dialect added so far; a future
     * CockroachDB dialect overrides it (that connector needs `@default(sequence())` + `BigInt`).
     */
-  def prismaAutoIncrement: String = "@default(autoincrement())"
+  def prismaAutoIncrement: String =
+    "@default(autoincrement())"
 
   /** Service-name-parameterised deployment facts (connection URLs, docker-compose db service,
     * FK-pragma need). The single source of truth for the database axis — `DialectView.of`-style
@@ -125,6 +126,37 @@ trait Dialect:
     schemaTables(schema).flatMap(tableIndexes).flatMap(ix => partialIndex(ix).diagnostics)
 
 object Dialect:
+  private[migration] def serverDeployment(
+      id: String,
+      snake: String,
+      recipe: vowfox.codegen.Dsn.Recipe,
+      ciHost: String,
+      dbImage: String,
+      dbPort: String,
+      dbVolumePath: String,
+      dbHealthCmd: String,
+      extraEnv: List[ComposeEnv] = Nil
+  ): DialectView =
+    val secrets = recipe.secrets
+    DialectView(
+      id = id,
+      hasDbService = true,
+      needsFkPragma = false,
+      envUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
+      localUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
+      ciUrl = vowfox.codegen.Dsn.renderDev(recipe, host = ciHost, snake),
+      dbImage = dbImage,
+      dbPort = dbPort,
+      dbVolumePath = dbVolumePath,
+      dbHealthCmd = dbHealthCmd,
+      engineArgs = "    pool_size=10,\n    max_overflow=20,\n    pool_pre_ping=True,",
+      composeEnv = List(secrets.userKey, secrets.passwordKey, secrets.dbKey).map(ComposeEnv(
+        _,
+        snake
+      )) ::: extraEnv,
+      dsnRecipe = Some(recipe)
+    )
+
   def forDatabase(database: String): Dialect = database match
     case "postgres" => Postgres
     case "sqlite"   => Sqlite
@@ -271,32 +303,27 @@ object Postgres extends Dialect:
   def deployment(snake: String): DialectView =
     val recipe =
       vowfox.codegen.Dsn.postgresRecipe(vowfox.codegen.Dsn.Shape.Url("postgresql+asyncpg"))
-    DialectView(
-      id = "postgres",
-      hasDbService = true,
-      needsFkPragma = false,
-      envUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
-      localUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
-      ciUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
+    Dialect.serverDeployment(
+      id,
+      snake,
+      recipe,
+      ciHost = "localhost",
       dbImage = "postgres:17-alpine",
       dbPort = "5432",
       dbVolumePath = "/var/lib/postgresql/data",
-      dbHealthCmd = s"pg_isready -U $snake",
-      engineArgs = "    pool_size=10,\n    max_overflow=20,\n    pool_pre_ping=True,",
-      composeEnv = List(
-        ComposeEnv(recipe.secrets.userKey, snake),
-        ComposeEnv(recipe.secrets.passwordKey, snake),
-        ComposeEnv(recipe.secrets.dbKey, snake)
-      ),
-      dsnRecipe = Some(recipe)
+      dbHealthCmd = s"pg_isready -U $snake"
     )
 
-  def sqlColumnType(sqlType: String): String     = sqlType
-  def sqlServerDefault(expr: String): String     = expr
-  def alembicServerDefault(expr: String): String = expr
+  def sqlColumnType(sqlType: String): String =
+    sqlType
+  def sqlServerDefault(expr: String): String =
+    expr
+  def alembicServerDefault(expr: String): String =
+    expr
   def serialColumnDef(name: String, sqlType: String): String =
     postgresSerialColumnDef(name, DialectAdapter.parseOrDefault(sqlType))
-  def serialUsesSeparatePk: Boolean = true
+  def serialUsesSeparatePk: Boolean =
+    true
 
 object Sqlite extends Dialect:
   val id = "sqlite"
@@ -309,10 +336,13 @@ object Sqlite extends Dialect:
   def saType(t: CanonicalType): SaType =
     DialectAdapter.fromLifted(sqliteSaType(DialectAdapter.toLifted(t)))
 
-  def renderTrigger(t: trigger_spec): TriggerEmission = Dialect.perEventTriggerEmission(t)
-  def rawTrigger(t: trigger_spec): TriggerEmission    = Dialect.perEventRawTrigger(t)
+  def renderTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventTriggerEmission(t)
+  def rawTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventRawTrigger(t)
 
-  def regexCheck(column: String, pattern: String): Option[String] = None
+  def regexCheck(column: String, pattern: String): Option[String] =
+    None
 
   def partialIndex(ix: index_spec): FeatureEmission[String] =
     indexFilterClause(ix) match
@@ -336,13 +366,16 @@ object Sqlite extends Dialect:
     dsnRecipe = None
   )
 
-  def sqlColumnType(sqlType: String): String = Dialect.sqliteType(sqlType)
+  def sqlColumnType(sqlType: String): String =
+    Dialect.sqliteType(sqlType)
   def sqlServerDefault(expr: String): String =
     Dialect.normalizeNow(Dialect.stripPgCast(expr))
-  def alembicServerDefault(expr: String): String = Dialect.stripPgCast(expr)
+  def alembicServerDefault(expr: String): String =
+    Dialect.stripPgCast(expr)
   def serialColumnDef(name: String, sqlType: String): String =
     sqliteSerialColumnDef(name, DialectAdapter.parseOrDefault(sqlType))
-  def serialUsesSeparatePk: Boolean = false
+  def serialUsesSeparatePk: Boolean =
+    false
 
 object Mysql extends Dialect:
   val id = "mysql"
@@ -352,8 +385,10 @@ object Mysql extends Dialect:
   def saType(t: CanonicalType): SaType =
     DialectAdapter.fromLifted(mysqlSaType(DialectAdapter.toLifted(t)))
 
-  def renderTrigger(t: trigger_spec): TriggerEmission = Dialect.perEventTriggerEmission(t)
-  def rawTrigger(t: trigger_spec): TriggerEmission    = Dialect.perEventRawTrigger(t)
+  def renderTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventTriggerEmission(t)
+  def rawTrigger(t: trigger_spec): TriggerEmission =
+    Dialect.perEventRawTrigger(t)
 
   def regexCheck(column: String, pattern: String): Option[String] =
     Some(s"$column REGEXP '$pattern'")
@@ -379,28 +414,20 @@ object Mysql extends Dialect:
   def deployment(snake: String): DialectView =
     val recipe =
       vowfox.codegen.Dsn.mysqlRecipe(vowfox.codegen.Dsn.Shape.Url("mysql+aiomysql"))
-    DialectView(
-      id = "mysql",
-      hasDbService = true,
-      needsFkPragma = false,
-      envUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
-      localUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
-      ciUrl = vowfox.codegen.Dsn.renderDev(recipe, host = "127.0.0.1", snake),
+    Dialect.serverDeployment(
+      id,
+      snake,
+      recipe,
+      ciHost = "127.0.0.1",
       dbImage = "mysql:8.4",
       dbPort = "3306",
       dbVolumePath = "/var/lib/mysql",
       dbHealthCmd = s"mysqladmin ping -h 127.0.0.1 -u $snake -p$snake --silent",
-      engineArgs = "    pool_size=10,\n    max_overflow=20,\n    pool_pre_ping=True,",
-      composeEnv = List(
-        ComposeEnv(recipe.secrets.userKey, snake),
-        ComposeEnv(recipe.secrets.passwordKey, snake),
-        ComposeEnv(recipe.secrets.dbKey, snake),
-        ComposeEnv("MYSQL_ROOT_PASSWORD", s"${snake}_root")
-      ),
-      dsnRecipe = Some(recipe)
+      extraEnv = List(ComposeEnv("MYSQL_ROOT_PASSWORD", s"${snake}_root"))
     )
 
-  def sqlColumnType(sqlType: String): String = Dialect.mysqlType(sqlType)
+  def sqlColumnType(sqlType: String): String =
+    Dialect.mysqlType(sqlType)
   def sqlServerDefault(expr: String): String =
     Dialect
       .mysqlCollectionDefault(expr)
@@ -409,4 +436,5 @@ object Mysql extends Dialect:
     Dialect.mysqlCollectionDefault(expr).getOrElse(Dialect.stripPgCast(expr))
   def serialColumnDef(name: String, sqlType: String): String =
     mysqlSerialColumnDef(name, DialectAdapter.parseOrDefault(sqlType))
-  def serialUsesSeparatePk: Boolean = true
+  def serialUsesSeparatePk: Boolean =
+    true

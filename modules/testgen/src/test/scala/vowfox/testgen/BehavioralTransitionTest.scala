@@ -5,7 +5,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
   // ---------- M5.9: TransitionDecl-aware property tests ----------
 
   test("M5.9: todo_list StartWork emits 1 positive (TODO->IN_PROGRESS) + 3 illegal-from tests"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out        = Behavioral.emitFor(profiled)
       val startTests = out.tests.filter(_.name.startsWith("test_start_work_transition_"))
       val names      = startTests.map(_.name).sorted
@@ -20,7 +20,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("M5.9: todo_list Archive emits 2 positive + 2 illegal-from tests"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out          = Behavioral.emitFor(profiled)
       val archiveTests = out.tests.filter(_.name.startsWith("test_archive_transition_"))
       val names        = archiveTests.map(_.name).sorted
@@ -35,7 +35,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("#152: todo_list Reopen guard recognized: positive test emitted with shift fix-up"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out         = Behavioral.emitFor(profiled)
       val reopenTests = out.tests.filter(_.name.startsWith("test_reopen_transition_"))
       val names       = reopenTests.map(_.name).sorted
@@ -70,7 +70,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       assertEquals(guardSkips, Nil, s"expected no guard skip after #152; got=$guardSkips")
 
   test("M5.9: positive transition test seeds entity, asserts post-state field"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val test = out.tests
         .find(_.name == "test_start_work_transition_todo_to_in_progress")
@@ -91,7 +91,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       assert(test.body.contains("\"IN_PROGRESS\""), s"body=${test.body}")
 
   test("M5.9: negative transition test asserts 4xx on illegal from"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val test = out.tests
         .find(_.name == "test_start_work_transition_illegal_from_done")
@@ -99,18 +99,14 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       assert(test.body.contains("row[\"status\"] = \"DONE\""), s"body=${test.body}")
       assert(test.body.contains("400 <= response.status_code < 500"), s"body=${test.body}")
 
-  test("M5.9: safe_counter (no transitions) emits no transition tests"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      assertEquals(out.tests.filter(_.name.contains("_transition_")), Nil)
-
-  test("M5.9: url_shortener (no transitions) emits no transition tests"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      assertEquals(out.tests.filter(_.name.contains("_transition_")), Nil)
+  List("safe_counter", "url_shortener").foreach: name =>
+    test(s"M5.9: $name (no transitions) emits no transition tests"):
+      SynthFixture.load(s"$name").map: profiled =>
+        val out = Behavioral.emitFor(profiled)
+        assertEquals(out.tests.filter(_.name.contains("_transition_")), Nil)
 
   test("M5.9: state-dep skip on a transition op now reads 'covered by transition tests'"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val startWorkSkips = out.skips.filter: s =>
         s.operation == "StartWork" && s.kind == "ensures"
@@ -128,7 +124,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
   // ---------- M5.9 PR #154 review fixes ----------
 
   test("M5.9 fix D: unknown-via skip uses viaName (not TransitionDecl name) as operation"):
-    loadProfiled("fixtures/lint/l02_unresolved_via.spec").map: profiled =>
+    SynthFixture.load("l02_unresolved_via", directory = "lint").map: profiled =>
       val out     = Behavioral.emitFor(profiled)
       val pwSkips = out.skips.filter(s => s.kind == "transition[PauseWork]")
       assert(pwSkips.nonEmpty, s"expected PauseWork transition skip; got skips=${out.skips}")
@@ -139,7 +135,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("#155: ecommerce RecordPayment illegal-from negatives now emit with @given(amount=…)"):
-    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+    SynthFixture.load("ecommerce").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val negNames = out.tests
         .map(_.name)
@@ -173,7 +169,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("#155: RecordPayment positive PLACED→PAID skip references #152 (guard), not #155"):
-    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+    SynthFixture.load("ecommerce").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       assertEquals(
         out.tests.filter(_.name == "test_record_payment_transition_placed_to_paid"),
@@ -202,7 +198,7 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("#155: todo_list (path-only via ops) is unaffected by the change"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out        = Behavioral.emitFor(profiled)
       val startTests = out.tests.filter(_.name.startsWith("test_start_work_transition_"))
       assert(
@@ -230,47 +226,20 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("M5.9 fix H: filtered-out via op does NOT claim 'covered by transition tests'"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Item {
-         |    id: Int
-         |    phase: Phase
-         |  }
-         |  state {
-         |    items: Int -> lone Item
-         |  }
-         |  transition ItemLifecycle {
-         |    entity: Item
-         |    field: phase
-         |    LOW -> HIGH via Promote
-         |  }
-         |  operation Promote {
-         |    input: id: Int, payload: Map[String, Int]
-         |    requires: id in items
-         |    ensures: items'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/items/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out     = Behavioral.emitFor(profiled)
-      val ensSkip = out.skips.find(s => s.operation == "Promote" && s.kind == "ensures")
-      assert(ensSkip.nonEmpty, s"expected Promote ensures skip; got=${out.skips}")
+    loadProfiledFromSpec(ItemPromotion.withMapInput).map: profiled =>
+      val out = Behavioral.emitFor(profiled)
+      val reason = out.skips
+        .find(s => s.operation == "Promote" && s.kind == "ensures")
+        .getOrElse(fail(s"expected Promote ensures skip; got=${out.skips}"))
+        .reason
       assert(
-        !ensSkip.get.reason.contains("covered by transition tests"),
-        s"Promote was filtered out — must NOT claim coverage; got=${ensSkip.get.reason}"
+        !reason.contains("covered by transition tests"),
+        s"unexpected transition coverage: $reason"
       )
-      assert(
-        ensSkip.get.reason.contains("covered by stateful tests"),
-        s"filtered-out via op should fall back to stateful-tests reference; got=${ensSkip.get.reason}"
-      )
+      assert(reason.contains("covered by stateful tests"), s"missing stateful fallback: $reason")
 
   test("M5.9 fix H: emitted transition op DOES claim 'covered by transition tests'"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.load("todo_list").map: profiled =>
       val out = Behavioral.emitFor(profiled)
       val swEnsuresSkip = out.skips.find: s =>
         s.operation == "StartWork" && s.kind == "ensures"

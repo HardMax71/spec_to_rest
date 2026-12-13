@@ -16,6 +16,8 @@ object HttpMethods:
     case _: PATCH  => "patch"
     case _: DELETE => "delete"
 
-  def upper(m: http_method): String = lower(m).toUpperCase
+  def upper(m: http_method): String =
+    lower(m).toUpperCase
 
-  def pascal(m: http_method): String = lower(m).capitalize
+  def pascal(m: http_method): String =
+    lower(m).capitalize

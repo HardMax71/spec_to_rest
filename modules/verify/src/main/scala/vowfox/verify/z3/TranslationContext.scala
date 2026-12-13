@@ -100,7 +100,8 @@ final private[z3] class TranslateCtx(val bnd: TranslateBoundary):
         stringLitIds(value) = id
         s"str_$id"
 
-  def stringLitCount: Int = stringLitIds.size
+  def stringLitCount: Int =
+    stringLitIds.size
 
   // A sum aggregate's uninterpreted function is keyed by its lambda body. The full term `toString`
   // is the registry key (injective: distinct terms render distinctly), so distinct bodies always

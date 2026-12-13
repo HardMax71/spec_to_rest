@@ -5,10 +5,14 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 class ExprToPythonTest extends CatsEffectSuite:
 
-  private def i(n: Int): expr        = IntLitF(BigInt(n), None)
-  private def s(t: String): expr     = StringLitF(t, None)
-  private def b(v: Boolean): expr    = BoolLitF(v, None)
-  private def id(name: String): expr = IdentifierF(name, None)
+  private def i(n: Int): expr =
+    IntLitF(BigInt(n), None)
+  private def s(t: String): expr =
+    StringLitF(t, None)
+  private def b(v: Boolean): expr =
+    BoolLitF(v, None)
+  private def id(name: String): expr =
+    IdentifierF(name, None)
 
   private val uriParam = ParamDeclFull("s", NamedTypeF("String", None), None)
   private val uriBody  = MatchesF(id("s"), "^https?:..[^\\s]+", None)

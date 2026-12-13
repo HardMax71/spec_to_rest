@@ -10,7 +10,8 @@ private[testgen] object GuardSatisfier:
 
   sealed trait Fix derives CanEqual:
     def writeKey: String
-    def reads: Set[String] = Set.empty
+    def reads: Set[String] =
+      Set.empty
     def lines: List[String]
 
   private case class OrderedShiftField(
@@ -20,8 +21,10 @@ private[testgen] object GuardSatisfier:
       rightOptional: Boolean,
       deltaSeconds: Int
   ) extends Fix:
-    def writeKey: String            = leftKey
-    override def reads: Set[String] = Set(rightKey)
+    def writeKey: String =
+      leftKey
+    override def reads: Set[String] =
+      Set(rightKey)
     def lines: List[String] =
       val lk      = ExprToPython.pyString(leftKey)
       val rk      = ExprToPython.pyString(rightKey)
@@ -50,7 +53,8 @@ private[testgen] object GuardSatisfier:
       constPy: String,
       deltaSeconds: Int
   ) extends Fix:
-    def writeKey: String = field
+    def writeKey: String =
+      field
     def lines: List[String] =
       val k = ExprToPython.pyString(field)
       kind match
@@ -68,33 +72,40 @@ private[testgen] object GuardSatisfier:
           List(s"row[$k] = ($parsed + $delta).isoformat()")
 
   private case class Assign(field: String, pyValue: String) extends Fix:
-    def writeKey: String = field
+    def writeKey: String =
+      field
     def lines: List[String] =
       List(s"row[${ExprToPython.pyString(field)}] = $pyValue")
 
   private case class NotNoneAnchor(field: String, anchor: String) extends Fix:
-    def writeKey: String = field
+    def writeKey: String =
+      field
     def lines: List[String] =
       val k = ExprToPython.pyString(field)
       List(s"if row[$k] is None: row[$k] = $anchor")
 
   private case class ListOfSize(field: String, items: List[String]) extends Fix:
-    def writeKey: String = field
+    def writeKey: String =
+      field
     def lines: List[String] =
       val k = ExprToPython.pyString(field)
       List(s"row[$k] = [${items.mkString(", ")}]")
 
   private case class ListAppend(field: String, pyElem: String, optional: Boolean) extends Fix:
-    def writeKey: String            = field
-    override def reads: Set[String] = Set(field)
+    def writeKey: String =
+      field
+    override def reads: Set[String] =
+      Set(field)
     def lines: List[String] =
       val k      = ExprToPython.pyString(field)
       val anchor = if optional then List(s"if row[$k] is None: row[$k] = []") else Nil
       anchor ++ List(s"row[$k] = list(row[$k]) + [$pyElem]")
 
   private case class NoOp(label: String) extends Fix:
-    def writeKey: String    = s"__noop:$label"
-    def lines: List[String] = Nil
+    def writeKey: String =
+      s"__noop:$label"
+    def lines: List[String] =
+      Nil
 
   def recognize(
       guard: expr,
@@ -129,7 +140,8 @@ private[testgen] object GuardSatisfier:
         val rest       = pre ++ mid.tail
         topoStep(rest, picked :: placed)
 
-  private def topoOrder(fixes: List[Fix]): Option[List[Fix]] = topoStep(fixes, Nil)
+  private def topoOrder(fixes: List[Fix]): Option[List[Fix]] =
+    topoStep(fixes, Nil)
 
   private def collect(
       guard: expr,

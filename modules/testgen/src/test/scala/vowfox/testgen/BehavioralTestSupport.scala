@@ -1,33 +1,8 @@
 package vowfox.testgen
 
 import munit.CatsEffectSuite
-import vowfox.parser.Builder
-import vowfox.parser.Parse
-import vowfox.profile.Annotate
-import vowfox.profile.ProfiledService
 
 trait BehavioralTestSupport extends CatsEffectSuite:
-
-  // These tests exercise the spec->test emission/translation logic, which only applies to
-  // *implemented* operations. The orthogonal "skip fail-loud stubs" gate (StubOps/Finding 1)
-  // is covered by its own focused test below; here every op that would otherwise be a
-  // fail-loud stub is marked synthesized so Finding 1 is transparent and the translation
-  // logic under test actually runs.
-  protected def asSynthesized(profiled: ProfiledService): ProfiledService =
-    SynthFixture.asSynthesized(profiled)
-
-  private def buildProfiled(src: String, label: String) =
-    Parse.parseSpec(src).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) =>
-            asSynthesized(Annotate.buildProfiledService(ir, "python-fastapi-postgres"))
-          case Left(err) => fail(s"build error for $label: $err")
-      case Left(err) => fail(s"parse error for $label: $err")
-
-  protected def loadProfiled(path: String) =
-    val src = scala.util.Using.resource(scala.io.Source.fromFile(path))(_.getLines.mkString("\n"))
-    buildProfiled(src, path)
 
   protected def sensitiveInputSpec(inputName: String, conventionsBlock: String): String =
     s"""|service AuthLite {
@@ -48,9 +23,8 @@ trait BehavioralTestSupport extends CatsEffectSuite:
         |}
         |""".stripMargin
 
-  protected def profileSource(label: String, src: String) = buildProfiled(src, label)
-
-  protected def loadProfiledFromSpec(spec: String) = buildProfiled(spec, "spec")
+  protected def loadProfiledFromSpec(spec: String) =
+    SynthFixture.fromSource(spec)
 
   protected def cardinalitySpec =
     """|service Demo {

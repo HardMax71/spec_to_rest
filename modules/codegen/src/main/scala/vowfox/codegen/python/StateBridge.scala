@@ -23,11 +23,22 @@ object StateBridge:
 
   import vowfox.codegen.KernelTypes.Kind
 
+  private[codegen] val scopeRenderer = HydrationScope.DescriptorRenderer(
+    full = "(\"full\",)",
+    keys = inputs => s"(\"keys\", [$inputs])",
+    fieldOfRows = (src, field) => s"(\"field_of\", \"$src\", \"$field\")",
+    dependentField = (src, collection, field) =>
+      s"(\"dependent\", \"$src\", \"$collection\", \"$field\")",
+    valueColumn = (src, column) => s"(\"value_col\", \"$src\", \"$column\")",
+    entry = (relation, values) => s"\"$relation\": [$values]"
+  )
+
   private val ScalarPyTypes = Set("str", "int", "bool", "datetime")
 
   export vowfox.codegen.StatePlan.Plan
 
-  def dafnyName(specName: String): String = specName.replace("_", "__")
+  def dafnyName(specName: String): String =
+    specName.replace("_", "__")
 
   // Renders `<prefix>{e1, e2, ...}` on one line when it fits the generated
   // project's 100-column ruff limit, one entry per line otherwise.
@@ -47,48 +58,16 @@ object StateBridge:
   private def kindFor(profiled: ProfiledService, entityName: String, f: ProfiledField) =
     vowfox.codegen.KernelTypes.fieldKind(profiled.ir, entityName, f.fieldName)
 
-  private def kindSupported(
-      profiled: ProfiledService,
-      k: Option[Kind],
-      nullable: Boolean
-  ): Boolean = k match
-    case Some(Kind.Scalar(b))                => ScalarPyTypes.contains(b)
-    case Some(Kind.EnumK(_))                 => true
-    case Some(Kind.SetOf(_) | Kind.SeqOf(_)) => !nullable
-    case Some(Kind.EntitySetOf(en))          =>
-      // One nesting level: the element entity's own fields must all marshal
-      // without another entity collection inside.
-      !nullable && vowfox.codegen.EmitShared.nestedEntity(profiled, en).exists { ne =>
-        ne.fields.forall { nf =>
-          kindFor(profiled, ne.entityName, nf) match
-            case Some(Kind.EntitySetOf(_)) => false
-            case k =>
-              kindSupported(profiled, k, nf.nullable) ||
-              ScalarPyTypes.contains(baseType(nf.domainType))
-        }
-      }
-    case Some(Kind.OptOf(inner)) =>
-      // Nullable collections have no bridge conversions on any target yet.
-      inner match
-        case Kind.SetOf(_) | Kind.SeqOf(_) | Kind.EntitySetOf(_) => false
-        case _                                                   => kindSupported(profiled, Some(inner), nullable = false)
-    case _ => false
-
   def plan(profiled: ProfiledService): Either[String, Plan] =
-    vowfox.codegen.StatePlan.analyze(
+    StatePlan.bridge(
       profiled,
-      fieldSupported = f =>
-        val owner = profiled.entities
-          .find(_.fields.exists(_ eq f))
-          .map(_.entityName)
-        owner.exists(en => kindSupported(profiled, kindFor(profiled, en, f), f.nullable)) ||
-        ScalarPyTypes.contains(baseType(f.domainType))
-      ,
+      scalarField = f => ScalarPyTypes.contains(baseType(f.domainType)),
       keySupported = k => Set("str", "int").contains(baseType(k.domainType)) && !k.nullable,
-      seqSupported = true
+      scalarKind = ScalarPyTypes.contains
     )
 
-  def hasState(plan: Plan): Boolean = plan.hasState
+  def hasState(plan: Plan): Boolean =
+    plan.hasState
 
   private def toDafnyFieldExpr(kind: Option[Kind], f: ProfiledField, rowRef: String): String =
     val access = s"$rowRef.${f.columnName}"
@@ -201,7 +180,8 @@ object StateBridge:
     val persistDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => s"\"$f\": (\"full\",)")
 
-    def relRows(r: StatePlan.RelationPlan): String = s"${r.stateField}_rows"
+    def relRows(r: StatePlan.RelationPlan): String =
+      s"${r.stateField}_rows"
     def pyKey(key: ProfiledField): String =
       if baseType(key.domainType) == "str" then "str" else "int"
     def fit(single: String, wrapped: => List[String]): List[String] =

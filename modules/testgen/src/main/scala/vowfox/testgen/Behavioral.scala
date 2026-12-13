@@ -14,6 +14,15 @@ final case class GeneratedTest(
 
 final case class TestSkip(operation: String, kind: String, reason: String)
 
+final private[testgen] case class PositiveTestSpec(
+    name: String,
+    docstring: String,
+    arbs: List[(String, String)],
+    pop: ProfiledOperation,
+    assertion: String,
+    nonTrivialRequires: Boolean
+)
+
 final case class BehavioralOutput(
     tests: List[GeneratedTest],
     skips: List[TestSkip]
@@ -46,7 +55,9 @@ object Behavioral:
       ir: ServiceIRFull,
       coveredByTransit: Set[String]
   ): List[Either[TestSkip, GeneratedTest]] =
-    val ensures   = ensuresTests(pop, opDecl, ir, coveredByTransit)
+    val ensures = ensuresTests(pop, opDecl, ir, coveredByTransit, ExprToPython, "test_")(
+      inputArgList(pop, ir)
+    )(buildPositiveTest)
     val negatives = negativeTests(pop, opDecl, ir)
     val invs      = invariantTests(pop, opDecl, ir, coveredByTransit)
     val temps     = temporalTests(pop, opDecl, ir, coveredByTransit)
@@ -90,15 +101,20 @@ object Behavioral:
         (refsCollOutput(r) && isComprehension(l))
       case _ => false
 
-  private def ensuresTests(
+  private[testgen] def ensuresTests(
       pop: ProfiledOperation,
       opDecl: operation_decl,
       ir: ServiceIRFull,
-      coveredByTransit: Set[String]
+      coveredByTransit: Set[String],
+      backend: ExprBackend,
+      testNamePrefix: String
+  )(
+      inputs: => Either[String, List[(String, String)]]
+  )(
+      buildPositiveTest: PositiveTestSpec => GeneratedTest
   ): List[Either[TestSkip, GeneratedTest]] =
-    val stateFields = irStateFieldNames(ir).toSet
     val opSnake     = Naming.toSnakeCase(operName(opDecl))
-
+    val stateFields = irStateFieldNames(ir).toSet
     val requiresHasStateRef =
       operRequires(opDecl).exists(e => hasPrePrime(e) || free_vars(e).exists(stateFields.contains))
     val nonTrivialRequires = operRequires(opDecl).exists(!isTrueLit(_))
@@ -107,42 +123,45 @@ object Behavioral:
       List(
         Left(
           TestSkip(
-            operation = operName(opDecl),
-            kind = "ensures",
-            reason = stateDepSkipReason(operName(opDecl), coveredByTransit)
+            operName(opDecl),
+            "ensures",
+            stateDepSkipReason(operName(opDecl), coveredByTransit)
           )
         )
       )
     else
-      val inputArgs = inputArgList(pop, ir)
-      inputArgs match
-        case Left(reason) =>
-          List(Left(TestSkip(operName(opDecl), "ensures", reason)))
-        case Right(strategySig) =>
-          val ctx =
-            TestCtx.fromOperation(
-              opDecl,
-              ir,
-              CaptureMode.PreState,
-              StubOps.bareBodyOutput(pop, opDecl),
-              kernelRouted = pop.dafnyMethod.isDefined
-            )
+      inputs match
+        case Left(reason) => List(Left(TestSkip(operName(opDecl), "ensures", reason)))
+        case Right(arbs) =>
+          val ctx = TestCtx.fromOperation(
+            opDecl,
+            ir,
+            CaptureMode.PreState,
+            StubOps.bareBodyOutput(pop, opDecl),
+            kernelRouted = pop.dafnyMethod.isDefined
+          )
           operEnsures(opDecl).zipWithIndex.map: (clause, idx) =>
             if isAggregateEqualityOverState(clause, opDecl) then
-              Left(TestSkip(operName(opDecl), s"ensures[$idx]", aggregateEqualitySkipReason))
+              Left(TestSkip(
+                operName(opDecl),
+                s"ensures[$idx]",
+                aggregateEqualitySkipReason
+              ))
             else
-              ExprToPython.translate(clause, ctx) match
+              backend.translate(clause, ctx) match
                 case Translated.Skip(reason, _) =>
                   Left(TestSkip(operName(opDecl), s"ensures[$idx]", reason))
                 case Translated.Emit(text) =>
                   Right(
                     buildPositiveTest(
-                      name = s"test_${opSnake}_ensures_$idx",
-                      docstring = s"ensures: ${TestFormat.prettyOneLine(clause)}",
-                      inputArgs = strategySig,
-                      pop = pop,
-                      assertion = text,
-                      nonTrivialRequires = nonTrivialRequires
+                      PositiveTestSpec(
+                        name = s"${testNamePrefix}${opSnake}_ensures_$idx",
+                        docstring = s"ensures: ${TestFormat.prettyOneLine(clause)}",
+                        arbs = arbs,
+                        pop = pop,
+                        assertion = text,
+                        nonTrivialRequires = nonTrivialRequires
+                      )
                     )
                   )
 
@@ -331,56 +350,53 @@ object Behavioral:
                   )
                 )
 
-  private def buildPositiveTest(
+  private def testHeader(
       name: String,
       docstring: String,
-      inputArgs: InputSig,
-      pop: ProfiledOperation,
-      assertion: String,
-      nonTrivialRequires: Boolean
-  ): GeneratedTest =
-    val sig = inputArgs.signature
-    val gen = inputArgs.givenLine
-    val sb  = new StringBuilder
-    if gen.nonEmpty then
-      sb.append(s"$gen\n")
+      inputs: List[(String, String)],
+      maxExamples: Int
+  ): StringBuilder =
+    val sb = new StringBuilder
+    if inputs.nonEmpty then
+      val args = inputs.map((n, strategy) => s"$n=$strategy").mkString(", ")
+      sb.append(s"@given($args)\n")
       sb.append(
-        "@settings(max_examples=20, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
+        s"@settings(max_examples=$maxExamples, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
       )
-    sb.append(s"def $name($sig):\n")
+    val signature = inputs.map(_._1).mkString(", ")
+    sb.append(s"def $name($signature):\n")
     sb.append(s"    \"\"\"${TestFormat.escapeDocstring(docstring)}\"\"\"\n")
     sb.append("    client.post(\"/admin/reset\")\n")
     sb.append("    pre_state = state_snapshot(_INT_KEYED_STATE)\n")
-    sb.append(s"    response = ${TestFormat.requestCallExpr(pop)}\n")
-    if nonTrivialRequires then
-      sb.append(s"    assume(response.status_code == ${pop.endpoint.successStatus})\n")
-    sb.append(s"    assert response.status_code == ${pop.endpoint.successStatus}, response.text\n")
+
+  private def finishAssertion(
+      name: String,
+      sb: StringBuilder,
+      assertion: String,
+      message: String
+  ): GeneratedTest =
     sb.append("    response_data = response.json() if response.content else {}\n")
     sb.append("    post_state = state_snapshot(_INT_KEYED_STATE)\n")
-    sb.append(s"    assert $assertion, ${ExprToPython.pyString(s"ensures violated: $docstring")}\n")
-    GeneratedTest(name = name, body = sb.toString, skipReason = None)
+    sb.append(s"    assert $assertion, ${ExprToPython.pyString(message)}\n")
+    GeneratedTest(name, sb.toString)
+
+  private def buildPositiveTest(spec: PositiveTestSpec): GeneratedTest =
+    val sb     = testHeader(spec.name, spec.docstring, spec.arbs, maxExamples = 20)
+    val status = spec.pop.endpoint.successStatus
+    sb.append(s"    response = ${TestFormat.requestCallExpr(spec.pop)}\n")
+    if spec.nonTrivialRequires then sb.append(s"    assume(response.status_code == $status)\n")
+    sb.append(s"    assert response.status_code == $status, response.text\n")
+    finishAssertion(spec.name, sb, spec.assertion, s"ensures violated: ${spec.docstring}")
 
   private def buildNegativeKeyTest(
       name: String,
-      inputArgs: InputSig,
+      inputArgs: List[(String, String)],
       pop: ProfiledOperation,
       inputName: String,
       stateName: String
   ): GeneratedTest =
-    val sig = inputArgs.signature
-    val gen = inputArgs.givenLine
-    val sb  = new StringBuilder
-    if gen.nonEmpty then
-      sb.append(s"$gen\n")
-      sb.append(
-        "@settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
-      )
-    sb.append(s"def $name($sig):\n")
-    sb.append(
-      s"    \"\"\"requires '$inputName in $stateName' (negative): missing key returns 4xx.\"\"\"\n"
-    )
-    sb.append("    client.post(\"/admin/reset\")\n")
-    sb.append("    pre_state = state_snapshot(_INT_KEYED_STATE)\n")
+    val docstring = s"requires '$inputName in $stateName' (negative): missing key returns 4xx."
+    val sb        = testHeader(name, docstring, inputArgs, maxExamples = 10)
     sb.append(
       s"    assume($inputName not in pre_state.get(${ExprToPython.pyString(stateName)}, {}))\n"
     )
@@ -394,40 +410,21 @@ object Behavioral:
   private def buildInvariantTest(
       name: String,
       docstring: String,
-      inputArgs: InputSig,
+      inputArgs: List[(String, String)],
       pop: ProfiledOperation,
       assertion: String
   ): GeneratedTest =
-    val sig = inputArgs.signature
-    val gen = inputArgs.givenLine
-    val sb  = new StringBuilder
-    if gen.nonEmpty then
-      sb.append(s"$gen\n")
-      sb.append(
-        "@settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
-      )
-    sb.append(s"def $name($sig):\n")
-    sb.append(s"    \"\"\"${TestFormat.escapeDocstring(docstring)}\"\"\"\n")
-    sb.append("    client.post(\"/admin/reset\")\n")
-    sb.append("    pre_state = state_snapshot(_INT_KEYED_STATE)\n")
+    val sb = testHeader(name, docstring, inputArgs, maxExamples = 10)
     sb.append(s"    response = ${TestFormat.requestCallExpr(pop)}\n")
     sb.append(s"    assume(response.status_code == ${pop.endpoint.successStatus})\n")
-    sb.append("    response_data = response.json() if response.content else {}\n")
-    sb.append("    post_state = state_snapshot(_INT_KEYED_STATE)\n")
-    sb.append(
-      s"    assert $assertion, ${ExprToPython.pyString(s"invariant violated: $docstring")}\n"
-    )
-    GeneratedTest(name = name, body = sb.toString, skipReason = None)
+    finishAssertion(name, sb, assertion, s"invariant violated: $docstring")
 
-  final private case class InputSig(
-      names: List[String],
-      signature: String,
-      givenLine: String
-  )
-
-  private def inputArgList(pop: ProfiledOperation, ir: ServiceIRFull): Either[String, InputSig] =
+  private def inputArgList(
+      pop: ProfiledOperation,
+      ir: ServiceIRFull
+  ): Either[String, List[(String, String)]] =
     val params = pop.endpoint.pathParams ++ pop.endpoint.bodyParams ++ pop.endpoint.queryParams
-    if params.isEmpty then Right(InputSig(Nil, "", ""))
+    if params.isEmpty then Right(Nil)
     else
       val overrides = TestStrategyOverrides.from(ir)
       val pairs = params.map: p =>
@@ -437,9 +434,4 @@ object Behavioral:
       val firstSkip = pairs.collectFirst { case (n, StrategyExpr.Skip(r)) => s"input '$n': $r" }
       firstSkip match
         case Some(reason) => Left(reason)
-        case None =>
-          val codes = pairs.collect { case (n, StrategyExpr.Code(t)) => (n, t) }
-          val sig   = codes.map(_._1).mkString(", ")
-          val args  = codes.map((n, t) => s"$n=$t").mkString(", ")
-          val gen   = s"@given($args)"
-          Right(InputSig(names = codes.map(_._1), signature = sig, givenLine = gen))
+        case None         => Right(pairs.collect { case (n, StrategyExpr.Code(t)) => (n, t) })

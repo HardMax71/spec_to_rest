@@ -1,13 +1,16 @@
 package vowfox.verify
 
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class ClassifierTest extends munit.CatsEffectSuite:
 
-  private def intLit(n: Long): expr = IntLitF(BigInt(n), None)
-  private def id(s: String): expr   = IdentifierF(s, None)
-  private def bb(v: Boolean): expr  = BoolLitF(v, None)
+  private def intLit(n: Long): expr =
+    IntLitF(BigInt(n), None)
+  private def id(s: String): expr =
+    IdentifierF(s, None)
+  private def bb(v: Boolean): expr =
+    BoolLitF(v, None)
 
   test("pure FOL invariant classifies to Z3"):
     val inv = InvariantDeclFull(

@@ -3,7 +3,7 @@ package vowfox.verify.z3
 import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.ir.VerifyError
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class TranslatorSetOpsTest extends CatsEffectSuite:
 

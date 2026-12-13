@@ -7,9 +7,11 @@ class StrategyHeuristicTest extends CatsEffectSuite:
 
   private given CanEqual[synthesis_strategy, synthesis_strategy] = CanEqual.derived
 
-  private val state               = List("store")
-  private def id(n: String): expr = IdentifierF(n, None)
-  private def lit(n: Int): expr   = IntLitF(BigInt(n), None)
+  private val state = List("store")
+  private def id(n: String): expr =
+    IdentifierF(n, None)
+  private def lit(n: Int): expr =
+    IntLitF(BigInt(n), None)
 
   private def strategyOf(ensures: List[expr]): synthesis_strategy =
     classifyStrategy(ensures, Nil, Nil, state, Nil, Nil)
@@ -21,12 +23,18 @@ class StrategyHeuristicTest extends CatsEffectSuite:
   ): synthesis_strategy =
     classifyStrategy(ensures, requires, inputs, List("count"), List("count"), Nil)
 
-  private def prime(e: expr): expr         = PrimeF(e, None)
-  private def beq(l: expr, r: expr): expr  = BinaryOpF(BEq(), l, r, None)
-  private def badd(l: expr, r: expr): expr = BinaryOpF(BAdd(), l, r, None)
-  private def bsub(l: expr, r: expr): expr = BinaryOpF(BSub(), l, r, None)
-  private def bgt(l: expr, r: expr): expr  = BinaryOpF(BGt(), l, r, None)
-  private def scalarInc: expr              = beq(prime(id("count")), badd(id("count"), lit(1)))
+  private def prime(e: expr): expr =
+    PrimeF(e, None)
+  private def beq(l: expr, r: expr): expr =
+    BinaryOpF(BEq(), l, r, None)
+  private def badd(l: expr, r: expr): expr =
+    BinaryOpF(BAdd(), l, r, None)
+  private def bsub(l: expr, r: expr): expr =
+    BinaryOpF(BSub(), l, r, None)
+  private def bgt(l: expr, r: expr): expr =
+    BinaryOpF(BGt(), l, r, None)
+  private def scalarInc: expr =
+    beq(prime(id("count")), badd(id("count"), lit(1)))
 
   test("scalar `count' = count + 1` → DirectEmit"):
     assertEquals(scalarStrategyOf(List(scalarInc)), DirectEmit(): synthesis_strategy)

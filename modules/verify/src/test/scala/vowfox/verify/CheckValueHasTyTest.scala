@@ -7,7 +7,8 @@ class CheckValueHasTyTest extends CatsEffectSuite:
 
   private val schemaOpt: Option[span_t] = None
 
-  private def mkInt(n: Int): BigInt = BigInt(n)
+  private def mkInt(n: Int): BigInt =
+    BigInt(n)
 
   private val orderEntity = EntityDeclFull(
     "Order",

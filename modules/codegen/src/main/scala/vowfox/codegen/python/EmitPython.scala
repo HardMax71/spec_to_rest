@@ -455,7 +455,8 @@ object EmitPython:
   // the kernel conversion constructs the datatype by member name and must
   // never see an invalid one. Fields reference a module-level alias, since a
   // wide inline Literal blows the line limit.
-  private def enumAliasName(typeName: String): String = s"${typeName}Value"
+  private def enumAliasName(typeName: String): String =
+    s"${typeName}Value"
 
   private def enumLiteralType(ir: ServiceIRFull, typeName: String): Option[String] =
     svcEnums(ir)
@@ -770,52 +771,20 @@ object EmitPython:
     val kernelScopeAssign = specOp match
       case None => "        _scope: dict[str, Any] | None = None"
       case Some(decl) =>
-        val opScopes = HydrationScope.analyze(decl, kernelCtx.ir)
-        val loadPlan = HydrationScope.loadPlan(opScopes)
-        val entries = opScopes.byField.toList
-          .sortBy(_._1)
-          .flatMap { (rel, sc) =>
-            sc match
-              case HydrationScope.Scope.Skip    => None
-              case HydrationScope.Scope.Full    => Some(s"\"$rel\": [(\"full\",)]")
-              case HydrationScope.Scope.Keys(_) =>
-                // The op's load plan is the authority: a derived source whose
-                // relation never gains rows degrades there to a full load,
-                // and the literal must agree with the schedule the bridge
-                // runs. A persist-only scope keeps an empty keys descriptor
-                // so the relation stays visible to persistence.
-                val steps = loadPlan.filter(_.relation == rel)
-                if steps.exists(_.source.isEmpty) then Some(s"\"$rel\": [(\"full\",)]")
-                else
-                  val sources = steps.flatMap(_.source)
-                  val inputs = sources.collect { case HydrationScope.KeySource.Input(n) =>
-                    paramAccess(n)
-                  }
-                  val derived = sources.collect {
-                    case HydrationScope.KeySource.FieldOfRows(src, f) =>
-                      s"(\"field_of\", \"$src\", \"$f\")"
-                    case HydrationScope.KeySource.DependentField(src, coll, ef) =>
-                      s"(\"dependent\", \"$src\", \"$coll\", \"$ef\")"
-                    case HydrationScope.KeySource.ValueColumn(src, col) =>
-                      s"(\"value_col\", \"$src\", \"$col\")"
-                  }
-                  val keyed =
-                    if inputs.nonEmpty || derived.isEmpty then
-                      List(s"(\"keys\", [${inputs.mkString(", ")}])")
-                    else Nil
-                  Some(s"\"$rel\": [${(keyed ::: derived).mkString(", ")}]")
-          }
+        val scopes  = HydrationScope.analyze(decl, kernelCtx.ir)
+        val entries = StateBridge.scopeRenderer.render(scopes, n => Some(paramAccess(n)))
         StateBridge.scopeAssign(scopePrefix, entries)
     // A single entity-valued output marshals by field projection; a seq of
     // entities projects per element into a bare JSON array (list routes
     // return the array itself); scalar outputs unpack positionally; no
     // outputs at all is a plain effect call.
-    val shape                                 = EmitShared.kernelOutputShape(specOutputs, allEntities, kernelCtx.ir)
-    val entityOutput                          = shape.entityOutput
-    val seqEntityOutput                       = shape.seqEntityOutput
-    val entityOutputFields                    = shape.entityOutputFields
-    val entityFieldKinds                      = shape.outFieldKinds
-    def outFieldOk(f: ProfiledField): Boolean = EmitShared.outFieldOk(entityFieldKinds, f)
+    val shape              = EmitShared.kernelOutputShape(specOutputs, allEntities, kernelCtx.ir)
+    val entityOutput       = shape.entityOutput
+    val seqEntityOutput    = shape.seqEntityOutput
+    val entityOutputFields = shape.entityOutputFields
+    val entityFieldKinds   = shape.outFieldKinds
+    def outFieldOk(f: ProfiledField): Boolean =
+      EmitShared.outFieldOk(entityFieldKinds, f)
     val outsMarshalable =
       if specOutputs.isEmpty then true
       else if entityOutput.isDefined || seqEntityOutput.isDefined then

@@ -15,7 +15,8 @@ final case class SchemaSnapshot(schemaVersion: Int, schema: database_schema) der
 object SchemaSnapshot:
   val CurrentVersion: Int = 2
 
-  def of(schema: database_schema): SchemaSnapshot = SchemaSnapshot(CurrentVersion, schema)
+  def of(schema: database_schema): SchemaSnapshot =
+    SchemaSnapshot(CurrentVersion, schema)
 
 object SchemaCodec:
   private given Codec[column_spec] = Codec.from(
@@ -157,7 +158,8 @@ object SchemaCodec:
   )
   given snapshotCodec: Codec[SchemaSnapshot] = deriveCodec
 
-  def encode(snapshot: SchemaSnapshot): String = snapshot.asJson.spaces2
+  def encode(snapshot: SchemaSnapshot): String =
+    snapshot.asJson.spaces2
 
   def decode(json: String): Either[String, SchemaSnapshot] =
     parser.parse(json).left.map(_.message).flatMap: parsed =>

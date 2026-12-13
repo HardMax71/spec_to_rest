@@ -1,6 +1,7 @@
 package vowfox.verify.z3
 
 import munit.CatsEffectSuite
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.CheckKind
 import vowfox.verify.Consistency
 import vowfox.verify.CounterExample
@@ -14,7 +15,6 @@ import vowfox.verify.DecodedValue
 import vowfox.verify.Diagnostic
 import vowfox.verify.DiagnosticCategory
 import vowfox.verify.VerificationConfig
-import vowfox.verify.testutil.SpecFixtures
 
 class CounterExampleTest extends CatsEffectSuite:
 

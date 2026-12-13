@@ -2,22 +2,12 @@ package vowfox.testgen
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.parser.testutil.SpecFixtures
 
 class SkipRateProbeTest extends CatsEffectSuite:
 
-  private def loadIR(path: String) =
-    val src = scala.io.Source.fromFile(path).getLines.mkString("\n")
-    Parse.parseSpec(src).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => ir
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
-  private def measure(path: String) =
-    loadIR(path).map: ir =>
+  private def measure(name: String) =
+    SpecFixtures.loadIR(name).map: ir =>
       var total       = 0
       var skipped     = 0
       val skipReasons = scala.collection.mutable.ListBuffer.empty[String]
@@ -44,7 +34,7 @@ class SkipRateProbeTest extends CatsEffectSuite:
             skipReasons += s"invariant ${invName(inv).getOrElse("<anon>")}: $r"
           case _ => ()
       val rate = if total == 0 then 0.0 else skipped.toDouble / total.toDouble
-      println(f"[$path] total=$total skipped=$skipped rate=${rate * 100}%.1f%%")
+      println(f"[fixtures/spec/$name.spec] total=$total skipped=$skipped rate=${rate * 100}%.1f%%")
       skipReasons.foreach(r => println(s"  - $r"))
       (total, skipped, rate)
 
@@ -101,6 +91,6 @@ class SkipRateProbeTest extends CatsEffectSuite:
     )
   ).foreach: (name, expectedTotal, expectedSkipped, why) =>
     test(s"$name: $expectedTotal clauses, $expectedSkipped skips ($why)"):
-      measure(s"fixtures/spec/$name.spec").map: (total, skipped, _) =>
+      measure(name).map: (total, skipped, _) =>
         assertEquals(total, expectedTotal)
         assertEquals(skipped, expectedSkipped)

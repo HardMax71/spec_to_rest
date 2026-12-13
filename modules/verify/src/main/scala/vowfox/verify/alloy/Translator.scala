@@ -13,7 +13,9 @@ private type AlloyLabel = boundary.Label[Either[VerifyError.AlloyTranslator, Not
 private def failAlloy(msg: String)(using AlloyLabel): Nothing =
   boundary.break(Left(VerifyError.AlloyTranslator(msg)))
 
-extension (e: expr) private def spanOpt: Option[span_t] = spanOf(e)
+extension (e: expr)
+  private def spanOpt: Option[span_t] =
+    spanOf(e)
 
 object Translator:
 

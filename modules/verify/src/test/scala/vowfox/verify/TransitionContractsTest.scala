@@ -3,7 +3,7 @@ package vowfox.verify
 import munit.CatsEffectSuite
 import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class TransitionContractsTest extends CatsEffectSuite:
 

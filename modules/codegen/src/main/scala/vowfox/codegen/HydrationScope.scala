@@ -44,7 +44,8 @@ object HydrationScope:
     case Skip
 
   final case class OpScopes(byField: Map[String, Scope]):
-    def apply(field: String): Scope = byField.getOrElse(field, Scope.Skip)
+    def apply(field: String): Scope =
+      byField.getOrElse(field, Scope.Skip)
 
   // One hydration step: a full load (source = None) or one key source. A
   // derived source executes only after its source relation has rows, so
@@ -53,6 +54,38 @@ object HydrationScope:
   // first gains rows. The certified cycles bottom out because each round
   // trip re-keys rows already hydrated (the plan lists the step once).
   final case class LoadStep(relation: String, wave: Int, source: Option[KeySource])
+
+  final private[codegen] case class DescriptorRenderer[Entry](
+      full: String,
+      keys: String => String,
+      fieldOfRows: (String, String) => String,
+      dependentField: (String, String, String) => String,
+      valueColumn: (String, String) => String,
+      entry: (String, String) => Entry
+  ):
+    def render(scopes: OpScopes, access: String => Option[String]): List[Entry] =
+      // A derived source can degrade to a full load during scheduling.
+      val steps = loadPlan(scopes).groupBy(_.relation)
+      scopes.byField.toList.sortBy(_._1).collect:
+        case (relation, scope) if scope != Scope.Skip =>
+          val plan    = steps.getOrElse(relation, Nil)
+          val sources = plan.flatMap(_.source)
+          val inputs  = sources.collect { case KeySource.Input(name) => access(name) }
+          val values =
+            if scope == Scope.Full || plan.exists(_.source.isEmpty) || inputs.contains(None) then
+              List(full)
+            else
+              val derived = sources.collect {
+                case KeySource.FieldOfRows(src, field) => fieldOfRows(src, field)
+                case KeySource.DependentField(src, coll, field) =>
+                  dependentField(src, coll, field)
+                case KeySource.ValueColumn(src, col) => valueColumn(src, col)
+              }
+              // An empty key list keeps a persist-only relation visible to the bridge.
+              if inputs.nonEmpty || derived.isEmpty then
+                keys(inputs.flatten.mkString(", ")) :: derived
+              else derived
+          entry(relation, values.mkString(", "))
 
   def loadPlan(scopes: OpScopes): List[LoadStep] =
     val base = scopes.byField.toList.flatMap {
@@ -588,7 +621,8 @@ object HydrationScope:
         case IndexF(rel, IdentifierF(v, _), _) =>
           peelName(rel).filter(r => binderRelOf.get(v).contains(r)).map(_ -> v)
         case _ => None
-      def isOwnerRow(e: expr): Boolean = ownerOf(e).isDefined
+      def isOwnerRow(e: expr): Boolean =
+        ownerOf(e).isDefined
       // env: nested binders over a relation (var -> relation) and nested
       // binders over an owner field collection (var -> owner + collection).
       final case class Env(relVars: Map[String, String], elemVars: Map[String, (String, String)])

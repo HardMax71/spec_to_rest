@@ -76,7 +76,8 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
         )
       )
 
-  def all: IO[List[CallRecord]] = records.get.map(_.toList)
+  def all: IO[List[CallRecord]] =
+    records.get.map(_.toList)
 
   def summary: IO[CostSummary] =
     records.get.map: rs =>
@@ -92,4 +93,5 @@ final class Tracker private (records: Ref[IO, Vector[CallRecord]]):
       )
 
 object Tracker:
-  def empty: IO[Tracker] = Ref.of[IO, Vector[CallRecord]](Vector.empty).map(new Tracker(_))
+  def empty: IO[Tracker] =
+    Ref.of[IO, Vector[CallRecord]](Vector.empty).map(new Tracker(_))

@@ -283,3 +283,29 @@ private[testgen] trait ExprBackendBase extends ExprBackend:
         val bodyT    = translate(body, innerCtx)
         ExprLift.liftAll(domains :+ bodyT, span): texts =>
           Translated.Emit(quantifierExpr(kind, boundNames.zip(texts.init), texts.last))
+
+private[testgen] object BinaryOps:
+  type Numeric    = BLt | BGt | BLe | BGe | BAdd | BSub | BMul | BDiv
+  type Structural = BEq | BIff | BNeq | BIn | BNotIn | BUnion | BIntersect | BDiff | BSubset
+
+  def numericInfix(op: Numeric, l: String, r: String): String =
+    val symbol = op match
+      case BLt()  => "<"
+      case BGt()  => ">"
+      case BLe()  => "<="
+      case BGe()  => ">="
+      case BAdd() => "+"
+      case BSub() => "-"
+      case BMul() => "*"
+      case BDiv() => "/"
+    s"(($l) $symbol ($r))"
+
+  def structuralCall(op: Structural, l: String, r: String): String = op match
+    case BEq() | BIff() => s"_eq($l, $r)"
+    case BNeq()         => s"(!_eq($l, $r))"
+    case BIn()          => s"_in($l, $r)"
+    case BNotIn()       => s"(!_in($l, $r))"
+    case BUnion()       => s"_union($l, $r)"
+    case BIntersect()   => s"_inter($l, $r)"
+    case BDiff()        => s"_diff($l, $r)"
+    case BSubset()      => s"_subset($l, $r)"

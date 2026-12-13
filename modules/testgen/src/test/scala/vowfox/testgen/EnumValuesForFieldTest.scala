@@ -5,7 +5,8 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 class EnumValuesForFieldTest extends CatsEffectSuite:
 
-  private def named(t: String): NamedTypeF = NamedTypeF(t, None)
+  private def named(t: String): NamedTypeF =
+    NamedTypeF(t, None)
 
   private def alias(name: String, target: type_expr): TypeAliasDeclFull =
     TypeAliasDeclFull(name, target, None, None)

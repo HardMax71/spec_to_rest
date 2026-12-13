@@ -31,7 +31,8 @@ final case class GoChiPostgresTemplates(
 object GoTemplates:
   private val root = s"templates/${TargetKey.frameworkPath(LanguageId.Go, Chi.id)}"
 
-  private def load(rel: String): String = Templates.loadResource(root, rel)
+  private def load(rel: String): String =
+    Templates.loadResource(root, rel)
 
   lazy val goChiPostgres: GoChiPostgresTemplates =
     GoChiPostgresTemplates(

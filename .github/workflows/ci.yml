@@ -65,6 +65,9 @@ jobs:
       - name: Compile all modules
         run: sbt "all compile Test/compile"
 
+      - name: Reject one-line Scala definitions and duplicate blocks
+        run: sbt sourceQuality
+
       - name: Check lint rules
         run: sbt "scalafixAll --check"
 

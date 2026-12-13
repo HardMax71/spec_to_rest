@@ -36,14 +36,16 @@ sealed trait AbortReason derives CanEqual:
 object AbortReason:
 
   final case class UnpricedModel(model: String) extends AbortReason:
-    def message: String = s"no local price for '$model', cannot enforce the cost cap"
+    def message: String =
+      s"no local price for '$model', cannot enforce the cost cap"
 
   case object InvalidRequestBound extends AbortReason:
     def message: String =
       "expected a finite cost cap, a positive token limit and nonnegative provider usage"
 
   final case class BudgetExhausted(kind: BudgetKind) extends AbortReason:
-    def message: String = s"budget exhausted: $kind"
+    def message: String =
+      s"budget exhausted: $kind"
 
   final case class StuckOnSameError(error: VerifierError, repeats: Int) extends AbortReason:
     def message: String =
@@ -55,17 +57,22 @@ object AbortReason:
       s"cached body for '$name' did not verify: $detail. Rebuild the entry with synth accept or use a fresh cache."
 
   final case class ProviderFailed(error: ProviderError, atIteration: Int) extends AbortReason:
-    def message: String = s"provider error at iteration $atIteration: ${error.message}"
+    def message: String =
+      s"provider error at iteration $atIteration: ${error.message}"
 
   final case class ResponseUnparseable(error: ParseError, atIteration: Int) extends AbortReason:
-    def message: String = s"unparseable LLM response at iteration $atIteration: ${error.message}"
+    def message: String =
+      s"unparseable LLM response at iteration $atIteration: ${error.message}"
 
   final case class DiffViolation(error: vowfox.synth.DiffViolation, atIteration: Int)
       extends AbortReason:
-    def message: String = s"diff-check rejected at iteration $atIteration: ${error.message}"
+    def message: String =
+      s"diff-check rejected at iteration $atIteration: ${error.message}"
 
   final case class VerifierBackendFailure(message0: String, atIteration: Int) extends AbortReason:
-    def message: String = s"dafny backend failure at iteration $atIteration: $message0"
+    def message: String =
+      s"dafny backend failure at iteration $atIteration: $message0"
 
   final case class SpliceFailed(message0: String, atIteration: Int) extends AbortReason:
-    def message: String = s"failed to splice body at iteration $atIteration: $message0"
+    def message: String =
+      s"failed to splice body at iteration $atIteration: $message0"

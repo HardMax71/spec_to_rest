@@ -22,9 +22,12 @@ object GoValidation:
       patternVars: List[String],
       structs: List[StructValidation]
   ):
-    def needsUtf8: Boolean   = structs.exists(_.needsUtf8)
-    def needsRegexp: Boolean = patternVars.nonEmpty
-    def isEmpty: Boolean     = structs.isEmpty
+    def needsUtf8: Boolean =
+      structs.exists(_.needsUtf8)
+    def needsRegexp: Boolean =
+      patternVars.nonEmpty
+    def isEmpty: Boolean =
+      structs.isEmpty
 
   private def pascal(name: String): String =
     Naming.toPascalCase(name, Naming.PascalStrategy.Go)

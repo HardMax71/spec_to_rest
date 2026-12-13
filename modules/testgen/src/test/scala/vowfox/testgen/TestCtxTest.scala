@@ -2,25 +2,12 @@ package vowfox.testgen
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.parser.testutil.SpecFixtures
 
 class TestCtxTest extends CatsEffectSuite:
 
-  private def loadIR(specSrc: String) =
-    Parse.parseSpec(specSrc).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => ir
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
   test("fromOperation derives input/output/state names from real IR (safe_counter)"):
-    val src = scala.io.Source
-      .fromFile("fixtures/spec/safe_counter.spec")
-      .getLines
-      .mkString("\n")
-    loadIR(src).map: ir =>
+    SpecFixtures.loadIR("safe_counter").map: ir =>
       val incOp = svcOperations(ir)
         .find(o => operName(o) == "Increment")
         .getOrElse(fail("no Increment"))
@@ -31,11 +18,7 @@ class TestCtxTest extends CatsEffectSuite:
       assertEquals(ctx.capture, CaptureMode.PreState)
 
   test("ExprToPython translates safe_counter clauses via the backed scalar `count` (#407)"):
-    val src = scala.io.Source
-      .fromFile("fixtures/spec/safe_counter.spec")
-      .getLines
-      .mkString("\n")
-    loadIR(src).map: ir =>
+    SpecFixtures.loadIR("safe_counter").map: ir =>
       val results = svcOperations(ir).flatMap: op =>
         val reqCtx = TestCtx.fromOperation(op, ir, CaptureMode.PreState)
         val ensCtx = TestCtx.fromOperation(op, ir, CaptureMode.PostState)

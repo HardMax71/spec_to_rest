@@ -16,8 +16,10 @@ final case class CegisHistory(
     records: List[IterationRecord],
     unconfirmed: Option[RequestEstimate] = None
 ) derives CanEqual:
-  def add(r: IterationRecord): CegisHistory = copy(records = records :+ r)
-  def lastBody: Option[String]              = records.lastOption.map(_.body)
+  def add(r: IterationRecord): CegisHistory =
+    copy(records = records :+ r)
+  def lastBody: Option[String] =
+    records.lastOption.map(_.body)
 
 object CegisHistory:
   val empty: CegisHistory = CegisHistory(Nil)

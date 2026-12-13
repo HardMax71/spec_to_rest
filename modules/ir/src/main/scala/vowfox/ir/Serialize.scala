@@ -781,7 +781,8 @@ object Serialize:
       sp <- c.getOrElse[Option[span_t]]("span")(None)
     yield ServiceIRFull(n, im, en, es, ta, st, op, tr, iv, tm, fa, fn, pr, cv, se, sp)
 
-  def toJson(ir: service_ir): Json = ir.asJson
+  def toJson(ir: service_ir): Json =
+    ir.asJson
 
   def toPrettyString(ir: service_ir): String =
     ir.asJson.spaces2

@@ -8,7 +8,8 @@ final class MockProvider private (
     cursor: Ref[IO, Int],
     callsRef: Ref[IO, List[LlmRequest]]
 ) extends LlmProvider:
-  def name: String = "mock"
+  def name: String =
+    "mock"
 
   def complete(req: LlmRequest): IO[Either[ProviderError, LlmResponse]] =
     for
@@ -19,7 +20,8 @@ final class MockProvider private (
         Left(ProviderError(s"MockProvider exhausted after $i calls"))
       else plan(i)
 
-  def calls: IO[List[LlmRequest]] = callsRef.get.map(_.reverse)
+  def calls: IO[List[LlmRequest]] =
+    callsRef.get.map(_.reverse)
 
 object MockProvider:
   def of(responses: List[Either[ProviderError, LlmResponse]]): IO[MockProvider] =

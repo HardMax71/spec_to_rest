@@ -3,23 +3,18 @@ package vowfox.testgen
 import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.parser.testutil.SpecFixtures
 
 class TemplatesTest extends CatsEffectSuite:
 
-  private def loadIR(specSrc: String) =
-    Parse.parseSpec(specSrc).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => ir
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
-  private def named(t: String): NamedTypeF  = NamedTypeF(t, None)
-  private def ident(n: String): IdentifierF = IdentifierF(n, None)
-  private def intL(n: Int): IntLitF         = IntLitF(BigInt(n), None)
-  private def boolL(b: Boolean): BoolLitF   = BoolLitF(b, None)
+  private def named(t: String): NamedTypeF =
+    NamedTypeF(t, None)
+  private def ident(n: String): IdentifierF =
+    IdentifierF(n, None)
+  private def intL(n: Int): IntLitF =
+    IntLitF(BigInt(n), None)
+  private def boolL(b: Boolean): BoolLitF =
+    BoolLitF(b, None)
   private def paramD(name: String, t: type_expr): ParamDeclFull =
     ParamDeclFull(name, t, None)
 
@@ -54,7 +49,7 @@ class TemplatesTest extends CatsEffectSuite:
     assert(!Templates.conftest.contains("ENABLE_TEST_ADMIN"))
 
   test("predicates(ir) renders preamble predicates (is_valid_uri / is_valid_email) + _powerset"):
-    loadIR("service Empty {}").map: ir =>
+    SpecFixtures.buildFromSource("empty", "service Empty {}").map: ir =>
       val out = Templates.predicates(ir)
       assert(out.contains("def is_valid_uri"), s"missing is_valid_uri:\n$out")
       assert(out.contains("def is_valid_email"), s"missing is_valid_email:\n$out")

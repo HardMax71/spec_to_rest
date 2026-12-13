@@ -5,26 +5,43 @@ import vowfox.ir.generated.VowfoxGenerated.IntConstraint
 import vowfox.ir.generated.VowfoxGenerated.int_constraint
 
 object GoRapidStrategy extends StrategyBackend:
-  def string: String       = "genString()"
-  def int: String          = "genInt()"
-  def float: String        = "genFloat()"
-  def bool: String         = "genBool()"
-  def datetime: String     = "genDatetime()"
-  def duration: String     = "genDuration()"
-  def id: String           = "genID()"
-  def jsonDatetime: String = "genJSONDatetime()"
-  def jsonDuration: String = "genJSONDuration()"
-  def noneValue: String    = "genNone()"
-  def nothing: String      = "genNothing()"
+  def string: String =
+    "genString()"
+  def int: String =
+    "genInt()"
+  def float: String =
+    "genFloat()"
+  def bool: String =
+    "genBool()"
+  def datetime: String =
+    "genDatetime()"
+  def duration: String =
+    "genDuration()"
+  def id: String =
+    "genID()"
+  def jsonDatetime: String =
+    "genJSONDatetime()"
+  def jsonDuration: String =
+    "genJSONDuration()"
+  def noneValue: String =
+    "genNone()"
+  def nothing: String =
+    "genNothing()"
 
-  def call(fnName: String): String         = s"$fnName()"
-  def option(inner: String): String        = s"genOption($inner)"
-  def set(inner: String): String           = s"genSet($inner)"
-  def jsonSetUnique(inner: String): String = s"genSetUnique($inner)"
-  def seq(inner: String): String           = s"genSeq($inner)"
+  def call(fnName: String): String =
+    s"$fnName()"
+  def option(inner: String): String =
+    s"genOption($inner)"
+  def set(inner: String): String =
+    s"genSet($inner)"
+  def jsonSetUnique(inner: String): String =
+    s"genSetUnique($inner)"
+  def seq(inner: String): String =
+    s"genSeq($inner)"
   def redactedPlaceholder: String =
     s"genJust(${GoLit.str(Strategies.RedactedPlaceholder)})"
-  def redactWrap(inner: String): String = s"genRedact($inner)"
+  def redactWrap(inner: String): String =
+    s"genRedact($inner)"
 
   def enumSampled(values: List[String]): String =
     s"genSampled(${values.map(GoLit.str).mkString(", ")})"

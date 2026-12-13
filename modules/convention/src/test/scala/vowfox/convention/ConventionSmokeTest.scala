@@ -1,8 +1,8 @@
 package vowfox.convention
 import munit.CatsEffectSuite
-import vowfox.convention.testutil.SpecFixtures
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.parser.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Path as JPath

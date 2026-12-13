@@ -35,6 +35,9 @@ trait HarnessTemplates:
 // Loads a bundled testgen template resource. A missing resource is a build
 // packaging error, so it fails loudly.
 private[testgen] object TemplateResources:
+  def file(root: String, path: String, preserve: Boolean = false): EmittedFile =
+    EmittedFile(path, load(root, path), preserve = preserve)
+
   @SuppressWarnings(Array("org.wartremover.warts.Null"))
   def load(root: String, relPath: String): String =
     val resourcePath = s"$root/$relPath"
@@ -56,8 +59,10 @@ object PythonFastApiHarness extends HarnessTemplates:
       EmittedFile(FilePaths.RunConformanceFile, Templates.runConformance)
     )
 
-  def strategiesPath: String = FilePaths.StrategiesFile
-  def skipsPath: String      = FilePaths.SkipsFile
+  def strategiesPath: String =
+    FilePaths.StrategiesFile
+  def skipsPath: String =
+    FilePaths.SkipsFile
 
   def behavioralTestPath(serviceSnake: String): String =
     FilePaths.behavioralTestFile(serviceSnake)
@@ -132,27 +137,45 @@ object PythonHypothesisStrategy extends StrategyBackend:
   private val TextAlphabet =
     "alphabet=st.characters(exclude_characters=\"\\x00\", exclude_categories=(\"Cs\",))"
 
-  def string: String = s"st.text($TextAlphabet)"
+  def string: String =
+    s"st.text($TextAlphabet)"
   // The python transport validates Int as int32 (pydantic conint), so
   // generated integers stay inside that window or the route 422s the draw.
-  def int: String          = s"st.integers(min_value=$Int32Min, max_value=$Int32Max)"
-  def float: String        = "st.floats(allow_nan=False, allow_infinity=False)"
-  def bool: String         = "st.booleans()"
-  def datetime: String     = "st.datetimes()"
-  def duration: String     = "st.timedeltas()"
-  def id: String           = "st.uuids().map(str)"
-  def jsonDatetime: String = "st.datetimes().map(lambda d: d.isoformat())"
-  def jsonDuration: String = "st.timedeltas().map(lambda d: d.total_seconds())"
-  def noneValue: String    = "st.none()"
-  def nothing: String      = "st.nothing()"
+  def int: String =
+    s"st.integers(min_value=$Int32Min, max_value=$Int32Max)"
+  def float: String =
+    "st.floats(allow_nan=False, allow_infinity=False)"
+  def bool: String =
+    "st.booleans()"
+  def datetime: String =
+    "st.datetimes()"
+  def duration: String =
+    "st.timedeltas()"
+  def id: String =
+    "st.uuids().map(str)"
+  def jsonDatetime: String =
+    "st.datetimes().map(lambda d: d.isoformat())"
+  def jsonDuration: String =
+    "st.timedeltas().map(lambda d: d.total_seconds())"
+  def noneValue: String =
+    "st.none()"
+  def nothing: String =
+    "st.nothing()"
 
-  def call(fnName: String): String         = s"$fnName()"
-  def option(inner: String): String        = s"st.one_of(st.none(), $inner)"
-  def set(inner: String): String           = s"st.sets($inner, max_size=5)"
-  def jsonSetUnique(inner: String): String = s"st.lists($inner, unique=True, max_size=5)"
-  def seq(inner: String): String           = s"st.lists($inner, max_size=5)"
-  def redactedPlaceholder: String          = s"""st.just("${Strategies.RedactedPlaceholder}")"""
-  def redactWrap(inner: String): String    = s"redact($inner)"
+  def call(fnName: String): String =
+    s"$fnName()"
+  def option(inner: String): String =
+    s"st.one_of(st.none(), $inner)"
+  def set(inner: String): String =
+    s"st.sets($inner, max_size=5)"
+  def jsonSetUnique(inner: String): String =
+    s"st.lists($inner, unique=True, max_size=5)"
+  def seq(inner: String): String =
+    s"st.lists($inner, max_size=5)"
+  def redactedPlaceholder: String =
+    s"""st.just("${Strategies.RedactedPlaceholder}")"""
+  def redactWrap(inner: String): String =
+    s"redact($inner)"
 
   def enumSampled(values: List[String]): String =
     s"st.sampled_from([${values.map(ExprToPython.pyString).mkString(", ")}])"
@@ -264,26 +287,43 @@ object TsLit:
     s"\"$escaped\""
 
 object TsFastCheckStrategy extends StrategyBackend:
-  def string: String       = "fc.string()"
-  def int: String          = "fc.integer()"
-  def float: String        = "fc.double({ noNaN: true, noDefaultInfinity: true })"
-  def bool: String         = "fc.boolean()"
-  def datetime: String     = "fc.date()"
-  def duration: String     = "fc.double({ noNaN: true, noDefaultInfinity: true, min: 0 })"
-  def id: String           = "fc.uuid()"
-  def jsonDatetime: String = "fc.date().map((d) => d.toISOString())"
-  def jsonDuration: String = "fc.double({ noNaN: true, noDefaultInfinity: true, min: 0 })"
-  def noneValue: String    = "fc.constant(null)"
-  def nothing: String      = "fc.constant(undefined)"
+  def string: String =
+    "fc.string()"
+  def int: String =
+    "fc.integer()"
+  def float: String =
+    "fc.double({ noNaN: true, noDefaultInfinity: true })"
+  def bool: String =
+    "fc.boolean()"
+  def datetime: String =
+    "fc.date()"
+  def duration: String =
+    "fc.double({ noNaN: true, noDefaultInfinity: true, min: 0 })"
+  def id: String =
+    "fc.uuid()"
+  def jsonDatetime: String =
+    "fc.date().map((d) => d.toISOString())"
+  def jsonDuration: String =
+    "fc.double({ noNaN: true, noDefaultInfinity: true, min: 0 })"
+  def noneValue: String =
+    "fc.constant(null)"
+  def nothing: String =
+    "fc.constant(undefined)"
 
-  def call(fnName: String): String         = s"$fnName()"
-  def option(inner: String): String        = s"fc.option($inner, { nil: null })"
-  def set(inner: String): String           = s"fc.uniqueArray($inner, { maxLength: 5 })"
-  def jsonSetUnique(inner: String): String = s"fc.uniqueArray($inner, { maxLength: 5 })"
-  def seq(inner: String): String           = s"fc.array($inner, { maxLength: 5 })"
+  def call(fnName: String): String =
+    s"$fnName()"
+  def option(inner: String): String =
+    s"fc.option($inner, { nil: null })"
+  def set(inner: String): String =
+    s"fc.uniqueArray($inner, { maxLength: 5 })"
+  def jsonSetUnique(inner: String): String =
+    s"fc.uniqueArray($inner, { maxLength: 5 })"
+  def seq(inner: String): String =
+    s"fc.array($inner, { maxLength: 5 })"
   def redactedPlaceholder: String =
     s"fc.constant(${TsLit.str(Strategies.RedactedPlaceholder)})"
-  def redactWrap(inner: String): String = s"redact($inner)"
+  def redactWrap(inner: String): String =
+    s"redact($inner)"
 
   def enumSampled(values: List[String]): String =
     s"fc.constantFrom(${values.map(TsLit.str).mkString(", ")})"

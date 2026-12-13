@@ -71,8 +71,10 @@ final private case class Ctx(
     boundVars: Set[String] = Set.empty,
     stateMode: StateMode = StateMode.Direct
 ):
-  def inputNames: Set[String]  = inputTypes.keySet
-  def outputNames: Set[String] = outputTypes.keySet
+  def inputNames: Set[String] =
+    inputTypes.keySet
+  def outputNames: Set[String] =
+    outputTypes.keySet
 
 object Generator:
 
@@ -701,7 +703,8 @@ object Generator:
     case FieldAccessF(_, g, _) => Some(g)
     case _                     => None
 
-  private def sumFnName(elem: String, fld: String): String = s"SumBy_${elem}_$fld"
+  private def sumFnName(elem: String, fld: String): String =
+    s"SumBy_${elem}_$fld"
 
   // A ghost recursive set-sum per (element entity, field), with the
   // pick-independence lemma SumByEq (the definitional axiom exposes only

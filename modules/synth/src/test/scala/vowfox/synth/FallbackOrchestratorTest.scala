@@ -84,18 +84,18 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
             assert(v.body.contains("st.count := st.count + 1"))
           case other => fail(s"expected Verified, got $other")
 
-  test("strategy switch: ZeroShot fails, ChainOfThought verifies"):
+  private def verifyAfterTwoFailures(
+      iterations: Int,
+      successModel: String
+  ): IO[FallbackOutcome.Verified] =
     Fixtures.loadHeader("safe_counter", "Increment").flatMap:
       case (c, h, skel) =>
         for
-          // Two LLM calls per attempt at most (perAttempt.maxIterations=2).
-          // Attempt 1 (ZeroShot): broken → failingRun → broken → failingRun (aborts on repeated error or budget).
-          // Attempt 2 (ChainOfThought): valid → correctRun.
           provider <- MockProvider.of(
                         List(
                           Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
                           Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
-                          Right(llmResp(validBody, model = "claude-sonnet-4-6"))
+                          Right(llmResp(validBody, model = successModel))
                         )
                       )
           verifier <- MockDafnyVerifier.of(
@@ -112,66 +112,30 @@ class FallbackOrchestratorTest extends CatsEffectSuite:
                    None,
                    None,
                    tracker,
-                   perAttempt,
+                   perAttempt.copy(maxIterations = iterations),
                    FallbackBudget.Default.copy(
                      promptStrategies = List(
                        PromptStrategy.ZeroShot,
                        PromptStrategy.ChainOfThought
                      ),
-                     modelLadder = List("claude-sonnet-4-6")
+                     modelLadder = List("claude-sonnet-4-6", successModel).distinct
                    )
                  )
           out <- orch.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
         yield out match
-          case v: FallbackOutcome.Verified =>
-            assertEquals(v.finalStrategy, PromptStrategy.ChainOfThought)
-            assertEquals(v.attempts.length, 2)
-          case other => fail(s"expected Verified after escalation, got $other")
+          case v: FallbackOutcome.Verified => v
+          case other                       => fail(s"expected Verified after escalation, got $other")
+
+  test("strategy switch: ZeroShot fails, ChainOfThought verifies"):
+    verifyAfterTwoFailures(perAttempt.maxIterations, "claude-sonnet-4-6").map: v =>
+      assertEquals(v.finalStrategy, PromptStrategy.ChainOfThought)
+      assertEquals(v.attempts.length, 2)
 
   test("model escalation: m1 fails on both strategies, m2 verifies"):
-    Fixtures.loadHeader("safe_counter", "Increment").flatMap:
-      case (c, h, skel) =>
-        for
-          provider <- MockProvider.of(
-                        List(
-                          // m1 ZeroShot: 1 broken iter → abort (budget=1)
-                          Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
-                          // m1 ChainOfThought: 1 broken
-                          Right(llmResp(brokenBody, model = "claude-sonnet-4-6")),
-                          // m2 ZeroShot: valid
-                          Right(llmResp(validBody, model = "claude-opus-4-6"))
-                        )
-                      )
-          verifier <- MockDafnyVerifier.of(
-                        List(
-                          Right(failingRun(classificationOperationName(c))),
-                          Right(failingRun(classificationOperationName(c))),
-                          Right(correctRun(classificationOperationName(c)))
-                        )
-                      )
-          tracker <- Tracker.empty
-          orch = new FallbackOrchestrator(
-                   provider,
-                   verifier,
-                   None,
-                   None,
-                   tracker,
-                   perAttempt.copy(maxIterations = 1),
-                   FallbackBudget.Default.copy(
-                     promptStrategies = List(
-                       PromptStrategy.ZeroShot,
-                       PromptStrategy.ChainOfThought
-                     ),
-                     modelLadder = List("claude-sonnet-4-6", "claude-opus-4-6")
-                   )
-                 )
-          out <- orch.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
-        yield out match
-          case v: FallbackOutcome.Verified =>
-            assertEquals(v.finalModel, "claude-opus-4-6")
-            assertEquals(v.finalStrategy, PromptStrategy.ZeroShot)
-            assertEquals(v.attempts.length, 3)
-          case other => fail(s"expected Verified after model escalation, got $other")
+    verifyAfterTwoFailures(1, "claude-opus-4-6").map: v =>
+      assertEquals(v.finalModel, "claude-opus-4-6")
+      assertEquals(v.finalStrategy, PromptStrategy.ZeroShot)
+      assertEquals(v.attempts.length, 3)
 
   test("all attempts abort → SkeletonOnly with provenance and persisted to skeletonCache"):
     Fixtures.loadHeader("safe_counter", "Increment").flatMap:

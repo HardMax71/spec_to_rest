@@ -1,9 +1,9 @@
 package vowfox.testgen
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.parser.testutil.SpecFixtures
 
 class BackendTest extends CatsEffectSuite:
 
@@ -122,7 +122,8 @@ class BackendTest extends CatsEffectSuite:
       unbackedStateFields = unbacked
     )
 
-  private def i1(n: Int): expr = IntLitF(BigInt(n), None)
+  private def i1(n: Int): expr =
+    IntLitF(BigInt(n), None)
   private def pyText(e: expr, c: TestCtx): String = ExprToPython.translate(e, c) match
     case Translated.Emit(t)    => t
     case Translated.Skip(r, _) => s"<skip:$r>"
@@ -138,6 +139,34 @@ class BackendTest extends CatsEffectSuite:
     test(s"ExprBackend renders literal '$label' per-language"):
       assertEquals(pyText(e, ctx()), pyE)
       assertEquals(tsText(e, ctx()), tsE)
+
+  List(
+    (BAnd(), "((x) and (y))", "((x) && (y))", "(_truthy(x) && _truthy(y))"),
+    (BOr(), "((x) or (y))", "((x) || (y))", "(_truthy(x) || _truthy(y))"),
+    (BImplies(), "((not (x)) or (y))", "((!(x)) || (y))", "(!_truthy(x) || _truthy(y))"),
+    (BIff(), "((x) == (y))", "_eq((x), (y))", "_eq(x, y)"),
+    (BEq(), "((x) == (y))", "_eq((x), (y))", "_eq(x, y)"),
+    (BNeq(), "((x) != (y))", "(!_eq((x), (y)))", "(!_eq(x, y))"),
+    (BLt(), "((x) < (y))", "((x) < (y))", "_lt(x, y)"),
+    (BGt(), "((x) > (y))", "((x) > (y))", "_gt(x, y)"),
+    (BLe(), "((x) <= (y))", "((x) <= (y))", "_le(x, y)"),
+    (BGe(), "((x) >= (y))", "((x) >= (y))", "_ge(x, y)"),
+    (BIn(), "((x) in (y))", "_in((x), (y))", "_in(x, y)"),
+    (BNotIn(), "((x) not in (y))", "(!_in((x), (y)))", "(!_in(x, y))"),
+    (BAdd(), "((x) + (y))", "((x) + (y))", "_add(x, y)"),
+    (BSub(), "((x) - (y))", "((x) - (y))", "_sub(x, y)"),
+    (BMul(), "((x) * (y))", "((x) * (y))", "_mul(x, y)"),
+    (BDiv(), "((x) / (y))", "((x) / (y))", "_div(x, y)"),
+    (BUnion(), "((x) | (y))", "_union((x), (y))", "_union(x, y)"),
+    (BIntersect(), "((x) & (y))", "_inter((x), (y))", "_inter(x, y)"),
+    (BDiff(), "((x) - (y))", "_diff((x), (y))", "_diff(x, y)"),
+    (BSubset(), "((x) <= (y))", "_subset((x), (y))", "_subset(x, y)")
+  ).foreach: (op, python, typescript, golang) =>
+    test(s"binary expression $op preserves each backend's grouping and operators"):
+      IO:
+        assertEquals(ExprToPython.binOp(op, "x", "y"), python)
+        assertEquals(TsExprBackend.binOp(op, "x", "y"), typescript)
+        assertEquals(GoExprBackend.binOp(op, "x", "y"), golang)
 
   test("equality/membership: Python operators vs TS structural helpers"):
     val c  = ctx(inputs = Set("x"), stateFields = Set("s"))
@@ -242,18 +271,6 @@ class BackendTest extends CatsEffectSuite:
 
   // ---- TsVitestHarness: TS scaffold + the _runtime.ts contract ----
 
-  private def loadIR(path: String) =
-    val src = scala.util.Using.resource(scala.io.Source.fromFile(path))(_.getLines.mkString("\n"))
-    loadIRSource(src)
-
-  private def loadIRSource(src: String) =
-    Parse.parseSpec(src).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => ir
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
   // An op over a primitive->primitive relation: no entity backs it, so the
   // behavioral/stateful emitters honest-skip everything (zero tests).
   private def unbackedStubSpec =
@@ -278,7 +295,7 @@ class BackendTest extends CatsEffectSuite:
       |}""".stripMargin
 
   test("TsVitestHarness emits the vitest scaffold with TS-shaped paths"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val files = TsVitestHarness.scaffoldFiles(ir)
       val paths = files.map(_.path).toSet
       assert(paths.contains("tests/_runtime.ts"), paths.toString)
@@ -295,7 +312,7 @@ class BackendTest extends CatsEffectSuite:
       )
 
   test("_runtime.ts exports exactly the helpers TsExprBackend emits"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val rt = TsVitestHarness
         .scaffoldFiles(ir)
         .find(_.path == "tests/_runtime.ts")
@@ -315,7 +332,7 @@ class BackendTest extends CatsEffectSuite:
       do assert(rt.contains(s"export function $h"), s"missing $h in _runtime.ts")
 
   test("_predicates.ts imports _runtime and renders user predicates via TsExprBackend"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val preds = TsVitestHarness
         .scaffoldFiles(ir)
         .find(_.path == "tests/_predicates.ts")
@@ -325,70 +342,102 @@ class BackendTest extends CatsEffectSuite:
       // url_shortener declares isValidURI; it must be emitted (real or honest stub).
       assert(preds.contains("export function isValidURI("), preds)
 
+  private def assertContainsAll(output: String, expected: String*): Unit =
+    expected.foreach: fragment =>
+      assert(output.contains(fragment), s"missing '$fragment' in generated output\n$output")
+
+  private def noInputBody(out: BehavioralOutput, name: String, pendingKind: String): String =
+    val noInput =
+      out.tests.find(_.name == name).getOrElse(fail(s"missing $name, got ${out.tests.map(_.name)}"))
+    assert(noInput.body.contains("client.post(\"/admin/reset\")"), noInput.body)
+    assert(
+      out.skips.exists(_.kind == pendingKind),
+      s"expected $pendingKind, got ${out.skips.map(_.kind)}"
+    )
+    noInput.body
+
+  private def assertUnbackedSkip(out: StatefulOutput): Unit =
+    assert(
+      out.skips.exists(s =>
+        s.kind.startsWith("stateful_invariant") && s.reason.contains(
+          "not backed by an entity table"
+        )
+      ),
+      s"expected unbacked-state invariant skip, got ${out.skips}"
+    )
+
+  private def assertStructural(out: BehavioralOutput, statusCondition: String): Unit =
+    assert(out.tests.nonEmpty, s"expected fuzzable ops, got ${out.tests.map(_.name)}")
+    assertContainsAll(
+      out.tests.map(_.body).mkString,
+      "client.post(\"/admin/reset\")",
+      statusCondition
+    )
+    assert(out.skips.forall(_.kind == "structural"), out.skips.toString)
+
   test("TsBehavioral emits vitest+fast-check for the positive-ensures path"):
-    loadIR("fixtures/spec/edge_cases.spec").map: ir =>
-      val out = TsBehavioral.emitFor(SynthFixture.profiled(ir))
-      val noInput = out.tests
-        .find(_.name == "test_no_input_ensures_0")
-        .getOrElse(fail(s"missing test_no_input_ensures_0; got ${out.tests.map(_.name)}"))
-      assert(noInput.body.contains("client.post(\"/admin/reset\")"), noInput.body)
-      assert(noInput.body.contains("const preState = "), noInput.body)
-      assert(noInput.body.contains("const postState = "), noInput.body)
-      assert(noInput.body.contains("const responseData = "), noInput.body)
-      assert(noInput.body.contains("expect(response.status).toBe("), noInput.body)
-      assert(noInput.body.contains("if (!("), noInput.body)
-      // NoInput has no inputs -> the no-arbitrary branch (no fc.asyncProperty).
-      assert(!noInput.body.contains("fc.asyncProperty"), noInput.body)
-      // Honest-skip of the not-yet-ported kinds is recorded.
-      assert(
-        out.skips.exists(_.kind == "behavioral_ts_pending"),
-        s"expected a behavioral_ts_pending skip; got ${out.skips.map(_.kind)}"
+    SpecFixtures.loadIR("edge_cases").map: ir =>
+      val out  = TsBehavioral.emitFor(SynthFixture.profiled(ir))
+      val body = noInputBody(out, "test_no_input_ensures_0", "behavioral_ts_pending")
+      assertContainsAll(
+        body,
+        "const preState = ",
+        "const postState = ",
+        "const responseData = ",
+        "expect(response.status).toBe(",
+        "if (!("
       )
+      // NoInput has no inputs -> the no-arbitrary branch (no fc.asyncProperty).
+      assert(!body.contains("fc.asyncProperty"), body)
+
       val mod = TsBehavioral.renderModule(ir, out.tests)
-      assert(mod.contains("import { expect, test } from \"vitest\";"), mod.take(400))
-      assert(mod.contains("import fc from \"fast-check\";"), mod.take(400))
-      assert(mod.contains("import { client } from \"./_client.js\";"), mod.take(400))
-      assert(mod.contains("const NUM_RUNS ="), mod.take(600))
+      assertContainsAll(
+        mod,
+        "import { expect, test } from \"vitest\";",
+        "import fc from \"fast-check\";",
+        "import { client } from \"./_client.js\";",
+        "const NUM_RUNS ="
+      )
 
   test("TsBehavioral.renderModule emits a test.skip placeholder when zero tests"):
-    loadIRSource(unbackedStubSpec).map: ir =>
+    SpecFixtures.buildFromSource("unbacked stub", unbackedStubSpec).map: ir =>
       val out = TsBehavioral.emitFor(SynthFixture.profiled(ir))
       assert(out.tests.isEmpty, s"expected zero behavioral tests; got ${out.tests.map(_.name)}")
       val mod = TsBehavioral.renderModule(ir, out.tests)
       // vitest fails a file with 0 tests; the placeholder makes it 1 skipped.
-      assert(mod.contains("test.skip("), mod)
-      assert(mod.contains("no assertable ensures"), mod)
-      assert(mod.contains("import { test } from \"vitest\";"), mod)
+      assertContainsAll(
+        mod,
+        "test.skip(",
+        "no assertable ensures",
+        "import { test } from \"vitest\";"
+      )
       assert(!mod.contains("fc.asyncProperty"), mod)
 
   test("TsStateful emits a fast-check random-op-sequence with invariant checks"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val out = TsStateful.emitFor(SynthFixture.profiled(ir))
       val f   = out.file
-      assert(f.contains("import fc from \"fast-check\";"), f.take(300))
-      assert(f.contains("fc.asyncProperty("), f)
-      assert(f.contains("fc.oneof("), f)
-      assert(f.contains("client.post(\"/admin/reset\")"), f)
-      assert(f.contains("async function dispatch(step: any)"), f)
-      assert(f.contains("const STEP_COUNT ="), f)
-      assert(f.contains("postState["), f)
-      assert(f.contains("invariant violated:"), f)
+      assertContainsAll(
+        f,
+        "import fc from \"fast-check\";",
+        "fc.asyncProperty(",
+        "fc.oneof(",
+        "client.post(\"/admin/reset\")",
+        "async function dispatch(step: any)",
+        "const STEP_COUNT =",
+        "postState[",
+        "invariant violated:"
+      )
 
   test("TsStateful honest-skips when invariants are unbacked"):
-    loadIRSource(unbackedStubSpec).map: ir =>
+    SpecFixtures.buildFromSource("unbacked stub", unbackedStubSpec).map: ir =>
       val out = TsStateful.emitFor(SynthFixture.profiled(ir))
       assert(out.file.contains("test.skip("), out.file)
       assert(out.file.contains("no assertable rules/invariants"), out.file)
-      assert(
-        out.skips.exists(s =>
-          s.kind.startsWith("stateful_invariant") &&
-            s.reason.contains("not backed by an entity table")
-        ),
-        s"expected unbacked-state invariant skip; got ${out.skips}"
-      )
+      assertUnbackedSkip(out)
 
   test("TsStateful asserts backed-scalar invariants (safe_counter, #407)"):
-    loadIR("fixtures/spec/safe_counter.spec").map: ir =>
+    SpecFixtures.loadIR("safe_counter").map: ir =>
       val out = TsStateful.emitFor(SynthFixture.profiled(ir))
       assert(
         !out.skips.exists(_.reason.contains("not backed by an entity table")),
@@ -398,7 +447,7 @@ class BackendTest extends CatsEffectSuite:
       assert(out.file.contains("countNonNegative"), out.file)
 
   test("Strategies.forIR is backend-parameterized: same IR, per-language specs"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val pySpecs = Strategies.forIR(ir) // default = PythonHypothesisStrategy
       val tsSpecs = Strategies.forIR(ir, TsFastCheckStrategy)
       assertEquals(pySpecs.map(_.typeName).toSet, tsSpecs.map(_.typeName).toSet)
@@ -474,7 +523,7 @@ class BackendTest extends CatsEffectSuite:
     )
 
   test("GoTestHarness emits the go-test scaffold with conf_*.go paths"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val files = GoTestHarness.scaffoldFiles(ir)
       val paths = files.map(_.path).toSet
       for p <- List(
@@ -495,7 +544,7 @@ class BackendTest extends CatsEffectSuite:
       )
 
   test("conf_runtime.go defines exactly the helpers GoExprBackend emits"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val rt = GoTestHarness
         .scaffoldFiles(ir)
         .find(_.path == "tests/conf_runtime.go")
@@ -521,7 +570,7 @@ class BackendTest extends CatsEffectSuite:
       assert(rt.contains("package tests"), rt.take(400))
 
   test("conf_predicates.go is package tests and renders user predicates via GoExprBackend"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val preds = GoTestHarness
         .scaffoldFiles(ir)
         .find(_.path == "tests/conf_predicates.go")
@@ -531,7 +580,7 @@ class BackendTest extends CatsEffectSuite:
       assert(preds.contains("func isValidURI("), preds)
 
   test("native structural suites send query parameters through withQuery"):
-    loadIR("fixtures/spec/todo_list.spec").map: ir =>
+    SpecFixtures.loadIR("todo_list").map: ir =>
       val profiled = SynthFixture.profiled(ir)
       val go = GoStructural
         .emitFor(profiled)
@@ -551,61 +600,51 @@ class BackendTest extends CatsEffectSuite:
       assert(mod.contains("import { withQuery } from \"./_runtime.js\";"), mod.take(700))
 
   test("GoBehavioral emits go test + rapid for the positive-ensures path"):
-    loadIR("fixtures/spec/edge_cases.spec").map: ir =>
-      val out = GoBehavioral.emitFor(SynthFixture.profiled(ir))
-      val noInput = out.tests
-        .find(_.name == "Test_no_input_ensures_0")
-        .getOrElse(fail(s"missing Test_no_input_ensures_0; got ${out.tests.map(_.name)}"))
-      assert(noInput.body.contains("client.post(\"/admin/reset\")"), noInput.body)
-      assert(noInput.body.contains("preState := adminState()"), noInput.body)
-      assert(noInput.body.contains("postState := adminState()"), noInput.body)
-      assert(noInput.body.contains("responseData := response.JSON()"), noInput.body)
-      assert(noInput.body.contains("if !_truthy("), noInput.body)
-      assert(!noInput.body.contains("rapid.Check"), noInput.body)
-      assert(
-        out.skips.exists(_.kind == "behavioral_go_pending"),
-        s"expected behavioral_go_pending; got ${out.skips.map(_.kind)}"
+    SpecFixtures.loadIR("edge_cases").map: ir =>
+      val out  = GoBehavioral.emitFor(SynthFixture.profiled(ir))
+      val body = noInputBody(out, "Test_no_input_ensures_0", "behavioral_go_pending")
+      assertContainsAll(
+        body,
+        "preState := adminState()",
+        "postState := adminState()",
+        "responseData := response.JSON()",
+        "if !_truthy("
       )
+      assert(!body.contains("rapid.Check"), body)
+
       val mod = GoBehavioral.renderModule(ir, out.tests)
-      assert(mod.contains("//go:build conformance"), mod.take(40))
-      assert(mod.contains("package tests"), mod.take(200))
-      assert(mod.contains("\"testing\""), mod.take(300))
+      assertContainsAll(mod, "//go:build conformance", "package tests", "\"testing\"")
 
   test("GoBehavioral.renderModule emits a t.Skip placeholder when zero tests"):
-    loadIRSource(unbackedStubSpec).map: ir =>
+    SpecFixtures.buildFromSource("unbacked stub", unbackedStubSpec).map: ir =>
       val out = GoBehavioral.emitFor(SynthFixture.profiled(ir))
       assert(out.tests.isEmpty, s"expected zero tests; got ${out.tests.map(_.name)}")
       val mod = GoBehavioral.renderModule(ir, out.tests)
-      assert(mod.contains("t.Skip("), mod)
-      assert(mod.contains("no behavioral tests generated"), mod)
-      assert(mod.contains("package tests"), mod)
+      assertContainsAll(mod, "t.Skip(", "no behavioral tests generated", "package tests")
       assert(!mod.contains("rapid.Check"), mod)
 
   test("GoStateful emits a rapid random-op-sequence with invariant checks"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val f = GoStateful.emitFor(SynthFixture.profiled(ir)).file
-      assert(f.contains("\"pgregory.net/rapid\""), f.take(300))
-      assert(f.contains("rapid.Check("), f)
-      assert(f.contains("switch op {"), f)
-      assert(f.contains("confStepCount()"), f)
-      assert(f.contains("client.post(\"/admin/reset\")"), f)
-      assert(f.contains("invariant violated:"), f)
-      assert(f.contains("package tests"), f.take(200))
-
-  test("GoStateful honest-skips when invariants are unbacked"):
-    loadIRSource(unbackedStubSpec).map: ir =>
-      val out = GoStateful.emitFor(SynthFixture.profiled(ir))
-      assert(out.file.contains("t.Skip("), out.file)
-      assert(
-        out.skips.exists(s =>
-          s.kind.startsWith("stateful_invariant") &&
-            s.reason.contains("not backed by an entity table")
-        ),
-        s"expected unbacked-state invariant skip; got ${out.skips}"
+      assertContainsAll(
+        f,
+        "\"pgregory.net/rapid\"",
+        "rapid.Check(",
+        "switch op {",
+        "confStepCount()",
+        "client.post(\"/admin/reset\")",
+        "invariant violated:",
+        "package tests"
       )
 
+  test("GoStateful honest-skips when invariants are unbacked"):
+    SpecFixtures.buildFromSource("unbacked stub", unbackedStubSpec).map: ir =>
+      val out = GoStateful.emitFor(SynthFixture.profiled(ir))
+      assert(out.file.contains("t.Skip("), out.file)
+      assertUnbackedSkip(out)
+
   test("Strategies.forIR is backend-parameterized for Go too"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val goSpecs = Strategies.forIR(ir, GoRapidStrategy)
       val goShort = goSpecs.find(_.typeName == "ShortCode").get
       assertEquals(goShort.functionName, "strategyShortCode")
@@ -614,32 +653,25 @@ class BackendTest extends CatsEffectSuite:
   // ---- structural-lite: reuse the Strategies seam, assert status < 500 ----
 
   test("TsStructural fuzzes non-stub ops (status<500) and skips fail-loud stubs"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val out = TsStructural.emitFor(SynthFixture.profiled(ir))
-      assert(out.tests.nonEmpty, s"expected fuzzable ops; got ${out.tests.map(_.name)}")
-      val body = out.tests.map(_.body).mkString
-      assert(body.contains("client.post(\"/admin/reset\")"), body)
-      assert(body.contains("response.status >= 500"), body)
-      // Any stub/untranslatable op is recorded as a structural skip (kind).
-      assert(out.skips.forall(_.kind == "structural"), out.skips.toString)
+      assertStructural(out, "response.status >= 500")
       val mod = TsStructural.renderModule(ir, out.tests)
-      assert(mod.contains("import fc from \"fast-check\";"), mod.take(300))
-      assert(mod.contains("import { client } from \"./_client.js\";"), mod.take(300))
+      assertContainsAll(
+        mod,
+        "import fc from \"fast-check\";",
+        "import { client } from \"./_client.js\";"
+      )
 
   test("GoStructural fuzzes non-stub ops (status>=500 fail) and skips stubs"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val out = GoStructural.emitFor(SynthFixture.profiled(ir))
-      assert(out.tests.nonEmpty, s"expected fuzzable ops; got ${out.tests.map(_.name)}")
-      val body = out.tests.map(_.body).mkString
-      assert(body.contains("client.post(\"/admin/reset\")"), body)
-      assert(body.contains("response.Status() >= 500"), body)
-      assert(out.skips.forall(_.kind == "structural"), out.skips.toString)
+      assertStructural(out, "response.Status() >= 500")
       val mod = GoStructural.renderModule(ir, out.tests)
-      assert(mod.contains("//go:build conformance"), mod.take(40))
-      assert(mod.contains("package tests"), mod.take(200))
+      assertContainsAll(mod, "//go:build conformance", "package tests")
 
   test("structural renderModule emits a skip placeholder when nothing is fuzzable"):
-    loadIR("fixtures/spec/url_shortener.spec").map: ir =>
+    SpecFixtures.loadIR("url_shortener").map: ir =>
       val ts = TsStructural.renderModule(ir, Nil)
       assert(ts.contains("test.skip("), ts)
       assert(ts.contains("no fuzzable operations"), ts)

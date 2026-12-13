@@ -133,7 +133,8 @@ final private class IRBuilder(record: SpanT => Unit) extends SpecBaseVisitor[Bui
   override def defaultResult(): BuildResult[expr] =
     Left(VerifyError.Build("IRBuilder: unhandled expression node", None))
 
-  private def expr(ctx: ExprContext): BuildResult[expr] = visit(ctx)
+  private def expr(ctx: ExprContext): BuildResult[expr] =
+    visit(ctx)
 
   private def binOp(
       ctx: ParserRuleContext,
@@ -574,21 +575,26 @@ final private class IRBuilder(record: SpanT => Unit) extends SpecBaseVisitor[Bui
   override def visitMatchesExpr(ctx: MatchesExprContext): BuildResult[expr] =
     expr(ctx.expr).map(e => MatchesF(e, unslashRegex(ctx.REGEX_LIT.getText), sp(ctx)))
 
-  override def visitParenExpr(ctx: ParenExprContext): BuildResult[expr] = expr(ctx.expr)
+  override def visitParenExpr(ctx: ParenExprContext): BuildResult[expr] =
+    expr(ctx.expr)
   override def visitQuantExpr(ctx: QuantExprContext): BuildResult[expr] =
     buildQuantifier(ctx.quantifierExpr)
   override def visitSomeWrapE(ctx: SomeWrapEContext): BuildResult[expr] =
     buildSomeWrap(ctx.someWrapExpr)
-  override def visitTheE(ctx: TheEContext): BuildResult[expr] = buildThe(ctx.theExpr)
-  override def visitIfE(ctx: IfEContext): BuildResult[expr]   = buildIf(ctx.ifExpr)
-  override def visitLetE(ctx: LetEContext): BuildResult[expr] = buildLet(ctx.letExpr)
+  override def visitTheE(ctx: TheEContext): BuildResult[expr] =
+    buildThe(ctx.theExpr)
+  override def visitIfE(ctx: IfEContext): BuildResult[expr] =
+    buildIf(ctx.ifExpr)
+  override def visitLetE(ctx: LetEContext): BuildResult[expr] =
+    buildLet(ctx.letExpr)
   override def visitLambdaE(ctx: LambdaEContext): BuildResult[expr] =
     buildLambda(ctx.lambdaExpr)
   override def visitConstructorE(ctx: ConstructorEContext): BuildResult[expr] =
     buildConstructor(ctx.constructorExpr)
   override def visitSetOrMapE(ctx: SetOrMapEContext): BuildResult[expr] =
     buildSetOrMap(ctx.setOrMapLiteral)
-  override def visitSeqE(ctx: SeqEContext): BuildResult[expr] = buildSeq(ctx.seqLiteral)
+  override def visitSeqE(ctx: SeqEContext): BuildResult[expr] =
+    buildSeq(ctx.seqLiteral)
 
   override def visitPreExpr(ctx: PreExprContext): BuildResult[expr] =
     expr(ctx.expr).map(e => PreF(e, sp(ctx)))

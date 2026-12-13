@@ -54,7 +54,8 @@ object AlloyBackend:
 
 final class AlloyBackend:
 
-  def close(): Unit = ()
+  def close(): Unit =
+    ()
 
   def check(
       source: String,

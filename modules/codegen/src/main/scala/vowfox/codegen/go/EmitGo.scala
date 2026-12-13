@@ -12,7 +12,6 @@ import vowfox.codegen.GoTemplates
 import vowfox.codegen.HydrationScope
 import vowfox.codegen.KernelTypes
 import vowfox.codegen.OperationContext
-import vowfox.codegen.Pagination
 import vowfox.codegen.RenderContext
 import vowfox.codegen.ScalarOpView
 import vowfox.codegen.ScalarOps
@@ -502,28 +501,18 @@ object EmitGo:
       proj: GoProjectCtx,
       currentEntity: Option[GoEntityCtx] = None
   ): Map[String, Any] =
-    val base = Map[String, Any](
-      "service"           -> proj.service,
-      "module"            -> proj.module,
-      "profile"           -> ctx.profile,
-      "entities"          -> proj.entities,
-      "needsTime"         -> proj.needsTime,
-      "needsUuid"         -> proj.needsUuid,
-      "needsDecimal"      -> proj.needsDecimal,
-      "db"                -> proj.db,
-      "hasDafny"          -> proj.dafnyKernel.isDefined,
-      "scalarOps"         -> proj.scalarOps,
-      "scalarStateFields" -> ctx.scalarStateFields,
-      "hasScalarOps"      -> ctx.hasScalarOps,
-      "needsJwt"          -> ctx.needsJwt,
-      "authConfigLines"   -> proj.authConfigLines,
-      "pagination"        -> Pagination.view,
-      "pins"              -> ctx.pins
+    RenderContext.templateFields(ctx, currentEntity) ++ Map[String, Any](
+      "service"         -> proj.service,
+      "module"          -> proj.module,
+      "entities"        -> proj.entities,
+      "needsTime"       -> proj.needsTime,
+      "needsUuid"       -> proj.needsUuid,
+      "needsDecimal"    -> proj.needsDecimal,
+      "db"              -> proj.db,
+      "hasDafny"        -> proj.dafnyKernel.isDefined,
+      "scalarOps"       -> proj.scalarOps,
+      "authConfigLines" -> proj.authConfigLines
     )
-    currentEntity match
-      case Some(e) =>
-        base + ("entity" -> e) + ("entityCtx" -> e)
-      case None => base
 
   private def buildEntityCtx(
       module: String,
@@ -1283,43 +1272,8 @@ func sampleCandidate(length int, charset string) (string, error) {
         val scopeLines = specOp match
           case None => List("\t\tvar scope map[string][]hydrationSrc")
           case Some(decl) =>
-            val opScopes = HydrationScope.analyze(decl, kernelCtx.ir)
-            val loadPlan = HydrationScope.loadPlan(opScopes)
-            val entries = opScopes.byField.toList
-              .sortBy(_._1)
-              .flatMap { (rel, sc) =>
-                sc match
-                  case HydrationScope.Scope.Skip    => None
-                  case HydrationScope.Scope.Full    => Some(rel -> "{{kind: \"full\"}}")
-                  case HydrationScope.Scope.Keys(_) =>
-                    // The op's load plan is the authority: a derived source
-                    // whose relation never gains rows degrades there to a
-                    // full load, and the literal must agree with the schedule
-                    // the bridge runs. A persist-only scope keeps an empty
-                    // keys descriptor so the relation stays visible to
-                    // persistence.
-                    val steps   = loadPlan.filter(_.relation == rel)
-                    val sources = steps.flatMap(_.source)
-                    val inputs = sources.collect { case HydrationScope.KeySource.Input(n) =>
-                      accessByName.get(n)
-                    }
-                    if steps.exists(_.source.isEmpty) || inputs.contains(None) then
-                      Some(rel -> "{{kind: \"full\"}}")
-                    else
-                      val derived = sources.collect {
-                        case HydrationScope.KeySource.FieldOfRows(src, f) =>
-                          s"{kind: \"fieldOf\", src: \"$src\", a: \"$f\"}"
-                        case HydrationScope.KeySource.DependentField(src, coll, ef) =>
-                          s"{kind: \"dependent\", src: \"$src\", a: \"$coll\", b: \"$ef\"}"
-                        case HydrationScope.KeySource.ValueColumn(src, col) =>
-                          s"{kind: \"valueCol\", src: \"$src\", a: \"$col\"}"
-                      }
-                      val keyed =
-                        if inputs.nonEmpty || derived.isEmpty then
-                          List(s"{kind: \"keys\", keys: []any{${inputs.flatten.mkString(", ")}}}")
-                        else Nil
-                      Some(rel -> s"{${(keyed ::: derived).mkString(", ")}}")
-              }
+            val scopes  = HydrationScope.analyze(decl, kernelCtx.ir)
+            val entries = StateBridgeGo.scopeRenderer.render(scopes, accessByName.get)
             StateBridgeGo.scopeAssign("scope := ", "\t\t", "map[string][]hydrationSrc", entries)
         val convertedArgs = inputSources.map: (specName, access) =>
           specInputTypes

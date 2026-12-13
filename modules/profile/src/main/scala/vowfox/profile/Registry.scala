@@ -5,9 +5,11 @@ object Registry:
   private val Frameworks: Map[String, Framework] =
     Map(Fastapi.id -> Fastapi, Chi.id -> Chi, Express.id -> Express)
 
-  def framework(id: String): Option[Framework] = Frameworks.get(id)
+  def framework(id: String): Option[Framework] =
+    Frameworks.get(id)
 
-  def frameworkIds: List[String] = Frameworks.keys.toList.sorted
+  def frameworkIds: List[String] =
+    Frameworks.keys.toList.sorted
 
   def resolve(key: TargetKey): Either[String, DeploymentProfile] =
     Frameworks.get(key.framework) match

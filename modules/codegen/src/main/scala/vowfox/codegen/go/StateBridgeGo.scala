@@ -30,58 +30,33 @@ object StateBridgeGo:
 
   import vowfox.codegen.KernelTypes.Kind
 
+  private[codegen] val scopeRenderer = HydrationScope.DescriptorRenderer(
+    full = "{kind: \"full\"}",
+    keys = inputs => s"{kind: \"keys\", keys: []any{$inputs}}",
+    fieldOfRows = (src, field) => s"{kind: \"fieldOf\", src: \"$src\", a: \"$field\"}",
+    dependentField = (src, collection, field) =>
+      s"{kind: \"dependent\", src: \"$src\", a: \"$collection\", b: \"$field\"}",
+    valueColumn = (src, column) => s"{kind: \"valueCol\", src: \"$src\", a: \"$column\"}",
+    entry = (relation, values) => relation -> s"{$values}"
+  )
+
   private val ScalarGoTypes = Set("string", "int64", "bool", "time.Time")
 
   private[codegen] def kindFor(profiled: ProfiledService, entityName: String, f: ProfiledField) =
     vowfox.codegen.KernelTypes.fieldKind(profiled.ir, entityName, f.fieldName)
 
-  private def kindSupported(
-      profiled: ProfiledService,
-      k: Option[Kind],
-      nullable: Boolean
-  ): Boolean = k match
-    case Some(Kind.Scalar(_))                => true
-    case Some(Kind.EnumK(_))                 => true
-    case Some(Kind.SetOf(_) | Kind.SeqOf(_)) => !nullable
-    case Some(Kind.EntitySetOf(en))          =>
-      // One nesting level: the element entity's own fields must all marshal
-      // without another entity collection inside.
-      !nullable && vowfox.codegen.EmitShared.nestedEntity(profiled, en).exists { ne =>
-        ne.fields.forall { nf =>
-          kindFor(profiled, ne.entityName, nf) match
-            case Some(Kind.EntitySetOf(_)) => false
-            case k =>
-              kindSupported(profiled, k, nf.nullable) ||
-              ScalarGoTypes.contains(nf.domainType.stripPrefix("*"))
-        }
-      }
-    case Some(Kind.OptOf(inner)) =>
-      // Nullable collections have no bridge conversions on any target yet.
-      inner match
-        case Kind.SetOf(_) | Kind.SeqOf(_) | Kind.EntitySetOf(_) => false
-        case _                                                   => kindSupported(profiled, Some(inner), nullable = false)
-    case _ => false
-
   def plan(profiled: ProfiledService): Either[String, StatePlan.Plan] =
-    StatePlan.analyze(
+    StatePlan.bridge(
       profiled,
-      // Nullable go fields carry the pointer spelling in domainType; enum
-      // and scalar-collection fields resolve through the spec's kinds.
-      fieldSupported = f =>
-        ScalarGoTypes.contains(f.domainType.stripPrefix("*")) || {
-          val owner = profiled.entities
-            .find(_.fields.exists(_ eq f))
-            .map(_.entityName)
-          owner.exists(en => kindSupported(profiled, kindFor(profiled, en, f), f.nullable))
-        },
-      keySupported = k => Set("string", "int64").contains(k.domainType) && !k.nullable,
-      seqSupported = true
+      scalarField = f => ScalarGoTypes.contains(f.domainType.stripPrefix("*")),
+      keySupported = k => Set("string", "int64").contains(k.domainType) && !k.nullable
     )
 
   private def pascal(name: String): String =
     Naming.toPascalCase(name, Naming.PascalStrategy.Go)
 
-  private def dafnyName(specName: String): String = specName.replace("_", "__")
+  private def dafnyName(specName: String): String =
+    specName.replace("_", "__")
 
   // Dafny's Go backend exports a state field by capitalizing its first rune
   // and keeping the doubled underscores: base_url becomes Base__url.
@@ -190,14 +165,20 @@ object StateBridgeGo:
       local
     )
 
+  private def optionalScalar(
+      f: ProfiledField,
+      access: String,
+      conversion: "ToDafny" | "FromDafny"
+  ): String =
+    f.domainType.stripPrefix("*") match
+      case "string"    => s"dafnykernel.OptString$conversion($access)"
+      case "int64"     => s"dafnykernel.OptInt$conversion($access)"
+      case "time.Time" => s"dafnykernel.OptTime$conversion($access)"
+      case "bool"      => s"dafnykernel.OptBool$conversion($access)"
+      case _           => access
+
   private def scalarToDafny(f: ProfiledField, access: String): String =
-    if f.nullable then
-      f.domainType.stripPrefix("*") match
-        case "string"    => s"dafnykernel.OptStringToDafny($access)"
-        case "int64"     => s"dafnykernel.OptIntToDafny($access)"
-        case "time.Time" => s"dafnykernel.OptTimeToDafny($access)"
-        case "bool"      => s"dafnykernel.OptBoolToDafny($access)"
-        case _           => access
+    if f.nullable then optionalScalar(f, access, "ToDafny")
     else
       f.domainType match
         case "string"    => s"dafnykernel.StringToDafny($access)"
@@ -286,13 +267,7 @@ object StateBridgeGo:
     )
 
   private def scalarFromDafny(f: ProfiledField, access: String): String =
-    if f.nullable then
-      f.domainType.stripPrefix("*") match
-        case "string"    => s"dafnykernel.OptStringFromDafny($access)"
-        case "int64"     => s"dafnykernel.OptIntFromDafny($access)"
-        case "time.Time" => s"dafnykernel.OptTimeFromDafny($access)"
-        case "bool"      => s"dafnykernel.OptBoolFromDafny($access)"
-        case _           => access
+    if f.nullable then optionalScalar(f, access, "FromDafny")
     else
       f.domainType match
         case "string"    => s"dafnykernel.StringFromDafny($access)"
@@ -399,10 +374,14 @@ object StateBridgeGo:
       planned.relations.map(_.stateField).distinct.sorted.map(f => f -> "{{kind: \"full\"}}")
     val persistDefault =
       planned.relations.map(_.stateField).distinct.sorted.map(f => f -> "{full: true}")
-    def camel(name: String): String                = Naming.toCamelCase(name, Naming.CamelStrategy.Plain)
-    def relRows(r: StatePlan.RelationPlan): String = camel(r.stateField) + "Rows"
-    def selVar(rel: String): String                = camel(rel) + "Sel"
-    def accVar(rel: String): String                = camel(rel) + "Acc"
+    def camel(name: String): String =
+      Naming.toCamelCase(name, Naming.CamelStrategy.Plain)
+    def relRows(r: StatePlan.RelationPlan): String =
+      camel(r.stateField) + "Rows"
+    def selVar(rel: String): String =
+      camel(rel) + "Sel"
+    def accVar(rel: String): String =
+      camel(rel) + "Acc"
     def goKeyType(key: ProfiledField): String =
       if key.domainType == "string" then "string" else "int64"
     def idsVar(ne: ProfiledEntity, pre: Boolean): String =

@@ -31,7 +31,8 @@ object AdminRouterTs:
           isDate = isDateTimeType(svcTypeAliases(ir), fldType(f))
         )
 
-    def accessor(e: entity_decl): String = Naming.toCamelCase(entName(e))
+    def accessor(e: entity_decl): String =
+      Naming.toCamelCase(entName(e))
 
     val rowToDictFns = entities
       .map: e =>

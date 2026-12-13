@@ -4,10 +4,14 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 class PrettyPrintTest extends munit.CatsEffectSuite:
 
-  private def i(n: Int): expr        = IntLitF(BigInt(n), None)
-  private def s(t: String): expr     = StringLitF(t, None)
-  private def b(v: Boolean): expr    = BoolLitF(v, None)
-  private def id(name: String): expr = IdentifierF(name, None)
+  private def i(n: Int): expr =
+    IntLitF(BigInt(n), None)
+  private def s(t: String): expr =
+    StringLitF(t, None)
+  private def b(v: Boolean): expr =
+    BoolLitF(v, None)
+  private def id(name: String): expr =
+    IdentifierF(name, None)
 
   private val cases: List[(String, expr, String)] = List(
     ("int literal", i(42), "42"),

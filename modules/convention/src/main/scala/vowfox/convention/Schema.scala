@@ -274,7 +274,8 @@ object Schema:
       case _: CkUnknown =>
         MappedField(ColumnSpec(colName, "TEXT", nullable, None), None, None)
 
-  private def escapeSqlString(s: String): String = s.replace("'", "''")
+  private def escapeSqlString(s: String): String =
+    s.replace("'", "''")
 
   private def extractChecks(colName: String, constraint: expr): List[String] =
     flattenAnd(constraint).flatMap: atom =>

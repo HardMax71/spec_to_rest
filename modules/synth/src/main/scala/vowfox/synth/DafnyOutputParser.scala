@@ -6,9 +6,11 @@ object DafnyOutputParser:
 
   final case class MethodResult(name: String, outcome: String, errors: List[VerifierError])
       derives CanEqual:
-    def succeeded: Boolean = isSuccess(outcome)
+    def succeeded: Boolean =
+      isSuccess(outcome)
 
-  private def isSuccess(outcome: String): Boolean = outcome == "Correct" || outcome == "Valid"
+  private def isSuccess(outcome: String): Boolean =
+    outcome == "Correct" || outcome == "Valid"
 
   def parseLog(json: String, source: String): Either[String, List[MethodResult]] =
     circeParse(json).left

@@ -19,7 +19,8 @@ import scala.jdk.OptionConverters.*
 import scala.util.control.NonFatal
 
 final class OpenAIProvider(client: OpenAIClient) extends LlmProvider:
-  def name: String = "openai"
+  def name: String =
+    "openai"
 
   def complete(req: LlmRequest): IO[Either[ProviderError, LlmResponse]] =
     IO.blocking {

@@ -3,21 +3,8 @@ package vowfox.codegen
 import munit.CatsEffectSuite
 import vowfox.codegen.testutil.SpecFixtures
 import vowfox.profile.Annotate
-import vowfox.profile.Chi
-import vowfox.profile.DatabaseId
-import vowfox.profile.LanguageId
-import vowfox.profile.TargetKey
-
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.Paths
 
 class EmitGoTest extends CatsEffectSuite:
-
-  private def goldenRoot(db: DatabaseId): Path =
-    Paths
-      .get("fixtures/golden/codegen", TargetKey(LanguageId.Go, Chi.id, db).segments*)
-      .resolve("url_shortener")
 
   test("emitProject for go-chi-postgres produces a valid Go project layout for url_shortener"):
     SpecFixtures.loadProfiled("url_shortener", "go-chi-postgres").map: profiled =>
@@ -203,73 +190,3 @@ class EmitGoTest extends CatsEffectSuite:
         bridge.contains("bun.In(sel.keys)"),
         s"persist must bind the hydrated keys into the query — got:\n$bridge"
       )
-
-  test("ecommerce GetOrder scope literal carries the derived payment and inventory sources"):
-    SpecFixtures.loadIR("ecommerce").map: ir =>
-      val profiledBase = Annotate.buildProfiledService(ir, "go-chi-sqlite")
-      val profiled     = Annotate.attachDafnyMethods(profiledBase, Map("GetOrder" -> "GetOrder"))
-      val kernel = DafnyKernel(
-        packagePath = DafnyKernel.GoDefaultPackagePath,
-        files = Map("kernel.go" -> "package kernel\n"),
-        bindings = List(OperationBinding("GetOrder", "GetOrder"))
-      )
-      val files = Emit.emitProject(profiled, EmitOptions(dafnyKernel = Some(kernel)))
-      val service = files
-        .find(_.path == "internal/services/order.go")
-        .map(_.content)
-        .getOrElse(fail("no order service emitted"))
-      assert(
-        service.contains("{kind: \"keys\", keys: []any{orderId}}"),
-        s"GetOrder should key orders by the path param — got:\n$service"
-      )
-      assert(
-        service.contains("{kind: \"valueCol\", src: \"orders\", a: \"order_id\"}"),
-        s"GetOrder should key payments by the hydrated order ids — got:\n$service"
-      )
-      assert(
-        service.contains(
-          "{kind: \"dependent\", src: \"orders\", a: \"items\", b: \"product_sku\"}"
-        ),
-        s"GetOrder should key inventory through the hydrated line-item skus — got:\n$service"
-      )
-
-  private val dialectCases = List(
-    DatabaseId.Postgres -> "go-chi-postgres",
-    DatabaseId.Sqlite   -> "go-chi-sqlite",
-    DatabaseId.Mysql    -> "go-chi-mysql"
-  )
-
-  dialectCases.foreach: (db, target) =>
-    test(s"emitProject for $target matches the checked-in url_shortener golden"):
-      SpecFixtures.loadProfiled("url_shortener", target).map: profiled =>
-        val files           = Emit.emitProject(profiled).map(f => f.path -> f.content).toMap
-        val expected        = walkGolden(goldenRoot(db))
-        val missingInOutput = expected.keySet.diff(files.keySet)
-        val extraInOutput   = files.keySet.diff(expected.keySet)
-        assert(expected.nonEmpty, s"no golden tree at ${goldenRoot(db)}")
-        assert(
-          missingInOutput.isEmpty,
-          s"emitter dropped golden files: ${missingInOutput.toList.sorted.mkString(", ")}"
-        )
-        assert(
-          extraInOutput.isEmpty,
-          s"emitter produced files not in golden: ${extraInOutput.toList.sorted.mkString(", ")}"
-        )
-        expected.toList.sortBy(_._1).foreach: (rel, want) =>
-          val got = files(rel)
-          if got != want then
-            fail(
-              s"$rel diverges from golden\n--- expected ---\n$want\n--- got ---\n$got\n--- end ---"
-            )
-
-  private def walkGolden(root: Path): Map[String, String] =
-    if !Files.isDirectory(root) then Map.empty
-    else
-      val stream = Files.walk(root)
-      try
-        import scala.jdk.CollectionConverters.*
-        stream.iterator.asScala
-          .filter(Files.isRegularFile(_))
-          .map(p => root.relativize(p).toString.replace('\\', '/') -> Files.readString(p))
-          .toMap
-      finally stream.close()

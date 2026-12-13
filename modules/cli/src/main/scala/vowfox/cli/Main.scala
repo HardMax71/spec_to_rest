@@ -403,64 +403,40 @@ object Main
       case (true, false)  => cats.data.Validated.valid(Some(true))
       case (false, true)  => cats.data.Validated.valid(Some(false))
       case (false, false) => cats.data.Validated.valid(None)
+    val verification = (
+      model,
+      temperature,
+      maxTokens,
+      noCache,
+      cacheDir,
+      dafnyBin,
+      dafnyTimeout,
+      maxIter,
+      maxCost,
+      maxOutputTokens,
+      escalateTo,
+      hintsTriState
+    ).mapN(SynthVerifyAllOptions.apply)
+    val logger = (verbose, quiet, colorMode).mapN: (v, q, c) =>
+      Logger.fromFlags(verbose = v, quiet = q, color = c)
+
     val verifyCmd: Opts[IO[ExitStatus]] =
       Opts.subcommand(
         "verify",
         "Run the CEGIS loop: generate, dafny-verify, repair until verified"
       ):
-        (
-          specFile,
-          operation,
-          model,
-          temperature,
-          maxTokens,
-          noCache,
-          cacheDir,
-          dafnyBin,
-          dafnyTimeout,
-          maxIter,
-          maxCost,
-          maxOutputTokens,
-          fallbackFlag,
-          escalateTo,
-          hintsTriState,
-          verbose,
-          quiet,
-          colorMode
-        ).mapN: (spec, op, m, t, mt, nc, cd, db, dt, mi, mc, mot, fb, esc, hints, v, q, c) =>
-          Synth.runVerify(
-            spec,
-            SynthVerifyOptions(op, m, t, mt, nc, cd, db, dt, mi, mc, mot, fb, esc, hints),
-            Logger.fromFlags(verbose = v, quiet = q, color = c)
-          )
+        (specFile, operation, verification, fallbackFlag, logger).mapN:
+          (spec, op, opts, fallback, log) =>
+            Synth.runVerify(spec, opts.forOperation(op, fallback), log)
+
     val verifyAllCmd: Opts[IO[ExitStatus]] =
       Opts.subcommand(
         "verify-all",
         "Run the fallback orchestrator across every LLM_SYNTHESIS op and print a synthesis report"
       ):
-        (
-          specFile,
-          model,
-          temperature,
-          maxTokens,
-          noCache,
-          cacheDir,
-          dafnyBin,
-          dafnyTimeout,
-          maxIter,
-          maxCost,
-          maxOutputTokens,
-          escalateTo,
-          hintsTriState,
-          verbose,
-          quiet,
-          colorMode
-        ).mapN: (spec, m, t, mt, nc, cd, db, dt, mi, mc, mot, esc, hints, v, q, c) =>
-          Synth.runVerifyAll(
-            spec,
-            SynthVerifyAllOptions(m, t, mt, nc, cd, db, dt, mi, mc, mot, esc, hints),
-            Logger.fromFlags(verbose = v, quiet = q, color = c)
-          )
+        (specFile, verification, logger).mapN: (spec, opts, log) =>
+          Synth.runVerifyAll(spec, opts, log)
+
     val bodyFile = Opts.option[String](
       "body-file",
       "path to a file holding the Dafny method body to verify and cache"

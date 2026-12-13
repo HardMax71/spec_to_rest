@@ -20,9 +20,12 @@ private[z3] object RegexParser:
     if b.endsWith("$") && !b.endsWith("\\$") then b.dropRight(1) else b
 
   final private class Parser(s: String)(using Label[Option[Z3Regex]]):
-    private def fail(): Nothing      = break(None)
-    private def has(p: Int): Boolean = p < s.length
-    private def at(p: Int): Char     = s.charAt(p)
+    private def fail(): Nothing =
+      break(None)
+    private def has(p: Int): Boolean =
+      p < s.length
+    private def at(p: Int): Char =
+      s.charAt(p)
 
     def alt(p0: Int): (Z3Regex, Int) =
       val (first, p1) = concat(p0)

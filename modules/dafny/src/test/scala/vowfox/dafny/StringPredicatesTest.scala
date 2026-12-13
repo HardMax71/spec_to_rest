@@ -1,7 +1,7 @@
 package vowfox.dafny
 
 import munit.CatsEffectSuite
-import vowfox.convention.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class StringPredicatesTest extends CatsEffectSuite:
 

@@ -38,7 +38,8 @@ final case class TsExpressPostgresTemplates(
 object TsTemplates:
   private val root = s"templates/${TargetKey.frameworkPath(LanguageId.Ts, Express.id)}"
 
-  private def load(rel: String): String = Templates.loadResource(root, rel)
+  private def load(rel: String): String =
+    Templates.loadResource(root, rel)
 
   lazy val tsExpressPostgres: TsExpressPostgresTemplates =
     TsExpressPostgresTemplates(

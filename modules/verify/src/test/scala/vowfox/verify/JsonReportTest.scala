@@ -4,7 +4,7 @@ import cats.effect.IO
 import io.circe.Json
 import io.circe.parser
 import munit.CatsEffectSuite
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Paths

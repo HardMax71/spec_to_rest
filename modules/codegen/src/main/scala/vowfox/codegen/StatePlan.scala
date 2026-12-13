@@ -20,7 +20,8 @@ object StatePlan:
       valueField: Option[ProfiledField],
       isSeq: Boolean = false
   ):
-    def isEntityRow: Boolean = valueField.isEmpty && !isSeq
+    def isEntityRow: Boolean =
+      valueField.isEmpty && !isSeq
 
   final case class ScalarPlan(stateField: String, columnName: String)
 
@@ -31,7 +32,8 @@ object StatePlan:
   ):
     def entityRowRelations: List[RelationPlan] =
       relations.filter(_.isEntityRow).distinctBy(_.entity.entityName)
-    def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
+    def hasState: Boolean =
+      relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
 
   // Persist every nested field on an entity. Hydration of a projected
   // relation, however, only needs the field that supplies its value.
@@ -56,6 +58,45 @@ object StatePlan:
     val nestedEntities: List[ProfiledEntity] = nestedByName.values.toList.sortBy(_.entityName)
     val ownerRels: Set[String] =
       plan.relations.filter(r => nestedRefs(r).nonEmpty).map(_.stateField).toSet
+
+  private[codegen] def bridge(
+      profiled: ProfiledService,
+      scalarField: ProfiledField => Boolean,
+      keySupported: ProfiledField => Boolean,
+      scalarKind: String => Boolean = _ => true
+  ): Either[String, Plan] =
+    import KernelTypes.Kind
+
+    def supports(kind: Option[Kind], nullable: Boolean): Boolean = kind match
+      case Some(Kind.Scalar(base))             => scalarKind(base)
+      case Some(Kind.EnumK(_))                 => true
+      case Some(Kind.SetOf(_) | Kind.SeqOf(_)) => !nullable
+      case Some(Kind.EntitySetOf(name)) =>
+        !nullable && EmitShared.nestedEntity(profiled, name).exists { entity =>
+          entity.fields.forall { field =>
+            KernelTypes.fieldKind(profiled.ir, entity.entityName, field.fieldName) match
+              // Bridge conversions support only one level of entity collections.
+              case Some(Kind.EntitySetOf(_)) => false
+              case nested                    => supports(nested, field.nullable) || scalarField(field)
+          }
+        }
+      case Some(Kind.OptOf(inner)) => inner match
+          case Kind.SetOf(_) | Kind.SeqOf(_) | Kind.EntitySetOf(_) => false
+          case _                                                   => supports(Some(inner), nullable = false)
+      case None => false
+
+    analyze(
+      profiled,
+      fieldSupported = field =>
+        scalarField(field) || profiled.entities.find(_.fields.exists(_ eq field)).exists { owner =>
+          supports(
+            KernelTypes.fieldKind(profiled.ir, owner.entityName, field.fieldName),
+            field.nullable
+          )
+        },
+      keySupported = keySupported,
+      seqSupported = true
+    )
 
   def analyze(
       profiled: ProfiledService,

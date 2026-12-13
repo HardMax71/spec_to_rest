@@ -129,13 +129,9 @@ object Narration:
         parts += s"$pn = ${inp.value.display}"
         inputDisplays += inp.value.display
     }
-    val preEntries = ce.stateRelations.filter(_.side == "pre")
-    preEntries.foreach: rel =>
-      preferredEntry(rel, inputDisplays.toSet).foreach: entry =>
-        val target = entry.value.entityLabel.getOrElse(entry.value.display)
-        ce.entities.find(_.label == target).foreach: ent =>
-          ent.fields.find(_.name == field).foreach: fieldVal =>
-            parts += s"pre(${rel.stateName})[${entry.key.display}].$field = ${fieldVal.value.display}"
+    ce.stateRelations.filter(_.side == "pre").foreach: rel =>
+      preferredField(ce, rel, field, inputDisplays.toSet).foreach: (key, value) =>
+        parts += s"pre(${rel.stateName})[$key].$field = $value"
     ce.stateConstants
       .filter(c => c.side == "pre" && c.stateName == field)
       .foreach: c =>
@@ -153,15 +149,25 @@ object Narration:
         .flatMap(n => ce.inputs.find(_.name == n).map(_.value.display))
         .toSet
     val fromRelations = ce.stateRelations.filter(_.side == "post").iterator.flatMap: rel =>
-      preferredEntry(rel, inputDisplays).iterator.flatMap: entry =>
-        val target = entry.value.entityLabel.getOrElse(entry.value.display)
-        ce.entities.iterator.filter(_.label == target).flatMap: ent =>
-          ent.fields.iterator.filter(_.name == field).map: fieldVal =>
-            s"${rel.stateName}'[${entry.key.display}].$field = ${fieldVal.value.display}"
+      preferredField(ce, rel, field, inputDisplays).map: (key, value) =>
+        s"${rel.stateName}'[$key].$field = $value"
     val fromConstants = ce.stateConstants.iterator
       .filter(c => c.side == "post" && c.stateName == field)
       .map(c => s"$field' = ${c.value.display}")
     fromRelations.nextOption().orElse(fromConstants.nextOption())
+
+  private def preferredField(
+      ce: DecodedCounterExample,
+      rel: DecodedRelation,
+      field: String,
+      inputDisplays: Set[String]
+  ): Option[(String, String)] =
+    for
+      entry  <- preferredEntry(rel, inputDisplays)
+      target  = entry.value.entityLabel.getOrElse(entry.value.display)
+      entity <- ce.entities.find(_.label == target)
+      member <- entity.fields.find(_.name == field)
+    yield entry.key.display -> member.value.display
 
   private def preferredEntry(
       rel: DecodedRelation,

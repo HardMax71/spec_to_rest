@@ -18,10 +18,12 @@ import scala.util.Using
 
 class SolverCrossCheckTest extends CatsEffectSuite:
 
-  override def munitIOTimeout: Duration = 8.minutes
+  override def munitIOTimeout: Duration =
+    8.minutes
 
-  private def log: Logger = Logger.fromFlags(verbose = false, quiet = true)
-  private val devnull     = new PrintStream(OutputStream.nullOutputStream())
+  private def log: Logger =
+    Logger.fromFlags(verbose = false, quiet = true)
+  private val devnull = new PrintStream(OutputStream.nullOutputStream())
   private val alloyJar: String =
     sys.env.getOrElse("ALLOY_JAR", s"${sys.props("user.home")}/.cache/alloy/alloy.jar")
 

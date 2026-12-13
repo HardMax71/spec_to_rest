@@ -29,16 +29,8 @@ private[z3] trait Z3EncodingSupport:
   private[z3] def constFuncFor(info: StateConstInfo, mode: StateMode): String =
     if mode == StateMode.Post then info.funcNamePost else info.funcName
 
-  private[z3] def sortNameOf(s: Z3Sort): String = s match
-    case Z3Sort.Int         => "Int"
-    case Z3Sort.Real        => "Real"
-    case Z3Sort.Bool        => "Bool"
-    case Z3Sort.Uninterp(n) => n
-    case Z3Sort.SetOf(e)    => s"Set_${sortNameOf(e)}"
-    case Z3Sort.OptionOf(e) => s"Option_${sortNameOf(e)}"
-    case Z3Sort.SeqOf(e)    => s"Seq_${sortNameOf(e)}"
-    case Z3Sort.MapOf(k, v) => s"Map_${sortNameOf(k)}_${sortNameOf(v)}"
-    case Z3Sort.Str         => "String"
+  private[z3] def sortNameOf(s: Z3Sort): String =
+    Z3Sort.symbolName(s)
 
   private[z3] def coerceOptionalEquality(
       ctx: TranslateCtx,

@@ -11,8 +11,10 @@ object PartialIndexConventionsTest:
       v: expr
   ): ConventionRuleFull =
     ConventionRuleFull(target, prop, col, parseConventionValue(prop, v), None)
-  private def stringL(s: String): StringLitF = StringLitF(s, None)
-  private def intL(n: Int): IntLitF          = IntLitF(BigInt(n), None)
+  private def stringL(s: String): StringLitF =
+    StringLitF(s, None)
+  private def intL(n: Int): IntLitF =
+    IntLitF(BigInt(n), None)
   private def conv(rs: List[convention_rule]): conventions_decl =
     ConventionsDeclFull(rs, None)
 

@@ -11,7 +11,6 @@ import vowfox.codegen.ExtensionStub
 import vowfox.codegen.HydrationScope
 import vowfox.codegen.KernelTypes
 import vowfox.codegen.OperationContext
-import vowfox.codegen.Pagination
 import vowfox.codegen.RenderContext
 import vowfox.codegen.ScalarOpView
 import vowfox.codegen.ScalarOps
@@ -488,88 +487,61 @@ object EmitTs:
         |$routes};
         |""".stripMargin
 
-  private def tsDbView(database: String, snake: String): TsDbView = database match
-    case "postgres" =>
-      val dv = vowfox.codegen.migration.Postgres.deployment(snake)
-      val recipe = vowfox.codegen.Dsn
-        .postgresRecipe(vowfox.codegen.Dsn.Shape.Url("postgresql"), "?schema=public")
-      TsDbView(
-        provider = "postgresql",
-        appDsn = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
-        appDsnCompose = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
-        nativeAttrs = true,
-        hasDbService = dv.hasDbService,
-        dbImage = dv.dbImage,
-        dbPort = dv.dbPort,
-        dbHealthCmd = dv.dbHealthCmd,
-        dbVolumePath = dv.dbVolumePath,
-        composeEnv = dv.composeEnv,
-        dsnRecipe = Some(recipe)
-      )
-    case "sqlite" =>
-      val dv = vowfox.codegen.migration.Sqlite.deployment(snake)
-      TsDbView(
-        provider = "sqlite",
-        appDsn = s"file:./$snake.db",
-        appDsnCompose = s"file:./$snake.db",
-        nativeAttrs = false,
-        hasDbService = dv.hasDbService,
-        dbImage = dv.dbImage,
-        dbPort = dv.dbPort,
-        dbHealthCmd = dv.dbHealthCmd,
-        dbVolumePath = dv.dbVolumePath,
-        composeEnv = dv.composeEnv,
-        dsnRecipe = None
-      )
-    case "mysql" =>
-      val dv = vowfox.codegen.migration.Mysql.deployment(snake)
-      val recipe =
-        vowfox.codegen.Dsn.mysqlRecipe(vowfox.codegen.Dsn.Shape.Url("mysql"))
-      TsDbView(
-        provider = "mysql",
-        appDsn = vowfox.codegen.Dsn.renderDev(recipe, host = "localhost", snake),
-        appDsnCompose = vowfox.codegen.Dsn.renderDev(recipe, host = "db", snake),
-        nativeAttrs = false,
-        hasDbService = dv.hasDbService,
-        dbImage = dv.dbImage,
-        dbPort = dv.dbPort,
-        dbHealthCmd = dv.dbHealthCmd,
-        dbVolumePath = dv.dbVolumePath,
-        composeEnv = dv.composeEnv,
-        dsnRecipe = Some(recipe)
-      )
-    case other =>
-      throw new RuntimeException(
-        s"No TS database view for '$other' (known: postgres, sqlite, mysql)"
-      )
+  private def tsDbView(database: String, snake: String): TsDbView =
+    import vowfox.codegen.Dsn
+    import vowfox.codegen.migration.Mysql
+    import vowfox.codegen.migration.Postgres
+    import vowfox.codegen.migration.Sqlite
+
+    val (provider, dv, recipe) = database match
+      case "postgres" =>
+        (
+          "postgresql",
+          Postgres.deployment(snake),
+          Some(Dsn.postgresRecipe(Dsn.Shape.Url("postgresql"), "?schema=public"))
+        )
+      case "mysql" =>
+        ("mysql", Mysql.deployment(snake), Some(Dsn.mysqlRecipe(Dsn.Shape.Url("mysql"))))
+      case "sqlite" => ("sqlite", Sqlite.deployment(snake), None)
+      case other =>
+        throw new RuntimeException(
+          s"No TS database view for '$other' (known: postgres, sqlite, mysql)"
+        )
+
+    def dsn(host: String): String =
+      recipe.fold(s"file:./$snake.db")(Dsn.renderDev(_, host, snake))
+
+    TsDbView(
+      provider = provider,
+      appDsn = dsn("localhost"),
+      appDsnCompose = dsn("db"),
+      nativeAttrs = database == "postgres",
+      hasDbService = dv.hasDbService,
+      dbImage = dv.dbImage,
+      dbPort = dv.dbPort,
+      dbHealthCmd = dv.dbHealthCmd,
+      dbVolumePath = dv.dbVolumePath,
+      composeEnv = dv.composeEnv,
+      dsnRecipe = recipe
+    )
 
   private def mergeProfile(
       ctx: RenderContext,
       proj: TsProjectCtx,
       currentEntity: Option[TsEntityCtx] = None
   ): Map[String, Any] =
-    val base = Map[String, Any](
-      "service"           -> proj.service,
-      "packageName"       -> proj.packageName,
-      "profile"           -> ctx.profile,
-      "entities"          -> proj.entities,
-      "needsDecimal"      -> proj.needsDecimal,
-      "needsBuffer"       -> proj.needsBuffer,
-      "db"                -> proj.db,
-      "hasDafny"          -> proj.dafnyKernel.isDefined,
-      "scalarOps"         -> proj.scalarOps,
-      "scalarStateFields" -> ctx.scalarStateFields,
-      "hasScalarOps"      -> ctx.hasScalarOps,
-      "needsJwt"          -> ctx.needsJwt,
-      "authSchemaLines"   -> proj.authSchemaLines,
-      "authConfigLines"   -> proj.authConfigLines,
-      "pagination"        -> Pagination.view,
-      "pins"              -> ctx.pins
+    RenderContext.templateFields(ctx, currentEntity) ++ Map[String, Any](
+      "service"         -> proj.service,
+      "packageName"     -> proj.packageName,
+      "entities"        -> proj.entities,
+      "needsDecimal"    -> proj.needsDecimal,
+      "needsBuffer"     -> proj.needsBuffer,
+      "db"              -> proj.db,
+      "hasDafny"        -> proj.dafnyKernel.isDefined,
+      "scalarOps"       -> proj.scalarOps,
+      "authSchemaLines" -> proj.authSchemaLines,
+      "authConfigLines" -> proj.authConfigLines
     )
-    currentEntity match
-      case Some(e) =>
-        base + ("entity" -> e) + ("entityCtx" -> e)
-      case None => base
 
   private def buildEntityCtx(
       packageName: String,
@@ -1134,43 +1106,8 @@ object EmitTs:
       val scopeLines: List[String] = specOp match
         case None => List("const scope = undefined;")
         case Some(decl) =>
-          val opScopes = HydrationScope.analyze(decl, kernelCtx.ir)
-          val opPlan   = HydrationScope.loadPlan(opScopes)
-          val entries = opScopes.byField.toList
-            .sortBy(_._1)
-            .flatMap { (rel, sc) =>
-              sc match
-                case HydrationScope.Scope.Skip    => None
-                case HydrationScope.Scope.Full    => Some(s"$rel: [{ kind: 'full' }]")
-                case HydrationScope.Scope.Keys(_) =>
-                  // The op's load plan is the authority: a derived source
-                  // whose relation never gains rows degrades there to a full
-                  // load, and the literal must agree with the schedule the
-                  // bridge runs. A persist-only scope keeps an empty keys
-                  // descriptor so the relation stays visible to persistence.
-                  val steps = opPlan.filter(_.relation == rel)
-                  if steps.exists(_.source.isEmpty) then Some(s"$rel: [{ kind: 'full' }]")
-                  else
-                    val sources = steps.flatMap(_.source)
-                    val inputs = sources.collect { case HydrationScope.KeySource.Input(n) =>
-                      accessByName.get(n)
-                    }
-                    if inputs.contains(None) then Some(s"$rel: [{ kind: 'full' }]")
-                    else
-                      val derived = sources.collect {
-                        case HydrationScope.KeySource.FieldOfRows(src, f) =>
-                          s"{ kind: 'fieldOf', src: '$src', field: '$f' }"
-                        case HydrationScope.KeySource.DependentField(src, coll, ef) =>
-                          s"{ kind: 'dependent', src: '$src', collection: '$coll', elem: '$ef' }"
-                        case HydrationScope.KeySource.ValueColumn(src, col) =>
-                          s"{ kind: 'valueCol', src: '$src', column: '$col' }"
-                      }
-                      val keyed =
-                        if inputs.nonEmpty || derived.isEmpty then
-                          List(s"{ kind: 'keys', keys: [${inputs.flatten.mkString(", ")}] }")
-                        else Nil
-                      Some(s"$rel: [${(keyed ::: derived).mkString(", ")}]")
-            }
+          val scopes  = HydrationScope.analyze(decl, kernelCtx.ir)
+          val entries = StateBridgeTs.scopeRenderer.render(scopes, accessByName.get)
           StateBridgeTs.scopeAssign("const scope: HydrationScope = ", entries, margin = 4)
       val outputs     = op.responseFields
       val specOutputs = specOp.map(operOutputs).getOrElse(Nil)

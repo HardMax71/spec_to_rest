@@ -2,10 +2,10 @@ package vowfox.verify.certificates
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.CheckOutcome
 import vowfox.verify.Consistency
 import vowfox.verify.VerificationConfig
-import vowfox.verify.testutil.SpecFixtures
 
 class UnsatCoreTest extends CatsEffectSuite:
 

@@ -2,23 +2,13 @@ package vowfox.testgen
 
 import munit.CatsEffectSuite
 import vowfox.codegen.python.AdminRouter
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.profile.Annotate
 
 class AdminRouterTest extends CatsEffectSuite:
 
-  private def loadProfiled(path: String) =
-    val src = scala.io.Source.fromFile(path).getLines.mkString("\n")
-    Parse.parseSpec(src).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) => Annotate.buildProfiledService(ir, "python-fastapi-postgres")
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
-
   test("router is bearer-guarded via the router-level require_admin dependency"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("from app.security import require_admin"))
       assert(src.contains("dependencies=[Depends(require_admin)]"))
@@ -26,20 +16,20 @@ class AdminRouterTest extends CatsEffectSuite:
       assert(!src.contains("ENABLE_TEST_ADMIN"))
 
   test("router uses async session pattern matching codegen output"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("from sqlalchemy.ext.asyncio import AsyncSession"))
       assert(src.contains("from app.database import get_session"))
       assert(src.contains("session: AsyncSession = Depends(get_session)"))
 
   test("reset endpoint emits one delete per entity"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("await session.execute(delete(UrlMapping))"))
       assert(src.contains("@router.post(\"/reset\", status_code=204)"))
 
   test("state endpoint projects relations to dicts keyed by spec field names"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       // url_shortener: store: ShortCode -> lone LongURL → {row.code: row.url}
       assert(src.contains("\"store\": {row.code: row.url for row in rows}"), s"src=$src")
@@ -52,7 +42,7 @@ class AdminRouterTest extends CatsEffectSuite:
       assert(src.contains("\"base_url\": None"), s"src=$src")
 
   test("safe_counter: reset zeroes the scalar state row, state projects count (#407)"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
+    SynthFixture.raw("safe_counter").map: profiled =>
       val src = AdminRouter.emit(profiled)
       // Reset restores the seeded defaults for the backed scalar
       assert(src.contains("sa_update(ServiceState).values(count=0)"), s"src=$src")
@@ -61,7 +51,7 @@ class AdminRouterTest extends CatsEffectSuite:
       assert(src.contains("from app.models.service_state import ServiceState"), s"src=$src")
 
   test("ecommerce: multi-counter reset wraps values() one seed per line under the ruff limit"):
-    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+    SynthFixture.raw("ecommerce").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("sa_update(ServiceState).values(\n"), s"src=$src")
       assert(src.contains("            next_order_id=1,"), s"src=$src")
@@ -69,12 +59,12 @@ class AdminRouterTest extends CatsEffectSuite:
       assert(overlong.isEmpty, s"overlong lines: ${overlong.mkString("\n")}")
 
   test("entity model imports use snake_case file names matching codegen"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("from app.models.url_mapping import UrlMapping"))
 
   test("_row_to_dict helper is generated and handles datetime"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("def _row_to_dict(row: Any)"))
       assert(src.contains("isinstance(v, datetime)"))
@@ -90,7 +80,7 @@ class AdminRouterTest extends CatsEffectSuite:
   // ---------- M5.9: per-entity seed endpoint emission ----------
 
   test("M5.9: todo_list emits POST /admin/seed/todo with DateTime coercion"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.raw("todo_list").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("@router.post(\"/seed/todo\""), s"src=$src")
       assert(src.contains("async def seed_todo("), s"src=$src")
@@ -102,26 +92,26 @@ class AdminRouterTest extends CatsEffectSuite:
       assert(src.contains("return {\"id\": obj.id}"), s"src=$src")
 
   test("order seeds normalize offset timestamps to naive UTC for asyncpg"):
-    loadProfiled("fixtures/spec/ecommerce.spec").map: profiled =>
+    SynthFixture.raw("ecommerce").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("""payload["shipped_at"] = _parse_iso(payload["shipped_at"])"""))
       assert(src.contains("if parsed.tzinfo is None:\n        return parsed"))
       assert(src.contains("parsed.astimezone(timezone.utc).replace(tzinfo=None)"))
 
   test("M5.9: seed endpoint inherits the router-level require_admin guard"):
-    loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
+    SynthFixture.raw("todo_list").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(src.contains("async def seed_todo"), s"src=$src")
       assert(src.contains("dependencies=[Depends(require_admin)]"), s"src=$src")
       assert(!src.contains("_check_enabled"), "per-request checks were replaced by the dependency")
 
   test("M5.9: url_shortener (no transitions) emits NO seed endpoint"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
+    SynthFixture.raw("url_shortener").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(!src.contains("/seed/"), s"unexpected seed endpoint; src=$src")
 
   test("M5.9: safe_counter (no entities, no transitions) emits NO seed endpoint"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
+    SynthFixture.raw("safe_counter").map: profiled =>
       val src = AdminRouter.emit(profiled)
       assert(!src.contains("/seed/"), s"unexpected seed endpoint; src=$src")
 
@@ -157,19 +147,14 @@ class AdminRouterTest extends CatsEffectSuite:
          |  }
          |}
          |""".stripMargin
-    Parse.parseSpec(spec).flatMap:
-      case Right(parsed) =>
-        Builder.buildIR(parsed.tree).map:
-          case Right(ir) =>
-            val profiled = Annotate.buildProfiledService(ir, "python-fastapi-postgres")
-            val src      = AdminRouter.emit(profiled)
-            assert(
-              src.contains("payload[\"at\"] = _parse_iso(payload[\"at\"])"),
-              s"alias of DateTime needs _parse_iso coercion; src=$src"
-            )
-            assert(
-              src.contains("payload[\"opt_at\"] = _parse_iso(payload[\"opt_at\"])"),
-              s"Option[alias of DateTime] needs _parse_iso coercion; src=$src"
-            )
-          case Left(err) => fail(s"build error: $err")
-      case Left(err) => fail(s"parse error: $err")
+    SpecFixtures.buildFromSource("date aliases", spec).map: ir =>
+      val profiled = Annotate.buildProfiledService(ir, "python-fastapi-postgres")
+      val src      = AdminRouter.emit(profiled)
+      assert(
+        src.contains("payload[\"at\"] = _parse_iso(payload[\"at\"])"),
+        s"alias of DateTime needs _parse_iso coercion; src=$src"
+      )
+      assert(
+        src.contains("payload[\"opt_at\"] = _parse_iso(payload[\"opt_at\"])"),
+        s"Option[alias of DateTime] needs _parse_iso coercion; src=$src"
+      )

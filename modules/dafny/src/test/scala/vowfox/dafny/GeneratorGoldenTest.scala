@@ -2,7 +2,7 @@ package vowfox.dafny
 
 import cats.effect.IO
 import munit.CatsEffectSuite
-import vowfox.convention.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Path as JPath
@@ -21,17 +21,9 @@ class GeneratorGoldenTest extends CatsEffectSuite:
         result = Generator.generate(ir)
         emitted = result.fold(
                     err => fail(s"Generator failed for $name: ${err.message}"),
-                    _.text.stripSuffix("\n")
+                    _.text
                   )
-        golden <- IO.blocking(Files.readString(goldenDir.resolve(s"$name.dfy")).stripSuffix("\n"))
-        _ <-
-          if emitted == golden then IO.unit
-          else
-            IO.blocking {
-              val diffPath = Files.createTempFile(s"scala-dafny-$name-", ".dfy")
-              Files.writeString(diffPath, emitted)
-              fail(s"Dafny mismatch for $name; Scala output written to $diffPath")
-            }
+        _ <- SpecFixtures.checkGolden(goldenDir.resolve(s"$name.dfy"), emitted)
       yield ()
 
   test("executable email examples match the generated predicates"):

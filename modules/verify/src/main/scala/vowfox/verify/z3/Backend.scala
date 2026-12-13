@@ -51,7 +51,8 @@ final case class SmokeCheckResult(
 
 object WasmBackend:
 
-  def apply(): WasmBackend = new WasmBackend()
+  def apply(): WasmBackend =
+    new WasmBackend()
 
   def make: Resource[IO, WasmBackend] =
     make(IO.blocking(WasmBackend())): backend =>
@@ -68,7 +69,8 @@ final class WasmBackend:
 
   private val ctx: Context = new Context()
 
-  def close(): Unit = ctx.close()
+  def close(): Unit =
+    ctx.close()
 
   def check(
       script: Z3Script,

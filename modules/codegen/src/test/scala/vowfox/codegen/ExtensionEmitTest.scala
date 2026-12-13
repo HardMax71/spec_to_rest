@@ -29,47 +29,37 @@ class ExtensionEmitTest extends CatsEffectSuite:
         .map(_.content)
         .getOrElse(fail(s"$target did not emit $path"))
 
-  test("python main.py imports register_extensions and calls it before include_router"):
-    emittedContent("python-fastapi-postgres", "app/main.py").map: main =>
-      assert(
-        main.contains("from app.extensions import register as register_extensions"),
-        s"main.py must import extension register; got:\n$main"
-      )
-      val registerIdx  = main.indexOf("register_extensions(app)")
-      val firstInclude = main.indexOf("app.include_router(")
-      assert(registerIdx >= 0, s"main.py must call register_extensions(app); got:\n$main")
-      assert(firstInclude >= 0, s"main.py must call include_router; got:\n$main")
-      assert(
-        registerIdx < firstInclude,
-        s"register_extensions must run BEFORE include_router (got register@$registerIdx vs include@$firstInclude):\n$main"
-      )
-
-  test("go main.go calls extensions.Register before any spec-derived route registration"):
-    emittedContent("go-chi-postgres", "cmd/server/main.go").map: main =>
-      assert(
-        main.contains("/internal/extensions\""),
-        s"main.go must import extensions package; got:\n$main"
-      )
-      val registerIdx = main.indexOf("extensions.Register(r, db)")
-      val healthIdx   = main.indexOf("r.Get(\"/health\"")
-      assert(registerIdx >= 0, s"main.go must call extensions.Register; got:\n$main")
-      assert(healthIdx >= 0, s"main.go must register /health; got:\n$main")
-      assert(
-        registerIdx < healthIdx,
-        s"extensions.Register must run BEFORE any route — chi panics on late r.Use (got register@$registerIdx vs /health@$healthIdx):\n$main"
-      )
-
-  test("ts app.ts calls registerExtensions before mountRoutes"):
-    emittedContent("ts-express-postgres", "src/app.ts").map: app =>
-      assert(
-        app.contains("from './extensions/index.js'"),
-        s"app.ts must import registerExtensions; got:\n$app"
-      )
-      val registerIdx = app.indexOf("registerExtensions(app)")
-      val mountIdx    = app.indexOf("mountRoutes(app)")
-      assert(registerIdx >= 0, s"app.ts must call registerExtensions(app); got:\n$app")
-      assert(mountIdx >= 0, s"app.ts must call mountRoutes(app); got:\n$app")
-      assert(
-        registerIdx < mountIdx,
-        s"registerExtensions must run BEFORE mountRoutes so user middleware wraps generated routes (got register@$registerIdx vs mount@$mountIdx):\n$app"
-      )
+  List(
+    (
+      "python main.py imports register_extensions and calls it before include_router",
+      "python-fastapi-postgres",
+      "app/main.py",
+      "from app.extensions import register as register_extensions",
+      "register_extensions(app)",
+      "app.include_router("
+    ),
+    (
+      "go main.go calls extensions.Register before any spec-derived route registration",
+      "go-chi-postgres",
+      "cmd/server/main.go",
+      "/internal/extensions\"",
+      "extensions.Register(r, db)",
+      "r.Get(\"/health\""
+    ),
+    (
+      "ts app.ts calls registerExtensions before mountRoutes",
+      "ts-express-postgres",
+      "src/app.ts",
+      "from './extensions/index.js'",
+      "registerExtensions(app)",
+      "mountRoutes(app)"
+    )
+  ).foreach: (name, target, path, extensionImport, register, route) =>
+    test(name):
+      emittedContent(target, path).map: main =>
+        assert(main.contains(extensionImport), s"$path must import $extensionImport\n$main")
+        val registered = main.indexOf(register)
+        val mounted    = main.indexOf(route)
+        assert(registered >= 0, s"$path must call $register\n$main")
+        assert(mounted >= 0, s"$path must call $route\n$main")
+        assert(registered < mounted, s"$register must run before $route in $path\n$main")

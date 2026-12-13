@@ -63,7 +63,8 @@ final case class SynthVerifyOptions(
     escalateTo: List[String] = Nil,
     withHints: Option[Boolean] = None
 ):
-  def hintsEnabled: Boolean = withHints.getOrElse(fallback)
+  def hintsEnabled: Boolean =
+    withHints.getOrElse(fallback)
 
 final case class SynthAcceptOptions(
     operation: String,
@@ -89,7 +90,26 @@ final case class SynthVerifyAllOptions(
     escalateTo: List[String] = Nil,
     withHints: Option[Boolean] = None
 ):
-  def hintsEnabled: Boolean = withHints.getOrElse(true)
+  private[cli] def forOperation(name: String, fallback: Boolean): SynthVerifyOptions =
+    SynthVerifyOptions(
+      name,
+      model,
+      temperature,
+      maxTokens,
+      noCache,
+      cacheDir,
+      dafnyBin,
+      dafnyTimeoutSec,
+      maxIter,
+      maxCostUsd,
+      maxOutputTokens,
+      fallback,
+      escalateTo,
+      withHints
+    )
+
+  def hintsEnabled: Boolean =
+    withHints.getOrElse(true)
 
 object Synth:
 
@@ -526,20 +546,8 @@ object Synth:
       maxCostUsd = opts.maxCostUsd,
       maxOutputTokens = opts.maxOutputTokens
     )
-    val verifyOpts = SynthVerifyOptions(
-      operation = "",
-      model = opts.model,
-      temperature = opts.temperature,
-      maxTokens = opts.maxTokens,
-      noCache = opts.noCache,
-      cacheDir = opts.cacheDir,
-      dafnyBin = opts.dafnyBin,
-      dafnyTimeoutSec = opts.dafnyTimeoutSec,
-      maxIter = opts.maxIter,
-      maxCostUsd = opts.maxCostUsd,
-      maxOutputTokens = opts.maxOutputTokens
-    )
-    val ladder = modelLadder(opts.model, opts.escalateTo)
+    val verifyOpts = opts.forOperation("", fallback = false)
+    val ladder     = modelLadder(opts.model, opts.escalateTo)
     val resources =
       for
         provider  <- routerResource(ladder)

@@ -148,7 +148,7 @@ lazy val parser = (project in file("modules/parser"))
 
 lazy val convention = (project in file("modules/convention"))
   .settings(noTestWarts *)
-  .dependsOn(ir, parser % Test)
+  .dependsOn(ir, parser % "test->test")
   .settings(
     name := "vowfox-convention",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
@@ -159,10 +159,10 @@ lazy val convention = (project in file("modules/convention"))
 // `Builtins` likewise live in `ir` (the foundation), not `convention`. `Schema`/
 // `Classify` deliberately stay in `convention` — moving them would create a
 // `profile`/`codegen` dependency cycle. Main deps are `ir` only; the golden tests
-// reuse convention's `SpecFixtures` in test scope.
+// reuse the parser's `SpecFixtures` in test scope.
 lazy val dafny = (project in file("modules/dafny"))
   .settings(noTestWarts *)
-  .dependsOn(ir, convention % "test->test")
+  .dependsOn(ir, parser % "test->test")
   .settings(
     name := "vowfox-dafny",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
@@ -170,7 +170,7 @@ lazy val dafny = (project in file("modules/dafny"))
 
 lazy val lint = (project in file("modules/lint"))
   .settings(noTestWarts *)
-  .dependsOn(ir, convention, parser % Test)
+  .dependsOn(ir, convention, parser % "test->test")
   .settings(
     name := "vowfox-lint",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
@@ -178,7 +178,7 @@ lazy val lint = (project in file("modules/lint"))
 
 lazy val profile = (project in file("modules/profile"))
   .settings(noTestWarts *)
-  .dependsOn(ir, convention, parser % Test)
+  .dependsOn(ir, convention, parser % "test->test")
   .settings(
     name := "vowfox-profile",
     libraryDependencies ++= commonMainDeps ++ commonTestDeps
@@ -186,7 +186,7 @@ lazy val profile = (project in file("modules/profile"))
 
 lazy val verify = (project in file("modules/verify"))
   .settings(noTestWarts *)
-  .dependsOn(ir, parser % Test)
+  .dependsOn(ir, parser % "test->test")
   .settings(
     name := "vowfox-verify",
     libraryDependencies ++= Seq(
@@ -198,7 +198,7 @@ lazy val verify = (project in file("modules/verify"))
 
 lazy val codegen = (project in file("modules/codegen"))
   .settings(noTestWarts *)
-  .dependsOn(ir, convention, profile, parser % Test)
+  .dependsOn(ir, convention, profile, parser % "test->test")
   .settings(
     name := "vowfox-codegen",
     libraryDependencies ++= Seq(
@@ -229,10 +229,13 @@ lazy val synth = (project in file("modules/synth"))
 
 lazy val testgen = (project in file("modules/testgen"))
   .settings(noTestWarts *)
-  .dependsOn(ir, convention, profile, codegen, parser % Test)
+  .dependsOn(ir, convention, profile, codegen, parser % "test->test")
   .settings(
     name := "vowfox-testgen",
-    libraryDependencies ++= commonMainDeps ++ commonTestDeps
+    libraryDependencies ++= Seq(
+      "io.circe" %% "circe-core"   % circeVersion,
+      "io.circe" %% "circe-parser" % circeVersion % Test
+    ) ++ commonMainDeps ++ commonTestDeps
   )
 
 lazy val bench = (project in file("modules/bench"))
@@ -326,7 +329,9 @@ lazy val arch = (project in file("modules/arch"))
     coverageEnabled := false,
     libraryDependencies ++= Seq(
       slf4jApi               % Test,
-      "com.tngtech.archunit" % "archunit" % "1.3.0" % Test
+      "com.tngtech.archunit" % "archunit"     % "1.3.0"  % Test,
+      "org.scalameta"       %% "scalameta"    % "4.15.2" % Test,
+      "org.apache.commons"   % "commons-text" % "1.15.0" % Test
     ) ++ commonMainDeps ++ commonTestDeps
   )
 
@@ -350,3 +355,5 @@ lazy val root = (project in file("."))
     name           := "vowfox-root",
     publish / skip := true
   )
+
+addCommandAlias("sourceQuality", "arch/Test/runMain vowfox.arch.SourceQuality")

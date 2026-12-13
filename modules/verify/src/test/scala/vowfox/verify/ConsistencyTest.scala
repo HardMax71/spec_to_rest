@@ -2,7 +2,7 @@ package vowfox.verify
 
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.SpanT
-import vowfox.verify.testutil.SpecFixtures
+import vowfox.parser.testutil.SpecFixtures
 
 class ConsistencyTest extends CatsEffectSuite:
 

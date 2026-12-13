@@ -28,8 +28,10 @@ object UnusedEntity extends LintPass:
   private def referencedNames(ir: service_ir): Set[String] =
     val acc = scala.collection.mutable.Set.empty[String]
 
-    def addExpr(e: expr): Unit      = acc ++= collectExprNames(e)
-    def addType(t: type_expr): Unit = acc ++= collectTypeNames(t)
+    def addExpr(e: expr): Unit =
+      acc ++= collectExprNames(e)
+    def addType(t: type_expr): Unit =
+      acc ++= collectTypeNames(t)
 
     irStateFields(ir).foreach(sf => addType(stfType(sf)))
 

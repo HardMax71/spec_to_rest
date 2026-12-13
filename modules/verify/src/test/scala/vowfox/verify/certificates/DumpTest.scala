@@ -4,9 +4,9 @@ import cats.effect.IO
 import cats.effect.Resource
 import io.circe.parser
 import munit.CatsEffectSuite
+import vowfox.parser.testutil.SpecFixtures
 import vowfox.verify.Consistency
 import vowfox.verify.VerificationConfig
-import vowfox.verify.testutil.SpecFixtures
 
 import java.nio.file.Files
 import java.nio.file.Path

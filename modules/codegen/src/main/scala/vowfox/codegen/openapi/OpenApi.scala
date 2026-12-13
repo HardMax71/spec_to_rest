@@ -1,6 +1,7 @@
 package vowfox.codegen.openapi
 
 import vowfox.codegen.AdminModel
+import vowfox.codegen.JavaValues
 import vowfox.codegen.OperationContext
 import vowfox.codegen.Pagination
 import vowfox.codegen.ScalarOpView
@@ -14,8 +15,6 @@ import vowfox.ir.idx
 import vowfox.profile.ProfiledEntity
 import vowfox.profile.ProfiledOperation
 import vowfox.profile.ProfiledService
-
-import scala.jdk.CollectionConverters.*
 
 final case class SchemaObject(
     `type`: Option[List[String]] = None,
@@ -75,7 +74,8 @@ private[openapi] object SchemaObjectAdapter:
     case ls: vowfox.ir.generated.VowfoxGenerated.SOBSchema => SOBSchema(fromLifted(ls.a))
     case lb: vowfox.ir.generated.VowfoxGenerated.SOBBool   => SOBBool(lb.a)
 
-  private def asInt(i: BigInt): Int = i.toInt
+  private def asInt(i: BigInt): Int =
+    i.toInt
 
   private def decimalToDouble(d: decimal_lit): Double = d match
     case DecimalLit(m, e) =>
@@ -757,7 +757,7 @@ object Paths:
     )
 
 @SuppressWarnings(Array("org.wartremover.warts.Null"))
-object OpenApi:
+object OpenApi extends JavaValues:
 
   def buildOpenApiDocument(profiled: ProfiledService): OpenApiDocument =
     val idx = profiled.ir.idx
@@ -835,36 +835,13 @@ object OpenApi:
   private def customRepresenter: org.yaml.snakeyaml.representer.Representer =
     new org.yaml.snakeyaml.representer.Representer(dumperOptions)
 
-  private def toJava(v: Any): Option[AnyRef] = Option(v).flatMap {
-    case _: None.type         => None
-    case Some(x)              => toJava(x)
-    case s: String            => Some(s)
-    case b: Boolean           => Some(java.lang.Boolean.valueOf(b))
-    case i: Int               => Some(java.lang.Integer.valueOf(i))
-    case l: Long              => Some(java.lang.Long.valueOf(l))
-    case d: Double            => Some(java.lang.Double.valueOf(d))
-    case n: java.lang.Number  => Some(n)
-    case b: java.lang.Boolean => Some(b)
-    case m: Map[?, ?] =>
-      val out = new java.util.LinkedHashMap[String, AnyRef]()
-      m.foreach: (k, v) =>
-        toJava(v).foreach(ja => out.put(k.toString, ja))
-      Some(out)
-    case xs: Iterable[?] => Some(xs.flatMap(toJava).toList.asJava)
-    case SOBSchema(s)    => toJava(s)
-    case SOBBool(b)      => Some(java.lang.Boolean.valueOf(b))
-    case p: Product =>
-      val out = new java.util.LinkedHashMap[String, AnyRef]()
-      p.productElementNames.toList.zip(p.productIterator.toList).foreach: (k, value) =>
-        if !shouldSkip(k) then toJava(value).foreach(ja => out.put(mapKeyName(k), ja))
-      Some(out)
-    case x: AnyRef => Some(x)
-    case other     => Some(other.toString)
-  }
+  override protected def productValue(value: Product): Option[AnyRef] = value match
+    case SOBSchema(schema) => toJava(schema)
+    case SOBBool(flag)     => Some(java.lang.Boolean.valueOf(flag))
+    case other             => super.productValue(other)
 
-  // SchemaObject has includeNullInEnum which is an internal flag — not a YAML field
-  private def shouldSkip(key: String): Boolean =
-    key == "includeNullInEnum"
+  override protected def productKey(key: String): Option[String] =
+    Option.unless(key == "includeNullInEnum")(mapKeyName(key))
 
   // Map internal Scala identifiers to proper OpenAPI YAML keys
   private def mapKeyName(scalaKey: String): String = scalaKey match
