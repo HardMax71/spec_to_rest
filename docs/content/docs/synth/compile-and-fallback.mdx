@@ -25,6 +25,53 @@ needs, checks its guards and writes changes back. Review this boundary
 separately. A missing row, a conversion error or a concurrent write can
 change what the handler does.
 
+## Read the implementation report
+
+A successful spec check tells you whether the checks passed. To see which
+operations clients can call, read the line for each handler after `compile`.
+
+| Result | What the handler does |
+| --- | --- |
+| `direct` | Runs generated code, such as a row lookup or a guarded counter update. |
+| `verified` | Calls a translated method whose assembled proof passed. |
+| `skeleton` | Calls an unverified placeholder that can halt. |
+| `stub` | Has no implementation. The line explains why. |
+
+For example, the strategy for a list operation can suggest synthesis while
+the target already has a working list route. The report uses the effective
+route. A direct route still needs conformance testing, especially when the
+spec requires more than the standard database operation.
+
+Pass `--require-implemented` in CI to reject stubs and skeletons before
+writing project files. This also catches a verified method the target
+cannot bind. It cannot certify the adapter, transaction or deployment.
+
+## Request missing bodies
+
+Ordinary compilation works offline. `--with-synthesis` reads a local cache.
+Only `--synthesize-missing` asks the configured provider for new bodies
+during compilation. That sends the operation and surrounding Dafny context
+to the provider and can incur charges. Use an approved spec and model.
+
+```bash
+vowfox compile --framework fastapi --db sqlite --out library \
+  --synthesize-missing --synthesis-cache-dir .cache \
+  --max-iter 3 --max-tokens 4096 --max-output-tokens 12000 \
+  --cost-cap-usd 1 --require-implemented library-loans.spec
+```
+
+This applies the [synthesis budgets](/synth/cli#limits) across the remaining
+operations. The request size and iterations per strategy have separate
+limits. The runner skips direct routes, unsupported transformations and
+verified cache entries. It checks generated bodies with Dafny, then loads
+the cache and checks the assembled program. Stored candidates survive a
+failed build. Review the cache before sharing it.
+
+To preview the result without further requests, replace
+`--synthesize-missing` with `--with-synthesis --dry-run`.
+A timeout, an unsupported state mapping or a hard proof may still need a
+handwritten implementation.
+
 ## Check the cache inputs
 
 The [cache key](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/vowfox/synth/Cache.scala)
@@ -77,8 +124,8 @@ The model may have stayed the same.
 
 ## Missing bodies and skeletons
 
-By default a missing verified body for an eligible operation stops synthesis
-compilation. Operations the translator cannot represent can still be left
+When loading bodies, a cache miss stops compilation for operations that
+need a body and have a supported translation. Direct handlers can still run. Operations the translator cannot represent can still be left
 as stubs. Read the warnings.
 
 | Option | Consequence |
