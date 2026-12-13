@@ -420,12 +420,51 @@ Each property applies to a specific target kind.
 <TypeTable
   type={{
     http_method: { type: 'enum', description: 'GET, POST, PUT, PATCH or DELETE.' },
+    idempotency_key: { type: 'Bool', description: 'Accept a retry key on a supported authenticated create or delete. Off by default.' },
     http_path: { type: 'string', description: 'Start with a slash. Each {param} must name an input.' },
     http_status_success: { type: 'int', description: 'Override the success status. The checker accepts integers from 100 to 599.' },
     http_header: { type: 'expression', description: 'Qualify with a header name, as in Resolve.http_header "Location" = output.url.' },
     test_strategy: { type: 'enum', description: 'Choose "live" or "redacted" for an operation input, as in Borrow.reader.test_strategy = "live".' },
   }}
 />
+
+### Retrying a write
+
+A laptop loses its connection after the library records a loan. The client
+cannot tell whether the write committed. Enable retries in the service's
+`conventions` block and send the same `Idempotency-Key` on both attempts.
+
+```text
+CreateLoan.idempotency_key = true
+DeleteLoan.idempotency_key = true
+```
+
+The [lending example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/keyed_loans.spec)
+uses one JWT bearer scheme. Each request must authenticate. A keyed request
+also needs a nonempty string subject. The issuer, subject, operation and key
+identify a retry. Refreshing a token with the same issuer and subject keeps
+the same scope. A different caller can use the same key independently.
+
+Use one header containing 1 to 128 visible ASCII characters without spaces.
+Omit it for an ordinary request. The server compares the HTTP method, path
+and parsed JSON, ignoring object key order. For 24 hours after the first
+successful claim, an identical request gets the saved result, even if the
+loan has since changed. Reusing the key with different input returns 409.
+After expiry, another request can claim the key and write again.
+
+FastAPI supports direct entity creates and deletes with SQLite 3.35 or
+later and PostgreSQL. Creates need a database-generated ID. Omit the
+`id` field in the entity so the database assigns one. Run the generated
+migration before serving requests.
+The database [claims the key](https://www.sqlite.org/lang_upsert.html)
+and saves the reply in the same transaction as the write. Concurrent
+duplicates wait for that transaction. If a timeout or failed write rolls it
+back, retry with the same key. A committed result survives a restart.
+
+Treat `vowfox_idempotency` as application data. It contains response bodies
+and hashes of the scope and input. Reusing an expired key replaces its row.
+Schedule cleanup for expired keys you no longer use. The generated test
+reset clears the table.
 
 ### Entity properties
 

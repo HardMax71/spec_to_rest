@@ -135,9 +135,13 @@ class {{entity.entityName}}Service:
 {{/each}}
         )
         self._session.add(row)
+{{#if this.idempotencyKey}}
+        await self._session.flush()
+{{else}}
         # Commit before responding: the teardown commit can land after the
         # response, racing a client's immediate read-back.
         await self._session.commit()
+{{/if}}
         await self._session.refresh(row)
         return {{../entity.readSchemaName}}.model_validate(row)
 {{else if (eq this.routeKind "read")}}    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> {{../entity.readSchemaName}} | None:
@@ -156,7 +160,9 @@ class {{entity.entityName}}Service:
         result = await self._session.execute(
             sa_delete({{../entity.modelClassName}}).where({{../entity.modelClassName}}.{{this.modelLookupColumn}} == {{this.pathParamName}})
         )
+{{#unless this.idempotencyKey}}
         await self._session.commit()
+{{/unless}}
         return cast("CursorResult[Any]", result).rowcount > 0
 {{else if (eq this.routeKind "redirect")}}    async def {{this.handlerName}}(self{{#if this.pathParamSignature}}, {{this.pathParamSignature}}{{/if}}) -> str:
         raise NotImplementedError(

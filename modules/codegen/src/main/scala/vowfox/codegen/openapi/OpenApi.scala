@@ -507,8 +507,20 @@ object Paths:
       entity: ProfiledEntity,
       ctx: BuildContext
   ): OperationObject =
-    val routeKind     = OperationContext.from(op, entity).initialRouteKind
-    val baseParams    = buildParameters(op, ctx)
+    val routeKind = OperationContext.from(op, entity).initialRouteKind
+    val keyHeader = Option.when(op.idempotencyKey)(ParameterObject(
+      "Idempotency-Key",
+      "header",
+      false,
+      Some("Retry the same request for up to 24 hours within this operation and JWT subject."),
+      SchemaObject(
+        `type` = Some(List("string")),
+        minLength = Some(1),
+        maxLength = Some(128),
+        pattern = Some("^[!-~]+$")
+      )
+    ))
+    val baseParams    = buildParameters(op, ctx) ++ keyHeader
     val declaredNames = baseParams.map(_.name).toSet
     val parameters =
       baseParams ++ paginationParameters(routeKind).filterNot(p => declaredNames.contains(p.name))
@@ -647,6 +659,10 @@ object Paths:
     val success   = buildSuccessResponse(op, entity, routeKind)
     val responses = collection.mutable.LinkedHashMap.empty[String, ResponseObject]
     responses(status) = success
+    if op.idempotencyKey then
+      responses("400") = errorResponseRef("Duplicate Idempotency-Key")
+      responses("401") = errorResponseRef("Missing or invalid caller identity")
+      responses("409") = errorResponseRef("Key reused with different input")
 
     val hasPathParam = op.endpoint.pathParams.nonEmpty
     val isKindNeeds404 = op.kind match

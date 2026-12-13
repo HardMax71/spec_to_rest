@@ -88,9 +88,10 @@ object Compile:
           IO.delay(log.warn("proceeding without verification (--ignore-verify)"))
             .as(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sourceFiles)
-      gate.flatMap:
-        case ok if ok == ExitStatus.Ok && vowfox.ir.RelationClosure.firstUse(ir).isDefined =>
-          Check.generationError(specFile, log)
+      gate.flatMap {
+        case ExitStatus.Ok => Check.generationGate(ir, opts.target, specFile, log)
+        case failed        => IO.pure(failed)
+      }.flatMap:
         case ok if ok == ExitStatus.Ok =>
           val strictGate =
             if opts.withTests && opts.strictStrategies then

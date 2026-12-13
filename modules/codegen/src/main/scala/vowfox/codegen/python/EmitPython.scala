@@ -102,6 +102,7 @@ final private case class EnrichedOperation(
     operationName: String,
     handlerName: String,
     routeThroughKernel: Boolean,
+    idempotencyKey: Boolean,
     kind: String,
     method: String,
     path: String,
@@ -191,6 +192,8 @@ object EmitPython:
     files += EmittedFile("app/config.py", engine.renderAny(templates.config, ctx))
     files += EmittedFile("app/security.py", SecurityPython.emit(profiled))
     files += EmittedFile("app/database.py", engine.renderAny(templates.database, ctx))
+    if profiled.operations.exists(_.idempotencyKey) then
+      files += EmittedFile("app/idempotency.py", templates.idempotency)
     files += EmittedFile("app/redaction.py", engine.renderAny(templates.redaction, ctx))
     files += EmittedFile(
       "app/pagination.py",
@@ -891,6 +894,7 @@ object EmitPython:
       operationName = op.operationName,
       handlerName = op.handlerName,
       routeThroughKernel = dafnyMethodFinal.isDefined,
+      idempotencyKey = op.idempotencyKey,
       kind = kindName,
       method = method,
       path = endpoint.path,
@@ -1092,11 +1096,16 @@ object EmitPython:
           i.module -> s"from ${i.module} import ${i.names.mkString(", ")}"
         )).sortBy(_._1).map(_._2)
 
+    val keyed = operations.exists(_.idempotencyKey)
     val fastapiNames = List(
       Some("APIRouter"),
       Option.when(operations.nonEmpty)("Depends"),
-      Option.when(kinds.contains("read") || kinds.contains("delete"))("HTTPException"),
+      Option.when(kinds.contains("read") || operations.exists(o =>
+        !o.idempotencyKey && o.routeKind == "delete"
+      ))("HTTPException"),
+      Option.when(keyed)("Header"),
       Option.when(needsAnnotated)("Path"),
+      Option.when(keyed)("Request"),
       Option.when(kinds.contains("delete"))("Response")
     ).flatten
     val thirdParty =
@@ -1112,6 +1121,7 @@ object EmitPython:
     val snake    = Naming.toSnakeCase(entity.entityName)
     val firstParty =
       Option.when(operations.nonEmpty)("from app.database import get_session").toList :::
+        Option.when(keyed)("from app.idempotency import run_once").toList :::
         Option.when(kinds.contains("list"))("from app.pagination import Pagination").toList :::
         (if schemaSet.nonEmpty then
            List(

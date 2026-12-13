@@ -4,7 +4,19 @@ router = APIRouter(tags=["{{snake_case entity.entityName}}"])
 
 {{#each entityOperations}}
 
+{{#if this.idempotencyKey}}
+@router.{{this.method}}(
+    "{{this.path}}",
+    status_code={{this.successStatus}},
+    responses={
+        400: {"description": "Duplicate Idempotency-Key"},
+        401: {"description": "Missing or invalid caller identity"},
+        409: {"description": "Key reused with different input"},
+    },
+)
+{{else}}
 @router.{{this.method}}("{{this.path}}", status_code={{this.successStatus}}{{#if this.authDependency}}, dependencies=[Depends({{this.authDependency}})]{{/if}})
+{{/if}}
 async def {{this.handlerName}}(
 {{#each this.pathParamsWithTypes}}
     {{this.name}}: {{this.routerType}},
@@ -18,10 +30,30 @@ async def {{this.handlerName}}(
 {{#if (eq this.routeKind "list")}}{{#unless this.routeThroughKernel}}
     pagination: Pagination = Depends(),
 {{/unless}}{{/if}}
+{{#if this.idempotencyKey}}
+    request: Request,
+    claims: dict[str, object] = Depends({{this.authDependency}}),
+    idempotency_key: str | None = Header(
+        default=None, min_length=1, max_length=128, pattern=r"^[!-~]+$"
+    ),
+{{/if}}
     session: AsyncSession = Depends(get_session),
 ) -> {{this.responseAnnotation}}:
     svc = {{../entity.entityName}}Service(session)
-{{#if (eq this.routeKind "list")}}
+{{#if this.idempotencyKey}}
+{{#if (eq this.routeKind "delete")}}
+    await run_once(
+        session, request, claims, idempotency_key, "{{this.operationName}}", bool,
+        lambda: svc.{{this.handlerName}}({{this.serviceCallArgs}}),
+    )
+    return Response(status_code={{this.successStatus}})
+{{else}}
+    return await run_once(
+        session, request, claims, idempotency_key, "{{this.operationName}}", {{this.responseAnnotation}},
+        lambda: svc.{{this.handlerName}}({{this.serviceCallArgs}}),
+    )
+{{/if}}
+{{else if (eq this.routeKind "list")}}
     return await svc.{{this.handlerName}}(limit=pagination.limit, offset=pagination.offset)
 {{else if (eq this.routeKind "read")}}    result = await svc.{{this.handlerName}}({{this.serviceCallArgs}})
     if result is None:

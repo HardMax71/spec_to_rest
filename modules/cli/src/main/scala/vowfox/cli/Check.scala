@@ -31,13 +31,23 @@ object Check:
         )
       }.as(ExitStatus.Ok)
 
-  private[cli] def generationError(
+  private[cli] def generationGate(
+      ir: ServiceIRFull,
+      target: String,
       specFile: String,
       log: Logger
   ): IO[ExitStatus] =
-    IO.delay(log.error(s"$specFile: ${vowfox.ir.RelationClosure.unsupported}")).as(
-      ExitStatus.Translator
-    )
+    val failure = if vowfox.ir.RelationClosure.firstUse(ir).isDefined then
+      Some(vowfox.ir.RelationClosure.unsupported)
+    else if vowfox.convention.Idempotency.operations(ir).nonEmpty then
+      vowfox.codegen.IdempotencySupport.unsupported(vowfox.profile.Annotate.buildProfiledService(
+        ir,
+        target
+      ))
+    else None
+    failure match
+      case None          => IO.pure(ExitStatus.Ok)
+      case Some(message) => IO.delay(log.error(s"$specFile: $message")).as(ExitStatus.Translator)
 
   private[cli] def withValidatedIR(
       specFile: String,
