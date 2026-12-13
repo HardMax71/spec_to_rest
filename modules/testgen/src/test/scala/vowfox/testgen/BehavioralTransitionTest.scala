@@ -99,15 +99,11 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       assert(test.body.contains("row[\"status\"] = \"DONE\""), s"body=${test.body}")
       assert(test.body.contains("400 <= response.status_code < 500"), s"body=${test.body}")
 
-  test("M5.9: safe_counter (no transitions) emits no transition tests"):
-    loadProfiled("fixtures/spec/safe_counter.spec").map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      assertEquals(out.tests.filter(_.name.contains("_transition_")), Nil)
-
-  test("M5.9: url_shortener (no transitions) emits no transition tests"):
-    loadProfiled("fixtures/spec/url_shortener.spec").map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      assertEquals(out.tests.filter(_.name.contains("_transition_")), Nil)
+  List("safe_counter", "url_shortener").foreach: name =>
+    test(s"M5.9: $name (no transitions) emits no transition tests"):
+      loadProfiled(s"fixtures/spec/$name.spec").map: profiled =>
+        val out = Behavioral.emitFor(profiled)
+        assertEquals(out.tests.filter(_.name.contains("_transition_")), Nil)
 
   test("M5.9: state-dep skip on a transition op now reads 'covered by transition tests'"):
     loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>
@@ -230,44 +226,17 @@ class BehavioralTransitionTest extends BehavioralTestSupport:
       )
 
   test("M5.9 fix H: filtered-out via op does NOT claim 'covered by transition tests'"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Item {
-         |    id: Int
-         |    phase: Phase
-         |  }
-         |  state {
-         |    items: Int -> lone Item
-         |  }
-         |  transition ItemLifecycle {
-         |    entity: Item
-         |    field: phase
-         |    LOW -> HIGH via Promote
-         |  }
-         |  operation Promote {
-         |    input: id: Int, payload: Map[String, Int]
-         |    requires: id in items
-         |    ensures: items'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/items/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out     = Behavioral.emitFor(profiled)
-      val ensSkip = out.skips.find(s => s.operation == "Promote" && s.kind == "ensures")
-      assert(ensSkip.nonEmpty, s"expected Promote ensures skip; got=${out.skips}")
+    loadProfiledFromSpec(ItemPromotion.withMapInput).map: profiled =>
+      val out = Behavioral.emitFor(profiled)
+      val reason = out.skips
+        .find(s => s.operation == "Promote" && s.kind == "ensures")
+        .getOrElse(fail(s"expected Promote ensures skip; got=${out.skips}"))
+        .reason
       assert(
-        !ensSkip.get.reason.contains("covered by transition tests"),
-        s"Promote was filtered out — must NOT claim coverage; got=${ensSkip.get.reason}"
+        !reason.contains("covered by transition tests"),
+        s"unexpected transition coverage: $reason"
       )
-      assert(
-        ensSkip.get.reason.contains("covered by stateful tests"),
-        s"filtered-out via op should fall back to stateful-tests reference; got=${ensSkip.get.reason}"
-      )
+      assert(reason.contains("covered by stateful tests"), s"missing stateful fallback: $reason")
 
   test("M5.9 fix H: emitted transition op DOES claim 'covered by transition tests'"):
     loadProfiled("fixtures/spec/todo_list.spec").map: profiled =>

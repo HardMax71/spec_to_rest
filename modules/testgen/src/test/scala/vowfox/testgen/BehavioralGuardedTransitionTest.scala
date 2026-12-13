@@ -1,43 +1,49 @@
 package vowfox.testgen
 
+import cats.effect.IO
+
 class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
 
-  // ---------- #152: guarded positive transition tests ----------
+  private def counterSpec(guard: String, fields: String = "", declarations: String = ""): String =
+    s"""|service Demo {
+        |  enum Phase { LOW, HIGH }
+        |  $declarations
+        |  entity Counter {
+        |    id: Int
+        |    phase: Phase
+        |    $fields
+        |  }
+        |  state { counters: Int -> lone Counter }
+        |  transition CounterLifecycle {
+        |    entity: Counter
+        |    field: phase
+        |    LOW -> HIGH via Promote when $guard
+        |  }
+        |  operation Promote {
+        |    input: id: Int
+        |    requires: id in counters
+        |    ensures: counters'[id].phase = HIGH
+        |  }
+        |  conventions {
+        |    Promote.http_method = "POST"
+        |    Promote.http_path = "/counters/{id}/promote"
+        |  }
+        |}
+        |""".stripMargin
 
-  test("#152: numeric > guard yields row[a] = row[b] + 1 fix-up"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    a: Int
-         |    b: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when a > b
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
+  private val tier    = "enum Tier { GOLD, SILVER }"
+  private val twoInts = "a: Int b: Int"
+
+  private def positive(spec: String): IO[GeneratedTest] =
     loadProfiledFromSpec(spec).map: profiled =>
       val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
+      out.tests
         .find(_.name == "test_promote_transition_low_to_high")
         .getOrElse(fail(s"missing positive; tests=${out.tests.map(_.name)}; skips=${out.skips}"))
+
+  test("#152: numeric > guard yields row[a] = row[b] + 1 fix-up"):
+    val spec = counterSpec("a > b", twoInts)
+    positive(spec).map: pos =>
       assert(pos.body.contains("row[\"a\"] = row[\"b\"] + 1"), s"body=${pos.body}")
 
   test("alternative edges with the same destination produce a single positive test"):
@@ -62,154 +68,35 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
       assertEquals(out.tests.count(_.name == "test_promote_transition_low_to_high"), 1)
 
   test("#152: enum equality guard yields row[a] = \"VALUE\" fix-up"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  enum Tier  { GOLD, SILVER }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    tier: Tier
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when tier = GOLD
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; tests=${out.tests.map(_.name)}; skips=${out.skips}"))
+    val spec = counterSpec("tier = GOLD", "tier: Tier", declarations = tier)
+    positive(spec).map: pos =>
       assert(pos.body.contains("row[\"tier\"] = \"GOLD\""), s"body=${pos.body}")
 
   test("#152: conjunction recognized when both sides are recognized shapes"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  enum Tier  { GOLD, SILVER }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    tier: Tier
-         |    a: Int
-         |    b: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when a > b and tier = GOLD
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; tests=${out.tests.map(_.name)}; skips=${out.skips}"))
+    val spec = counterSpec("a > b and tier = GOLD", "tier: Tier a: Int b: Int", declarations = tier)
+    positive(spec).map: pos =>
       assert(pos.body.contains("row[\"a\"] = row[\"b\"] + 1"), s"body=${pos.body}")
       assert(pos.body.contains("row[\"tier\"] = \"GOLD\""), s"body=${pos.body}")
 
-  test("#152: unrecognized guard shape still skips with recognizer-doc reason"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    a: Int
-         |    b: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when a + 1 > b
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out  = Behavioral.emitFor(profiled)
-      val skip = out.skips.find(s => s.operation == "Promote" && s.kind.startsWith("transition["))
-      assert(skip.nonEmpty, s"expected guard skip; skips=${out.skips}")
-      assert(
-        skip.get.reason.contains("seed-dict recognizer"),
-        s"reason=${skip.get.reason}"
-      )
-      assert(
-        !skip.get.reason.contains("#152"),
-        s"closed-issue ref leaked; reason=${skip.get.reason}"
-      )
+  List(
+    ("#152: unrecognized guard shape still skips with recognizer-doc reason", "a + 1 > b"),
+    (
+      "#156 R1: cyclic dependency in conjunction (a > b and b > a) skips with recognizer reason",
+      "a > b and b > a"
+    )
+  ).foreach: (name, guard) =>
+    test(name):
+      loadProfiledFromSpec(counterSpec(guard, twoInts)).map: profiled =>
+        val out = Behavioral.emitFor(profiled)
+        val skip = out.skips
+          .find(s => s.operation == "Promote" && s.kind.startsWith("transition["))
+          .getOrElse(fail(s"expected guard skip for $guard; skips=${out.skips}"))
+        assert(skip.reason.contains("seed-dict recognizer"), skip.reason)
+        assert(!skip.reason.contains("#152"), s"closed-issue ref leaked; reason=${skip.reason}")
 
   test("#152: transition-field guard matching `from` is auto-satisfied (no extra fix)"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when phase = LOW
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; tests=${out.tests.map(_.name)}; skips=${out.skips}"))
+    val spec = counterSpec("phase = LOW")
+    positive(spec).map: pos =>
       val mutationLineCount = pos.body.linesIterator
         .count(l =>
           l.trim.startsWith("row[") && !l.trim.startsWith("row = dict")
@@ -221,32 +108,7 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
       )
 
   test("#152: transition-field guard contradicting `from` is rejected (skipped)"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when phase = HIGH
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
+    val spec = counterSpec("phase = HIGH")
     loadProfiledFromSpec(spec).map: profiled =>
       val out  = Behavioral.emitFor(profiled)
       val skip = out.skips.find(s => s.operation == "Promote" && s.kind.startsWith("transition["))
@@ -295,140 +157,28 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
 
   // ---------- #152 round 2: extended recognizer ----------
 
-  test("#152 ext: #tags > 2 yields a 3-element list literal"):
-    loadProfiledFromSpec(cardinalitySpec.replace("GUARD", "#tags > 2")).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; tests=${out.tests.map(_.name)}; skips=${out.skips}"))
-      assert(
-        pos.body.contains("row[\"tags\"] = [\"x0\", \"x1\", \"x2\"]"),
-        s"body=${pos.body}"
-      )
-
-  test("#152 ext: #tags >= 1 yields a 1-element list literal"):
-    loadProfiledFromSpec(cardinalitySpec.replace("GUARD", "#tags >= 1")).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
-      assert(pos.body.contains("row[\"tags\"] = [\"x0\"]"), s"body=${pos.body}")
-
-  test("#152 ext: #tags = 0 yields the empty list"):
-    loadProfiledFromSpec(cardinalitySpec.replace("GUARD", "#tags = 0")).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
-      assert(pos.body.contains("row[\"tags\"] = []"), s"body=${pos.body}")
-
-  test("#152 ext: literal in <field> yields list-append fix-up"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Item {
-         |    id: Int
-         |    phase: Phase
-         |    tags: Set[String]
-         |  }
-         |  state {
-         |    items: Int -> lone Item
-         |  }
-         |  transition ItemLifecycle {
-         |    entity: Item
-         |    field: phase
-         |    LOW -> HIGH via Promote when "URGENT" in tags
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in items
-         |    ensures: items'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/items/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
-      assert(
-        pos.body.contains("row[\"tags\"] = list(row[\"tags\"]) + [\"URGENT\"]"),
-        s"body=${pos.body}"
-      )
+  List(
+    ("#152 ext: #tags > 2 yields a 3-element list literal", "#tags > 2", """["x0", "x1", "x2"]"""),
+    ("#152 ext: #tags >= 1 yields a 1-element list literal", "#tags >= 1", """["x0"]"""),
+    ("#152 ext: #tags = 0 yields the empty list", "#tags = 0", "[]"),
+    (
+      "#152 ext: literal in <field> yields list-append fix-up",
+      """"URGENT" in tags""",
+      """list(row["tags"]) + ["URGENT"]"""
+    )
+  ).foreach: (name, guard, expected) =>
+    test(name):
+      positive(cardinalitySpec.replace("GUARD", guard)).map: pos =>
+        assert(pos.body.contains(s"""row["tags"] = $expected"""), s"body=${pos.body}")
 
   test("#152 ext: a > <int_literal> yields row[a] = literal + 1"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    score: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when score > 10
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
+    val spec = counterSpec("score > 10", "score: Int")
+    positive(spec).map: pos =>
       assert(pos.body.contains("row[\"score\"] = 10 + 1"), s"body=${pos.body}")
 
   test("#152 ext: not (a > b) reduces via De Morgan to a <= b"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    a: Int
-         |    b: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when not (a > b)
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
+    val spec = counterSpec("not (a > b)", twoInts)
+    positive(spec).map: pos =>
       assert(pos.body.contains("row[\"a\"] = row[\"b\"]"), s"body=${pos.body}")
 
   test("#152 ext: a = none on Option field yields row[a] = None"):
@@ -469,86 +219,12 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
   // ---------- #152 PR #156 review round ----------
 
   test("#156 R1: a > b and b > c emits writes in dependency order (b before a)"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    a: Int
-         |    b: Int
-         |    c: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when a > b and b > c
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
+    val spec = counterSpec("a > b and b > c", "a: Int b: Int c: Int")
+    positive(spec).map: pos =>
       val body = pos.body
       val bIdx = body.indexOf("row[\"b\"] = row[\"c\"] + 1")
       val aIdx = body.indexOf("row[\"a\"] = row[\"b\"] + 1")
       assert(bIdx > 0 && aIdx > bIdx, s"b-write must precede a-write; b@$bIdx a@$aIdx; body=$body")
-
-  test("#156 R1: cyclic dependency in conjunction (a > b and b > a) skips with recognizer reason"):
-    val spec =
-      """|service Demo {
-         |  enum Phase { LOW, HIGH }
-         |  entity Counter {
-         |    id: Int
-         |    phase: Phase
-         |    a: Int
-         |    b: Int
-         |  }
-         |  state {
-         |    counters: Int -> lone Counter
-         |  }
-         |  transition CounterLifecycle {
-         |    entity: Counter
-         |    field: phase
-         |    LOW -> HIGH via Promote when a > b and b > a
-         |  }
-         |  operation Promote {
-         |    input: id: Int
-         |    requires: id in counters
-         |    ensures: counters'[id].phase = HIGH
-         |  }
-         |  conventions {
-         |    Promote.http_method = "POST"
-         |    Promote.http_path   = "/counters/{id}/promote"
-         |  }
-         |}
-         |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out  = Behavioral.emitFor(profiled)
-      val skip = out.skips.find(s => s.operation == "Promote" && s.kind.startsWith("transition["))
-      assert(skip.nonEmpty, s"expected skip on cyclic guard; got=${out.skips}")
-      assert(
-        skip.get.reason.contains("seed-dict recognizer"),
-        s"reason=${skip.get.reason}"
-      )
-      assert(
-        !skip.get.reason.contains("#152"),
-        s"closed-issue ref leaked; reason=${skip.get.reason}"
-      )
 
   test("#156 R5: literal in Option[Set[X]] adds None-anchor before list arithmetic"):
     val spec =
@@ -578,11 +254,7 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
          |  }
          |}
          |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
+    positive(spec).map: pos =>
       assert(
         pos.body.contains("if row[\"tags\"] is None: row[\"tags\"] = []"),
         s"expected None-anchor for Option[Set]; body=${pos.body}"
@@ -623,11 +295,7 @@ class BehavioralGuardedTransitionTest extends BehavioralTestSupport:
          |  }
          |}
          |""".stripMargin
-    loadProfiledFromSpec(spec).map: profiled =>
-      val out = Behavioral.emitFor(profiled)
-      val pos = out.tests
-        .find(_.name == "test_promote_transition_low_to_high")
-        .getOrElse(fail(s"missing positive; skips=${out.skips}"))
+    positive(spec).map: pos =>
       assert(
         pos.body.contains("if row[\"tags\"] is None: row[\"tags\"] = []"),
         s"expected None-anchor for aliased Option[Set]; body=${pos.body}"
