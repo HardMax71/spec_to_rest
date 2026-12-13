@@ -495,8 +495,15 @@ object Main
             SynthAcceptOptions(op, bf, m, t, cd, db, dt),
             Logger.fromFlags(verbose = v, quiet = q, color = c)
           )
+    val discover = Opts.subcommand(
+      "discover-hints",
+      "Verify local repair pairs and propose proof patterns for review"
+    ):
+      (Opts.arguments[String]("history-directory"), dafnyBin, dafnyTimeout, logger).mapN:
+        (dirs, bin, timeout, log) =>
+          DiscoverHints.run(dirs.toList, bin, timeout, log)
     Opts.subcommand("synth", "Experimental LLM synthesis (Phase 6)"):
-      tryCmd orElse verifyCmd orElse verifyAllCmd orElse acceptCmd
+      tryCmd orElse verifyCmd orElse verifyAllCmd orElse acceptCmd orElse discover
 
   private val diffCmd: Opts[IO[ExitStatus]] =
     val outDir =
