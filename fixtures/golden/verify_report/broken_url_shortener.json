@@ -1,7 +1,9 @@
 {
-  "schemaVersion" : 2,
+  "schemaVersion" : 3,
   "specFile" : "fixtures/spec/broken_url_shortener.spec",
   "ok" : false,
+  "complete" : false,
+  "outcome" : "violation",
   "totalMs" : 0.0,
   "checks" : [
     {

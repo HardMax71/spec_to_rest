@@ -6,7 +6,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 
 object JsonReport:
 
-  val SchemaVersion: Int = 2
+  val SchemaVersion: Int = 3
 
   private val printer: Printer = Printer.spaces2.copy(dropNullValues = false)
 
@@ -15,6 +15,8 @@ object JsonReport:
       "schemaVersion" -> Json.fromInt(SchemaVersion),
       "specFile"      -> Json.fromString(specFile),
       "ok"            -> Json.fromBoolean(report.ok),
+      "complete"      -> Json.fromBoolean(report.complete),
+      "outcome"       -> Json.fromString(report.outcome.token),
       "totalMs"       -> Json.fromDoubleOrNull(totalMs),
       "checks"        -> Json.arr(report.checks.map(checkJson)*)
     )

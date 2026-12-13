@@ -58,7 +58,37 @@ final case class CheckResult(
     trust: TrustLevel = TrustLevel.BestEffort
 )
 
-final case class ConsistencyReport(checks: List[CheckResult], ok: Boolean)
+enum VerificationOutcome(val token: String) derives CanEqual:
+  case Passed           extends VerificationOutcome("passed")
+  case Violation        extends VerificationOutcome("violation")
+  case Unknown          extends VerificationOutcome("unknown")
+  case TranslationLimit extends VerificationOutcome("translation_limit")
+  case TrustLimit       extends VerificationOutcome("trust_limit")
+  case BackendError     extends VerificationOutcome("backend_error")
+
+final case class ConsistencyReport(checks: List[CheckResult]):
+  val outcome: VerificationOutcome =
+    def skippedFor(category: DiagnosticCategory): Boolean =
+      checks.exists(c =>
+        c.status == CheckOutcome.Skipped && c.diagnostic.exists(_.category == category)
+      )
+
+    if checks.exists(_.diagnostic.exists(_.category == DiagnosticCategory.BackendError)) then
+      VerificationOutcome.BackendError
+    else if checks.exists(_.status == CheckOutcome.Unsat) then VerificationOutcome.Violation
+    else if checks.exists(_.status == CheckOutcome.Unknown) then VerificationOutcome.Unknown
+    else if skippedFor(DiagnosticCategory.TranslatorLimitation) then
+      VerificationOutcome.TranslationLimit
+    else if skippedFor(DiagnosticCategory.SoundnessLimitation) then VerificationOutcome.TrustLimit
+    else if checks.nonEmpty && checks.forall(_.status == CheckOutcome.Sat) then
+      VerificationOutcome.Passed
+    else VerificationOutcome.Unknown
+
+  val ok: Boolean = outcome == VerificationOutcome.Passed
+
+  val complete: Boolean =
+    checks.nonEmpty && outcome != VerificationOutcome.BackendError &&
+      checks.forall(c => c.status == CheckOutcome.Sat || c.status == CheckOutcome.Unsat)
 
 object Consistency:
 
@@ -126,7 +156,7 @@ object Consistency:
         plans.parTraverseN(config.maxParallel): plan =>
           backendsResource.use: (wasm, alloy) =>
             executePlan(plan, wasm, alloy, config, dump, enums)
-    results.map(rs => reportFromResults(rs.map(c => enrichSuggestion(c, ir, config))))
+    results.map(rs => ConsistencyReport(rs.map(c => enrichSuggestion(c, ir, config))))
 
   private def enrichSuggestion(
       check: CheckResult,
@@ -239,12 +269,6 @@ object Consistency:
     case CheckPlan.Preservation(_, op, inv) =>
       TrustLevel.fromLifted(trustPreservation(enums, op, inv.decl))
     case CheckPlan.Temporal(_, _) => TrustLevel.BestEffort
-
-  private def reportFromResults(results: List[CheckResult]): ConsistencyReport =
-    val ok = results.forall(c =>
-      c.status == CheckOutcome.Sat || c.status == CheckOutcome.Skipped
-    )
-    ConsistencyReport(results, ok)
 
   private def dumpZ3(
       dump: Option[DumpSink],

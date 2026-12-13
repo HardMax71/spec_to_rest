@@ -35,7 +35,17 @@ check. Add $s > 0$ to the precondition and no integer solution remains.
 
 The distinction explains why a tool may invert the solver status when reporting a
 verdict. See [the report format](/pipelines/verification/diagnostics) before interpreting
-a raw value in automation. A timeout is a different outcome again.
+a raw value in automation. The outcome of a whole run has two dimensions.
+
+| What happened | Did every check finish with an answer? | Did the contract pass? |
+| --- | --- | --- |
+| The solver found a counterexample and decided every other query | Yes | No |
+| The solver found a counterexample and timed out on a different query | No | No |
+| The translator skipped the only query | No | No |
+| Every query passed within its stated scope | Yes | Yes |
+
+Knowing that a rule is broken and knowing which other rules remain unchecked
+are both useful. A reporting format should preserve both facts.
 
 ## Choose a search space
 

@@ -1,7 +1,9 @@
 {
-  "schemaVersion" : 2,
+  "schemaVersion" : 3,
   "specFile" : "fixtures/spec/safe_counter.spec",
   "ok" : true,
+  "complete" : true,
+  "outcome" : "passed",
   "totalMs" : 0.0,
   "checks" : [
     {

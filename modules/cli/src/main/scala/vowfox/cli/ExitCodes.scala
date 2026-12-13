@@ -10,9 +10,7 @@ import vowfox.synth.FallbackOutcome
 import vowfox.synth.ProviderFailure
 import vowfox.synth.ResponseParseFailure
 import vowfox.synth.SynthError
-import vowfox.verify.CheckOutcome
-import vowfox.verify.CheckResult
-import vowfox.verify.DiagnosticCategory
+import vowfox.verify.VerificationOutcome
 
 enum ExitStatus(val code: Int, val label: String, val meaning: String) derives CanEqual:
   case Ok extends ExitStatus(0, "ok", "all checks passed")
@@ -76,22 +74,9 @@ object ExitStatus:
     case _: VerifyError.AlloyTranslator => Translator
     case _: VerifyError.Backend         => Backend
 
-  def forCheckResults(checks: List[CheckResult], ok: Boolean): ExitStatus =
-    val hasBackendError =
-      checks.exists(_.diagnostic.exists(_.category == DiagnosticCategory.BackendError))
-    val hasViolation =
-      checks.exists(c => c.status == CheckOutcome.Unsat || c.status == CheckOutcome.Unknown)
-    val hasTranslatorLimitation = checks.exists(c =>
-      c.status == CheckOutcome.Skipped &&
-        c.diagnostic.exists(_.category == DiagnosticCategory.TranslatorLimitation)
-    )
-    val hasSoundnessLimitation = checks.exists(c =>
-      c.status == CheckOutcome.Skipped &&
-        c.diagnostic.exists(_.category == DiagnosticCategory.SoundnessLimitation)
-    )
-    if hasBackendError then Backend
-    else if hasViolation then Violations
-    else if hasTranslatorLimitation then Translator
-    else if hasSoundnessLimitation then Trust
-    else if ok then Ok
-    else Violations
+  def forVerification(outcome: VerificationOutcome): ExitStatus = outcome match
+    case VerificationOutcome.Passed                                  => Ok
+    case VerificationOutcome.Violation | VerificationOutcome.Unknown => Violations
+    case VerificationOutcome.TranslationLimit                        => Translator
+    case VerificationOutcome.TrustLimit                              => Trust
+    case VerificationOutcome.BackendError                            => Backend
