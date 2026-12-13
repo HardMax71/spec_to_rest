@@ -15,12 +15,13 @@ import vowfox.parser.SpecLoader
 object Check:
 
   private[cli] def dafnyError(error: DafnyError, files: SourceFiles): String =
-    val loc = error.span.fold("") {
-      case span @ SpanT(line, col, _, _) =>
+    def location(span: span_t): String = span match
+      case SpanT(line, col, _, _) =>
         val prefix = files.fileFor(span).fold("")(_ + ":")
-        s" at $prefix$line:$col"
-    }
-    s"Dafny generation failed$loc: ${error.message}"
+        s"$prefix$line:$col"
+    val loc     = error.span.fold("")(span => s" at ${location(span)}")
+    val related = error.related.fold("")(span => s" (also declared at ${location(span)})")
+    s"Dafny generation failed$loc: ${error.message}$related"
 
   def run(specFile: String, log: Logger): IO[ExitStatus] =
     withValidatedIR(specFile, log): (ir, _, _) =>

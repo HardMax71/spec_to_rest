@@ -146,12 +146,18 @@ class SpecImportsTest extends CatsEffectSuite:
       "cannot capture type",
       "Code"
     ),
+    (
+      "constructor",
+      "service Shared { predicate bad() = Order { id = 1 }.id = 1 }",
+      "cannot capture type",
+      "Order"
+    ),
     ("syntax", "service Shared { type Code = }", "parse", "shared.spec")
   ).foreach: (name, nested, expected, detail) =>
     test(s"import failure reports origin and span for $name"):
       withFiles(
         "main.spec" -> """import "lib/shared.spec"
-          |service Root { type Code = Int state { count: Int } }""".stripMargin,
+          |service Root { type Code = Int entity Order { id: Int } state { count: Int } }""".stripMargin,
         "lib/shared.spec" -> s"\n$nested"
       ): dir =>
         val spec   = dir.resolve("main.spec").toString
@@ -227,15 +233,40 @@ class SpecImportsTest extends CatsEffectSuite:
         assert(problem.message.contains(s"$path:2:"), problem.message)
         assert(problem.span.exists { case SpanT(line, _, _, _) => line == BigInt(3) })
 
+  test("an imported model can refer to every grammar primitive"):
+    withFiles(
+      "model.spec" -> """service Model {
+        |  type Delay = Duration
+        |  entity Task { id: UUID name: String active: Bool size: Int cost: Float at: DateTime delay: Duration }
+        |  function echo(x: Duration): Duration = x
+        |}""".stripMargin,
+      "main.spec" -> """import "model.spec" service Main {}"""
+    ): dir =>
+      SpecLoader.load(dir.resolve("main.spec").toString).map: loaded =>
+        assert(loaded.value.isRight, loaded.value.toString)
+
+  private def dafnyFailure(dir: Path): IO[String] =
+    SpecLoader.load(dir.resolve("main.spec").toString).map: loaded =>
+      val ir = loaded.value.fold(errs => fail(errs.toString), identity)
+      val err = vowfox.dafny.Generator.generate(ir).swap.toOption.getOrElse(fail(
+        "Expected a translation error"
+      ))
+      Check.dafnyError(err, loaded.files)
+
   test("Dafny translation failures retain the imported declaration's location"):
     withFiles(
       "model.spec" -> "service Model {\n type Code = String where value matches /^(ab|cd)+$/\n}",
       "main.spec"  -> """import "model.spec" service Main { operation Read { input: x: Code requires: true ensures: true } }"""
     ): dir =>
-      SpecLoader.load(dir.resolve("main.spec").toString).map: loaded =>
-        val ir = loaded.value.fold(errs => fail(errs.toString), identity)
-        val err = vowfox.dafny.Generator.generate(ir).swap.toOption.getOrElse(fail(
-          "Expected unsupported regex"
-        ))
-        val message = Check.dafnyError(err, loaded.files)
+      dafnyFailure(dir).map: message =>
         assert(message.contains("model.spec:2:"), message)
+
+  test("colliding Dafny regex names report both files"):
+    withFiles(
+      "first.spec"  -> "service First {\n type FirstCode = String where value matches /^[a-z]+$/\n}",
+      "second.spec" -> "service Second {\n type SecondCode = String where value matches /^[a-z]*$/\n}",
+      "main.spec"   -> """import "first.spec" import "second.spec" service Main {}"""
+    ): dir =>
+      dafnyFailure(dir).map: message =>
+        assert(message.contains("first.spec:2:"), message)
+        assert(message.contains("second.spec:2:"), message)

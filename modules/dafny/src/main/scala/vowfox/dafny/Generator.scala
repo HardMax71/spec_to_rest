@@ -7,7 +7,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 import scala.collection.immutable.ListMap
 import scala.util.boundary
 
-final case class DafnyError(message: String, span: Option[span_t])
+final case class DafnyError(message: String, span: Option[span_t], related: Option[span_t] = None)
 
 final case class DafnyCandidate(
     param: String,
@@ -801,15 +801,23 @@ object Generator:
           val span = pred.flatMap(prdSpan)
           emit(name, pattern.getOrElse(failDafny(s"unsupported Dafny external $name", span)), span)
 
-    val used = scala.collection.mutable.Set.from(ctx.externs.keys)
+    val used = scala.collection.mutable.Map.empty[String, String]
     lazy val origins = externExpressions(ctx.ir).iterator
       .flatMap(allSubexprs)
       .collect { case MatchesF(_, pattern, Some(span)) => pattern -> span }
       .toList.distinctBy(_._1).toMap
     ctx.matchPatterns.distinct.foreach: pattern =>
-      val name = matchPredicateName(pattern)
-      if !used.add(name) then
-        failDafny("distinct predicates map to the same Dafny regex name", origins.get(pattern))
+      val name  = matchPredicateName(pattern)
+      val first = used.put(name, pattern)
+      if first.isDefined || ctx.externs.contains(name) then
+        val related = first.flatMap(origins.get).orElse(
+          svcPredicates(ctx.ir).find(p => prdName(p) == name).flatMap(prdSpan)
+        )
+        boundary.break(Left(DafnyError(
+          s"distinct predicates map to the same Dafny regex name '$name'",
+          origins.get(pattern),
+          related
+        )))
       emit(name, pattern, origins.get(pattern))
     sb.toString
 
