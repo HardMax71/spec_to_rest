@@ -112,3 +112,44 @@ To build the native executable, use a GraalVM installation with Native Image and
 binary. A checkout can contain changes newer than a release. Compare
 `vowfox compile --help` with the
 [CLI reference](/cli) if an option is missing.
+
+## Editor support
+
+Use the language server from a checkout for live diagnostics, completion,
+hover and go-to-definition in `.spec` files. It shares the parser and
+validation passes with `check`. It never starts a solver or calls a model.
+
+Build the server with JDK 21 and sbt. In the repository root, export the
+classpath and start your editor from the same shell.
+
+```bash
+VOWFOX_LSP_CP="$(sbt --error 'export lsp/Runtime/fullClasspath')"
+export VOWFOX_LSP_CP
+```
+
+Set your client's command to `java -cp "$VOWFOX_LSP_CP" vowfox.lsp.Main`
+and use standard input and output. For [Neovim 0.11](https://neovim.io/doc/user/lsp.html#vim.lsp.config())
+or later, add this to `init.lua`. If you also use `.spec` for another
+format, limit the file association to your project.
+
+```lua
+vim.filetype.add({ extension = { spec = "vowfox" } })
+vim.lsp.config("vowfox", {
+  cmd = { "java", "-cp", vim.env.VOWFOX_LSP_CP, "vowfox.lsp.Main" },
+  filetypes = { "vowfox" },
+  root_markers = { ".git" },
+})
+vim.lsp.enable("vowfox")
+```
+
+Open [the library example](/examples/library-loans.spec) and change a
+parameter name in a condition. The unknown name should be underlined until
+you fix it. Unsaved changes in an imported file also update its open
+importers. Close the file to use the saved copy again.
+
+The server accepts full-document changes for local files. It follows
+relative imports and suggests declarations from the current service and
+shared libraries. If several entities declare the same field name,
+a field access may have no unique navigation target. During a syntax
+error, navigation is limited to declarations the parser can recover.
+Rebuild and restart the editor after updating the checkout.

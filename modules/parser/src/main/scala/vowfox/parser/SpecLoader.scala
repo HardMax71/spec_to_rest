@@ -18,7 +18,16 @@ object SpecLoader:
   final case class Result(files: SourceFiles, value: Either[List[Problem], ServiceIRFull])
 
   def load(file: String, allowImports: Boolean = true): IO[Result] =
-    IO.defer(new Loader(allowImports).load(file))
+    IO.defer(new Loader(allowImports, Map.empty, (_, _, _) => ()).load(file))
+
+  // The editor supplies unsaved buffers under canonical paths. Keep recovery
+  // trees for navigation only. No tree with syntax errors can enter the IR.
+  def inspect(
+      file: Path,
+      buffers: Map[Path, String],
+      allowImports: Boolean
+  )(parsed: (Path, String, ParseResult) => Unit): IO[Result] =
+    IO.defer(new Loader(allowImports, buffers, parsed).load(file.toString))
 
   private type Read[A] = EitherT[IO, List[Problem], A]
   final private case class Request(name: String, span: Option[SpanT], parents: List[Path]):
@@ -31,7 +40,11 @@ object SpecLoader:
 
   final private case class UnitData(ir: ServiceIRFull, names: Set[String], types: Set[String])
 
-  final private class Loader(allowImports: Boolean):
+  final private class Loader(
+      allowImports: Boolean,
+      buffers: Map[Path, String],
+      parsed: (Path, String, ParseResult) => Unit
+  ):
     private val sources = new IdentityHashMap[span_t, String]()
     private val files   = SourceFiles.from(span => Option(sources.get(span)))
     private val units   = mutable.LinkedHashMap.empty[Path, UnitData]
@@ -50,22 +63,26 @@ object SpecLoader:
         case e                      => request.failure(s"Cannot read file (${e.getMessage})")
       }))
 
+    private def resolve(path: Path): Path =
+      if buffers.isEmpty || Files.exists(path) then path.toRealPath()
+      else path.toAbsolutePath.normalize()
+
     private def visit(request: Request): Read[Path] =
       val resolved = read(request)(Paths.get(request.name)).flatMap: path =>
         request.parents match
-          case Nil => read(request)(path.toRealPath())
+          case Nil => read(request)(resolve(path))
           case _ if path.isAbsolute || request.name.isEmpty =>
             EitherT.leftT[IO, Path](request.failure("Expected a relative import path"))
-          case parent :: _ => read(request)(parent.resolveSibling(path).toRealPath())
+          case parent :: _ => read(request)(resolve(parent.resolveSibling(path)))
       resolved.flatMap: path =>
         if request.parents.contains(path) then
           EitherT.leftT(request.failure("Import cycle"))
         else if units.contains(path) then EitherT.rightT(path)
         else
           for
-            regular <- read(request)(Files.isRegularFile(path))
+            regular <- read(request)(buffers.contains(path) || Files.isRegularFile(path))
             _       <- EitherT.cond[IO](regular, (), request.failure("Expected a regular spec file"))
-            text    <- read(request)(Files.readString(path))
+            text    <- read(request)(buffers.getOrElse(path, Files.readString(path)))
             unit    <- parse(request, path, text)
             _       <- EitherT.liftF[IO, List[Problem], Unit](IO.delay(units.update(path, unit)))
           yield path
@@ -75,11 +92,20 @@ object SpecLoader:
         if request.parents.nonEmpty then
           val _ = sources.put(span, path.toString)
       for
-        spec <- EitherT(Parse.parseSpec(text).map(_.left.map(_.errors.map { e =>
-                  val at = SpanT(e.line, e.column, e.line, e.column)
-                  record(at)
-                  Problem("parse", e.message, Some(at))
-                })))
+        spec <- EitherT.liftF[IO, List[Problem], ParseResult](IO.delay {
+                  val result = Parse.recovering(text)
+                  parsed(path, text, result)
+                  result
+                })
+        _ <- EitherT.cond[IO](
+               spec.errors.isEmpty,
+               (),
+               spec.errors.map { e =>
+                 val at = SpanT(e.line, e.column, e.line, e.column)
+                 record(at)
+                 Problem("parse", e.message, Some(at))
+               }
+             )
         imports = Builder.imports(spec.tree)
         children <- imports.traverse { case (name, span) =>
                       record(span)

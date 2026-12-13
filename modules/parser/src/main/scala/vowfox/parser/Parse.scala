@@ -16,6 +16,10 @@ final case class ParseResult(tree: SpecParser.SpecFileContext, errors: List[Pars
 object Parse:
 
   private[parser] def parseSpecCore(input: String): Either[VerifyError.Parse, ParseResult] =
+    val result = recovering(input)
+    if result.errors.isEmpty then Right(result) else Left(VerifyError.Parse(result.errors))
+
+  private[parser] def recovering(input: String): ParseResult =
     val chars  = CharStreams.fromString(input)
     val lexer  = new SpecLexer(chars)
     val tokens = new CommonTokenStream(lexer)
@@ -38,9 +42,8 @@ object Parse:
     lexer.addErrorListener(listener)
     parser.addErrorListener(listener)
 
-    val tree   = parser.specFile()
-    val result = ParseResult(tree, errors.toList)
-    if result.errors.isEmpty then Right(result) else Left(VerifyError.Parse(result.errors))
+    val tree = parser.specFile()
+    ParseResult(tree, errors.toList)
 
   def parseSpec(input: String): IO[Either[VerifyError.Parse, ParseResult]] =
     IO.delay(parseSpecCore(input))
