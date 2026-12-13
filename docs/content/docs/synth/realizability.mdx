@@ -50,9 +50,8 @@ They cannot guarantee that a sampler will find an acceptable value.
 - A call to an external function can rely only on its declared properties.
   For example, a promised hash length becomes an obligation for the runtime
   implementation. Inspect the translated contract and test the adapter.
-- Format checks such as regex predicates can be weaker in the Dafny
-  translation. Compare them with the spec and validate the actual inputs
-  at the service boundary.
+- For a format check, read the [generated string predicate](/synth/examples#check-a-string-refinement).
+  An unsupported pattern stops Dafny generation before a proof can be claimed.
 
 If you can exhibit a valid start with no possible end, fix the contract.
 If you can write down a valid result, try a [small hand-written

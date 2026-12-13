@@ -447,10 +447,6 @@ object EmitPython:
       ("table"            -> table) +
       ("entityOperations" -> entityOps)
 
-  // Refinements the reduction can express become pydantic constraints, so the
-  // boundary rejects what the spec's types reject; the compiled Dafny guards
-  // cannot check regex predicates (they are proof-level stubs) and the
-  // database CHECKs cannot either, so this is the only enforcement point.
   // Enum-typed inputs validate as Literal members at the pydantic boundary:
   // the kernel conversion constructs the datatype by member name and must
   // never see an invalid one. Fields reference a module-level alias, since a

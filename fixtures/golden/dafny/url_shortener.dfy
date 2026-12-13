@@ -65,13 +65,14 @@ predicate ServiceStateInv(st: ServiceState)
   && (BaseURLWhere(st.base_url))
 }
 
-predicate isValidURI(x1: string)
+predicate isValidURI(s: string)
 {
-  true
+  (|s| > 7 && s[..7] == "http://" && (forall i :: 7 <= i < |s| ==> (var c := s[i] as int; c > 32 && c != 127 && !(9 <= c <= 13 || c == 32 || c == 133 || c == 160 || c == 5760 || 8192 <= c <= 8202 || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288))))
+  || (|s| > 8 && s[..8] == "https://" && (forall i :: 8 <= i < |s| ==> (var c := s[i] as int; c > 32 && c != 127 && !(9 <= c <= 13 || c == 32 || c == 133 || c == 160 || c == 5760 || 8192 <= c <= 8202 || c == 8232 || c == 8233 || c == 8239 || c == 8287 || c == 12288))))
 }
 predicate matches___a_zA_Z0_9___(s: string)
 {
-  true
+  |s| > 0 && (forall i :: 0 <= i < |s| ==> ('a' <= s[i] <= 'z' || 'A' <= s[i] <= 'Z' || '0' <= s[i] <= '9'))
 }
 
 predicate RequiresShorten(st: ServiceState, url: LongURL, cand_code: ShortCode)
