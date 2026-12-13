@@ -174,4 +174,7 @@ The same issue comes up with time. A rule that refers to `now()` needs an agreem
 about when the desk reads the clock. For a hold that expires at noon, does a request
 at exactly noon count? Even a clock that never goes backwards wouldn't answer that
 question. The author has to choose the boundary and
-[write it unambiguously](/research/spec_language_design/grammar).
+[write it unambiguously](/research/spec_language_design/grammar). One reading per
+operation keeps the answer the same while the request runs. The
+[clock contract](/spec-language#operation-time) leaves the ordering of separate
+requests to the service.

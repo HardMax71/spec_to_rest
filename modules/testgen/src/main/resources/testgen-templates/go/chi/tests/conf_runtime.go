@@ -22,11 +22,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 type _Set []any
@@ -689,9 +689,15 @@ func _abs(x any) any {
 }
 
 func _now() any {
-	// Epoch seconds (float64) so `now() - minutes(15)` is numeric arithmetic.
-	// Aligns with _mul-based time-unit functions which return numeric seconds.
-	return float64(time.Now().UTC().Unix())
+	raw, ok := os.LookupEnv("VOWFOX_TEST_EPOCH_SECONDS")
+	if !ok {
+		panic("Set VOWFOX_TEST_EPOCH_SECONDS on the test process and server")
+	}
+	epoch, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || epoch > 9007199254740991 || epoch < -9007199254740991 {
+		panic("Invalid VOWFOX_TEST_EPOCH_SECONDS, expected whole Unix seconds")
+	}
+	return epoch
 }
 
 func _sha256Hex(s any) any {

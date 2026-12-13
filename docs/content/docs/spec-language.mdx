@@ -302,6 +302,27 @@ to check `always` or `eventually` along executions from an initial predicate.
 In a trace, `fairness(Serve)` assumes weak fairness for the operation `Serve`
 when checking `eventually`.
 
+### Operation time
+
+`now()` reads one UTC Unix timestamp for an operation. It counts whole
+seconds since 1970-01-01T00:00:00Z, rounded down. The guard, candidate
+retries and body share the value. Store the timestamp in state if a later
+call needs to read it.
+
+For a hold that expires at noon, `now() < expires_at` rejects a request
+at noon. Use `<=` if that second should still count. Two operations can
+share a second. Adjusting the wall clock can also make a later reading
+smaller. If your contract needs nondecreasing timestamps, the service must
+enforce that order across writers, restarts and clock adjustments. A
+process-local timer alone cannot order changes on different hosts.
+
+Z3 uses one unconstrained integer per check. It can compare that value
+with stored timestamps, but establishes no ordering across calls. The
+generated kernel wrappers bind it once per operation. An application
+that implements its own handler must also sample once. Keep production
+clocks synchronized and test the boundary with a
+[fixed clock](/pipelines/test-generation#test-a-time-boundary).
+
 ## Structural lints
 
 `vowfox check <file>.spec` runs seven structural lints after parsing succeeds.
