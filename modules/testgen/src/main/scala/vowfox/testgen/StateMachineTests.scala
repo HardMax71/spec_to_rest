@@ -27,7 +27,13 @@ private[testgen] object StateMachineTests:
       TransitionEmissionResult(
         results ++ other.results,
         coveredOps ++ other.coveredOps,
-        guarded ++ other.guarded
+        (guarded.toList ++ other.guarded.toList).groupMapReduce(_._1)(_._2): (a, b) =>
+          // Both fixtures derive from the same fully lowered operation.
+          GuardCases(
+            a.tests ++ b.tests,
+            a.fixture.flatMap(_ => b.fixture),
+            a.conditions ++ b.conditions
+          )
       )
 
   def transitionEmission(
@@ -349,7 +355,13 @@ private[testgen] object StateMachineTests:
         operInputs(op).map(prmName),
         source
       )
-      val prefix = s"test_${Naming.toSnakeCase(name)}_transition_${trlFrom(rule).toLowerCase}"
+      val shared =
+        TransitionContracts.grouped(ir).count(t => trnRules(t).exists(r => trlVia(r) == name)) > 1
+      val qualifier = if shared then
+        s"_${Naming.toSnakeCase(trnEntity(td))}_${Naming.toSnakeCase(trnField(td))}"
+      else ""
+      val prefix =
+        s"test_${Naming.toSnakeCase(name)}_transition${qualifier}_${trlFrom(rule).toLowerCase}"
       def build(id: String, fixture: PythonFixture, rejected: Boolean): GeneratedTest =
         val sb = Behavioral.testHeader(
           id,

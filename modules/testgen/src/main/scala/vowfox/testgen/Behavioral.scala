@@ -151,7 +151,7 @@ object Behavioral:
             CaptureMode.PreState,
             StubOps.bareBodyOutput(pop, opDecl),
             kernelRouted = pop.dafnyMethod.isDefined
-          )
+          ).copy(helperPrefix = if backend eq ExprToPython then "_vowfox_predicates." else "")
           operEnsures(opDecl).zipWithIndex.map: (clause, idx) =>
             if isAggregateEqualityOverState(clause, opDecl) then
               Left(TestSkip(
@@ -254,7 +254,7 @@ object Behavioral:
           CaptureMode.PostState,
           StubOps.bareBodyOutput(pop, opDecl),
           kernelRouted = pop.dafnyMethod.isDefined
-        )
+        ).copy(helperPrefix = "_vowfox_predicates.")
       fixture.fold(inputArgList(pop, ir))(_.map(_.args)) match
         case Left(reason) if fixture.isEmpty =>
           List(Left(TestSkip(operName(opDecl), "invariant_inputs", reason)))
@@ -316,7 +316,7 @@ object Behavioral:
           CaptureMode.PostState,
           StubOps.bareBodyOutput(pop, opDecl),
           kernelRouted = pop.dafnyMethod.isDefined
-        )
+        ).copy(helperPrefix = "_vowfox_predicates.")
       fixture.fold(inputArgList(pop, ir))(_.map(_.args)) match
         case Left(reason) if fixture.isEmpty =>
           List(Left(TestSkip(operName(opDecl), "temporal_inputs", reason)))

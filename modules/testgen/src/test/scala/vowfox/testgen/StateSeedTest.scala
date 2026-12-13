@@ -52,6 +52,37 @@ class StateSeedTest extends CatsEffectSuite:
       assert(cases.exists(_.body.contains("approved = False")))
       assert(cases.exists(_.body.contains("""row["active"] = False""")))
 
+  test("two input keys can require different values in the same relation"):
+    val source = """service Library {
+                     entity Reader { id: Int active: Bool }
+                     state { readers: Int -> lone Reader }
+                     operation Compare {
+                       input: a: Int, b: Int
+                       output: result: Bool
+                       requires: a in readers and b in readers and readers[a].active and not readers[b].active
+                       ensures: result = readers[a].active
+                     }
+                   }"""
+    SynthFixture.fromSource(source).map: profile =>
+      val out = Behavioral.emitFor(profile)
+      val test =
+        out.tests.find(_.name == "test_compare_ensures_0").getOrElse(fail(out.skips.toString))
+      assert(test.body.contains("""assume(row["id"] != a)"""), test.body)
+      assert(test.body.contains("""row["active"] = True"""))
+      assert(test.body.contains("""row["active"] = False"""))
+
+  test("a predicate named client cannot replace the HTTP client, including in a rejection"):
+    IO.blocking(Files.readString(Paths.get("fixtures/runtime/lending.spec"))).flatMap: src =>
+      SynthFixture.fromSource(src
+        .replace("permitted(flag: Bool) = flag = true", "client(flag: Bool) = true and flag = true")
+        .replace("permitted(approved)", "client(approved)"))
+    .map: profile =>
+      val tests = Behavioral.emitFor(profile).tests
+      val rejection =
+        tests.find(_.body.contains("approved = False")).getOrElse(fail(tests.map(_.name).toString))
+      assert(rejection.body.contains("_vowfox_predicates.client(approved)"))
+      assert(rejection.body.contains("response = client.post("))
+
   List(
     "books[book_id].status = READY and books[book_id].status = HELD" -> "infeasible",
     "books[book_id].id > 100"                                        -> "unsupported"

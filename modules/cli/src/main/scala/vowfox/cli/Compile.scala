@@ -162,8 +162,13 @@ object Compile:
           previousSnapshot.foreach: prev =>
             val ops = SchemaDiff.compute(prev, profiled.schema)
             warnOnDestructiveOps(ops, log)
-          val testFiles = if opts.withTests then TestEmit.emit(profiled) else Nil
-          val files     = baseFiles ++ testFiles
+          val testFiles = if opts.withTests then
+            val operations = profiled.operations.map: op =>
+              if implemented(op.operationName) then op
+              else op.copy(dafnyMethod = None, dafnyCandidates = Nil)
+            TestEmit.emit(profiled.copy(operations = operations))
+          else Nil
+          val files = baseFiles ++ testFiles
           if opts.dryRun then
             val plans = if Files.isDirectory(outRoot) then Plan.classify(files, outRoot)
             else files.map(f => FilePlan(FileAction.Create, f.path))

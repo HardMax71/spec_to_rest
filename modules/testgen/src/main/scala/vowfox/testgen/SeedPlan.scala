@@ -16,7 +16,7 @@ private[testgen] object SeedPlan:
 
   enum Slot derives CanEqual:
     case Input(name: String)
-    case Field(state: String, name: String)
+    case Field(state: String, input: String, name: String)
 
   private type Facts = List[(Slot, expr)]
 
@@ -25,28 +25,26 @@ private[testgen] object SeedPlan:
       ir: ServiceIRFull,
       reject: Option[expr] = None
   ): Either[String, SeedPlan] =
-    val rows  = AdminModel.seedBindings(op, ir)
-    val terms = flattenAndAll(operRequires(op))
-    val checks = terms.map: term =>
-      if reject.exists(r => stripSpans(term) == stripSpans(r)) then UnaryOpF(UNot(), term, None)
-      else term
-    val slots = operInputs(op).map(prmName).toSet
-    val distinct = rows.map(_.input).distinct.size == rows.size &&
-      rows.map(_.entity).distinct.size == rows.size
-    val solver = Solver(rows, slots, ir)
+    val rows     = AdminModel.seedBindings(op, ir)
+    val terms    = flattenAndAll(operRequires(op))
+    val retained = terms.filterNot(term => reject.exists(r => stripSpans(term) == stripSpans(r)))
+    val checks   = retained ++ reject.map(r => UnaryOpF(UNot(), r, None))
+    val slots    = operInputs(op).map(prmName).toSet
+    val distinct = rows.map(_.input).distinct.size == rows.size
+    val solver   = Solver(rows, slots, ir)
     for
       _ <- Either.cond(
              rows.nonEmpty,
              (),
              "unsupported state-dependent precondition, no entity key membership"
            )
-      _ <- Either.cond(distinct, (), "unsupported fixture, repeated key input or entity table")
+      _ <- Either.cond(distinct, (), "unsupported fixture, repeated key input")
       _ <- Either.cond(
              reject.forall(r => terms.exists(t => stripSpans(t) == stripSpans(r))),
              (),
              "unsupported guard, no independent requirement"
            )
-      facts <- checks.traverse(solver.solve(_))
+      facts <- retained.traverse(solver.solve(_))
       assignments <- facts.flatten.foldLeftM(Map.empty[Slot, expr]):
                        case (acc, (slot, value)) =>
                          Either.cond(
@@ -54,7 +52,9 @@ private[testgen] object SeedPlan:
                            acc.updated(slot, value),
                            s"infeasible precondition, conflicting values for $slot"
                          )
-    yield SeedPlan(rows, assignments, checks)
+      rejected <-
+        reject.toList.traverse(r => solver.solve(r, positive = false, known = assignments))
+    yield SeedPlan(rows, assignments ++ rejected.flatten, checks)
 
   private class Solver(rows: List[SeedBinding], inputs: Set[String], ir: ServiceIRFull):
     private val members = svcEnums(ir).flatMap(enmVariants).toSet
@@ -66,7 +66,7 @@ private[testgen] object SeedPlan:
         rows.find(r =>
           r.state == s && r.input == k && r.key != f &&
             entFields(r.entity).exists(d => fldName(d) == f)
-        ).map(_ => Slot.Field(s, f))
+        ).map(_ => Slot.Field(s, k, f))
       case _ => None
 
     private def literal(e: expr, positive: Boolean): Option[expr] = e match
@@ -85,20 +85,29 @@ private[testgen] object SeedPlan:
     def solve(
         e: expr,
         positive: Boolean = true,
-        seen: Set[String] = Set.empty
+        seen: Set[String] = Set.empty,
+        known: Map[Slot, expr] = Map.empty
     ): Either[String, Facts] =
       val unsupported = s"unsupported fixture for ${TestFormat.prettyOneLine(e)}"
+      def consistent(facts: Facts): Either[String, Facts] =
+        Either.cond(
+          facts.forall((s, v) => known.get(s).forall(w => stripSpans(v) == stripSpans(w))),
+          facts,
+          "infeasible guard rejection, another condition requires the same value"
+        )
       e match
         case BoolLitF(v, _) =>
           Either.cond(v == positive, Nil, "infeasible precondition, constant false")
-        case UnaryOpF(UNot(), inner, _) => solve(inner, !positive, seen)
+        case UnaryOpF(UNot(), inner, _) => solve(inner, !positive, seen, known)
         case BinaryOpF(BAnd(), l, r, _) if positive =>
-          (solve(l, true, seen), solve(r, true, seen)).mapN(_ ++ _)
+          (solve(l, true, seen, known), solve(r, true, seen, known)).mapN(_ ++ _)
+        case BinaryOpF(BAnd(), l, r, _) =>
+          solve(l, false, seen, known).orElse(solve(r, false, seen, known))
         case BinaryOpF(op @ (BEq() | BNeq()), l, r, _) =>
           val same = op match
             case BEq()  => positive
             case BNeq() => !positive
-          equality(l, r, same).orElse(equality(r, l, same)).toRight(unsupported)
+          equality(l, r, same).orElse(equality(r, l, same)).toRight(unsupported).flatMap(consistent)
         case CallF(IdentifierF(name, _), args, _) if !seen(name) =>
           svcPredicates(ir).find(p => prdName(p) == name && prdParams(p).size == args.size)
             .toRight(unsupported).flatMap: pred =>
@@ -119,7 +128,7 @@ private[testgen] object SeedPlan:
                   case (acc, (n, tmp)) => subst(n, IdentifierF(tmp, None), acc)
                 val expanded = temps.zip(args).foldLeft(renamed):
                   case (acc, (tmp, arg)) => subst(tmp, arg, acc)
-                solve(expanded, positive, seen + name)
+                solve(expanded, positive, seen + name, known)
         case _
             if positive && keyExistencePair(e).exists((k, s) =>
               rows.exists(r => r.input == k && r.state == s)
@@ -127,3 +136,4 @@ private[testgen] object SeedPlan:
           Right(Nil)
         case _ =>
           slot(e).map(target => List(target -> BoolLitF(positive, None))).toRight(unsupported)
+            .flatMap(consistent)

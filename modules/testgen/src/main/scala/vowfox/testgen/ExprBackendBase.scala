@@ -265,7 +265,9 @@ private[testgen] trait ExprBackendBase extends ExprBackend:
           Translated.Skip(s"user-defined call '$fname' is a $languageName-reserved name", span)
         else
           val parts = args.map(translate(_, ctx))
-          ExprLift.liftAll(parts, span)(ps => Translated.Emit(s"$rendered(${ps.mkString(", ")})"))
+          ExprLift.liftAll(parts, span)(ps =>
+            Translated.Emit(s"${ctx.helperPrefix}$rendered(${ps.mkString(", ")})")
+          )
 
   private def quantifier(
       kind: quant_kind,

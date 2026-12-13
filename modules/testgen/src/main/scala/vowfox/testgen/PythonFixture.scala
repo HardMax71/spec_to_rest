@@ -18,9 +18,22 @@ private[testgen] object PythonFixture:
       ir: ServiceIRFull,
       reject: Option[expr] = None
   ): Either[String, PythonFixture] =
-    val ctx = TestCtx.fromOperation(op, ir, CaptureMode.PreState, None)
+    val ctx =
+      TestCtx.fromOperation(op, ir, CaptureMode.PreState, None, pop.dafnyMethod.isDefined).copy(
+        helperPrefix = "_vowfox_predicates."
+      )
     val reserved =
-      Set("pre_state", "post_state", "seed", "client", "row", "response", "response_data")
+      Set(
+        "_vowfox_predicates",
+        "dict",
+        "pre_state",
+        "post_state",
+        "seed",
+        "client",
+        "row",
+        "response",
+        "response_data"
+      )
     def render(e: expr): Either[String, String] =
       ExprToPython.translate(e, ctx) match
         case Translated.Emit(text)      => Right(text)
@@ -42,16 +55,25 @@ private[testgen] object PythonFixture:
                  val param    = s"_fixture_$index"
                  val path     = Naming.toSnakeCase(entName(entity))
                  val fix = assigned.collect:
-                   case (SeedPlan.Slot.Field(s, name), value) if s == binding.state =>
+                   case (SeedPlan.Slot.Field(s, k, name), value)
+                       if s == binding.state && k == binding.input =>
                      s"row[${ExprToPython.pyString(name)}] = $value"
-                 val lines =
-                   List(s"row = dict($param)") ++ fix ++ StateMachineTests.invariantRepairLines(
-                     entity
-                   ) ++ List(
-                     s"""seed = client.post("/admin/seed/$path", json=row)""",
-                     "assert seed.status_code == 201, seed.text",
-                     s"${binding.input} = seed.json()[${ExprToPython.pyString(binding.key)}]"
-                   )
+                 val previous =
+                   plan.rows.take(index).filter(r => entName(r.entity) == entName(entity))
+                 val fresh = previous.map(r =>
+                   s"assume(row[${ExprToPython.pyString(binding.key)}] != ${r.input})"
+                 )
+                 // Apply the planned status before dependent repairs. Reapply explicit
+                 // assignments after repairs that synthesize sums and aggregates.
+                 val repairs  = StateMachineTests.invariantRepairLines(entity)
+                 val initial  = List(s"row = dict($param)") ++ fix
+                 val repaired = if repairs.nonEmpty then initial ++ repairs ++ fix else initial
+                 val lines = repaired ++ fresh ++ List(
+                   s"""seed = client.post("/admin/seed/$path", json=row)""",
+                   "assume(seed.status_code not in (400, 422))",
+                   "assert seed.status_code == 201, seed.text",
+                   s"${binding.input} = seed.json()[${ExprToPython.pyString(binding.key)}]"
+                 )
                  Either.cond(
                    strategy.skipped.isEmpty,
                    (param -> s"${strategy.functionName}()", lines),

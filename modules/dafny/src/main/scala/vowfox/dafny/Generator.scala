@@ -785,11 +785,17 @@ object Generator:
   private def primedStateFields(ensures: List[expr]): Set[String] =
     collectPrimedIdentifiers(ensures).toSet
 
-  private def booleanPredicate(p: predicate_decl, info: ExternInfo): Boolean =
+  private def booleanPredicate(p: predicate_decl, info: ExternInfo, ir: ServiceIRFull): Boolean =
+    def isBoolean(t: type_expr, seen: Set[String]): Boolean = t match
+      case NamedTypeF("Bool", _) => true
+      case NamedTypeF(n, _) if !seen(n) =>
+        svcTypeAliases(ir).find(a => talName(a) == n && talConstraint(a).isEmpty)
+          .exists(a => isBoolean(talType(a), seen + n))
+      case _ => false
     val params = prdParams(p)
     val names  = params.map(prmName).toSet
     info.kind == ExternKind.Predicate && params.size == info.arity &&
-    params.forall(a => typeName(prmType(a)).contains("Bool")) &&
+    params.forall(a => isBoolean(prmType(a), Set.empty)) &&
     allSubexprs(prdBody(p)).forall {
       case IdentifierF(n, _)                                                         => names(n)
       case BoolLitF(_, _) | UnaryOpF(UNot(), _, _)                                   => true
@@ -816,7 +822,7 @@ object Generator:
                 matchesIdentityShape(prdBody(p), prmName(arg))
               case _ => None
           val span = pred.flatMap(prdSpan)
-          pred.filter(booleanPredicate(_, info)) match
+          pred.filter(booleanPredicate(_, info, ctx.ir)) match
             case Some(p) =>
               val params = prdParams(p).map(prmName)
               val args   = params.map(n => s"$n: bool").mkString(", ")

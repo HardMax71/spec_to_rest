@@ -78,7 +78,8 @@ final case class TestCtx(
     // State fields the test-admin `/state` endpoint cannot project (no backing entity
     // table) — it emits them as `null`, so any assertion referencing them would compare
     // against `None` and crash. Such expressions are honest-skipped, not emitted.
-    unbackedStateFields: Set[String] = Set.empty
+    unbackedStateFields: Set[String] = Set.empty,
+    helperPrefix: String = ""
 ):
   def withCapture(c: CaptureMode): TestCtx =
     copy(capture = c)

@@ -47,7 +47,8 @@ A rejected request now fails the positive test. A successful response must
 contain the book that was in the snapshot.
 
 This setup works for membership in a single-valued entity relation keyed
-by its primary key. Each input must identify one row in a distinct table.
+by its primary key. Each membership key identifies one row. When two keys
+use the same table, the suite draws distinct IDs for those rows.
 The suite can fix a field or input to a literal and evaluate simple Boolean
 predicates. Two different required values for the same field are infeasible.
 A comparison the generator cannot solve is unsupported. The

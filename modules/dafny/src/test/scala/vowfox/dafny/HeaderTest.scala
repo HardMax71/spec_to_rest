@@ -15,6 +15,16 @@ class HeaderTest extends CatsEffectSuite:
       assert(method.predicateDefinitions.contains("predicate permitted(flag: bool)"))
       assert(method.predicateDefinitions.contains("flag == true"))
 
+  test("Boolean predicate parameters support transparent aliases"):
+    val source = """service Policy {
+                     type Flag = Bool
+                     predicate accepts(choice: Flag) = choice = true
+                     operation Choose { input: flag: Flag requires: accepts(flag) }
+                   }"""
+    SpecFixtures.buildFromSource("flags", source).map: ir =>
+      val out = Generator.generate(ir).fold(e => fail(e.message), identity)
+      assert(out.text.contains("predicate accepts(choice: bool)"), out.text)
+
   test("safe_counter — Increment header has expected requires/ensures/modifies"):
     SpecFixtures.loadIR("safe_counter").map: ir =>
       val out = Generator.generate(ir).toOption.getOrElse(fail("generator failed"))
