@@ -474,6 +474,21 @@ object EmitPython:
         if single.length <= 100 then single
         else s"${enumAliasName(typeName)} = Literal[\n    $values\n]"
 
+  private def integerChecks(f: ProfiledField, rules: List[FieldRefinements.Bound]): List[String] =
+    import FieldRefinements.Comparison
+    given CanEqual[Comparison, Comparison] = CanEqual.derived
+    val (lo, hi)                           = EmitShared.integerRange(f.ormColumnType)
+    val stronger = rules.filter: rule =>
+      rule.comparison match
+        case Comparison.Minimum | Comparison.Above => rule.value >= BigDecimal(lo)
+        case Comparison.Maximum | Comparison.Below => rule.value <= BigDecimal(hi)
+    val hasMin =
+      stronger.exists(b => Set(Comparison.Minimum, Comparison.Above).contains(b.comparison))
+    val hasMax =
+      stronger.exists(b => Set(Comparison.Maximum, Comparison.Below).contains(b.comparison))
+    stronger.map(b => s"${b.comparison.python}=${b.literal}") ++
+      Option.unless(hasMin)(s"ge=$lo") ++ Option.unless(hasMax)(s"le=$hi")
+
   private def schemaInputField(
       f: ProfiledField,
       reduced: FieldRefinements.Reduced,
@@ -498,7 +513,9 @@ object EmitPython:
       else if primitive == "str" then
         reduced.minLen.map(n => s"min_length=$n").toList ++
           reduced.maxLen.map(n => s"max_length=$n").toList ++ patterns.headOption
-      else if Set("int", "float", "Decimal")(primitive) then
+      else if primitive == "int" then
+        integerChecks(f, reduced.numeric)
+      else if Set("float", "Decimal")(primitive) then
         reduced.numeric.map(b => s"${b.comparison.python}=${b.literal}")
       else Nil
     val fieldSuffix =
@@ -603,19 +620,7 @@ object EmitPython:
       // plain type.
       val routerType =
         if t == "int" then
-          val col = EmitShared.lookupColumn(entity, Some(p.name))
-          val colType = entity.fields
-            .find(_.columnName == col)
-            .map(_.ormColumnType.toUpperCase(java.util.Locale.ROOT))
-            .getOrElse("BIGINT")
-          // The python profile carries SQLAlchemy type names (Integer,
-          // SmallInteger, BigInteger); spec-level typeMap overrides may carry
-          // raw SQL strings. Both vocabularies match explicitly so the bounds
-          // never depend on a casing coincidence.
-          val (lo, hi) = colType match
-            case "SMALLINT" | "SMALLINTEGER"  => ("-32768", "32767")
-            case "INTEGER" | "INT" | "SERIAL" => ("-2147483648", "2147483647")
-            case _                            => ("-9223372036854775808", "9223372036854775807")
+          val (lo, hi) = EmitShared.pathIntegerRange(entity, p.name)
           s"Annotated[int, Path(ge=$lo, le=$hi)]"
         else t
       EnrichedPathParam(p.name, t, routerType)

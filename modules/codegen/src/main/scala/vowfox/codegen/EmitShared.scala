@@ -103,6 +103,17 @@ private[codegen] object EmitShared:
 
   // A field's boundary-enforceable string refinement: the entity declaration's
   // alias type plus its inline where clause, reduced by FieldRefinements.
+  // Type maps use both SQLAlchemy and SQL column names.
+  def integerRange(columnType: String): (Long, Long) =
+    columnType.toUpperCase(java.util.Locale.ROOT) match
+      case "SMALLINT" | "SMALLINTEGER"  => (Short.MinValue.toLong, Short.MaxValue.toLong)
+      case "INTEGER" | "INT" | "SERIAL" => (Int.MinValue.toLong, Int.MaxValue.toLong)
+      case _                            => (Long.MinValue, Long.MaxValue)
+
+  def pathIntegerRange(entity: ProfiledEntity, name: String): (Long, Long) =
+    val column = lookupColumn(entity, Some(name))
+    integerRange(entity.fields.find(_.columnName == column).fold("BIGINT")(_.ormColumnType))
+
   def entityFieldRefinement(
       profiled: vowfox.profile.ProfiledService,
       entity: vowfox.profile.ProfiledEntity,
