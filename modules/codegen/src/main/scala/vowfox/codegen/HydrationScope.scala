@@ -309,6 +309,23 @@ object HydrationScope:
       seqNames: Set[String]
   ): Map[String, Scope] =
     val shapes = svcInvariants(ir).map(inv => classifyInvariant(invBody(inv), relationNames))
+    // Bridges fetch nested rows once, after all owners have loaded. A
+    // dependency that would itself supply an owner cannot wait for this
+    // second phase. Load that relation in full and let closure propagate it.
+    val sources = shapes.flatMap {
+      case InvShape.Cross(_, edges, _, _) => edges.flatMap(_.owner)
+      case InvShape.Aligned(a, b)         => List(a, b)
+      case _                              => Nil
+    }.toSet
+    val nestedOwners = svcEntities(ir).filter: entity =>
+      entFields(entity).exists: field =>
+        KernelTypes.fieldKind(ir, entName(entity), fldName(field)).exists {
+          case KernelTypes.Kind.EntitySetOf(_) => true
+          case _                               => false
+        }
+    val early = sources ++ irStateFields(ir).filter(sf =>
+      nestedOwners.exists(e => relationTargetsEntity(stfType(sf), entName(e)))
+    ).map(stfName)
     def canHydrate(s: Option[Scope]): Boolean = s match
       case Some(Scope.Full)     => true
       case Some(Scope.Keys(ks)) => ks.nonEmpty
@@ -364,7 +381,9 @@ object HydrationScope:
                 if cut then a else addSource(a, edge.target, KeySource.FieldOfRows(d, f))
               }
             case EdgeKind.NestedFieldKey(coll, ef) =>
-              fromOwner((a, d) => addSource(a, edge.target, KeySource.DependentField(d, coll, ef)))
+              fromOwner: (a, d) =>
+                if early(edge.target) then raise(a, edge.target)
+                else addSource(a, edge.target, KeySource.DependentField(d, coll, ef))
             case EdgeKind.ColumnFilter(col) =>
               fromOwner { (a, d) =>
                 if a.get(d).contains(Scope.Full) && coversVia((edge.target, d, col)) then

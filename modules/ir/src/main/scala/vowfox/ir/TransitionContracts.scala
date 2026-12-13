@@ -47,8 +47,15 @@ object TransitionContracts:
       rules: List[transition_rule]
   )(using boundary.Label[Result]): operation_decl =
     val via = operName(op)
-    def fail(reason: String, sp: Option[span_t] = trnSpan(td)): Nothing =
-      boundary.break(Left(Error(via, s"Transition ${trnName(td)} via $via: $reason", sp)))
+    def origin(rule: transition_rule): transition_decl =
+      svcTransitions(ir).find(t => trnRules(t).contains(rule)).getOrElse(td)
+    val first = rules.headOption.fold(td)(origin)
+    def fail(
+        reason: String,
+        sp: Option[span_t] = trnSpan(first),
+        decl: transition_decl = first
+    ): Nothing =
+      boundary.break(Left(Error(via, s"Transition ${trnName(decl)} via $via: $reason", sp)))
     val entity = trnEntity(td)
     val fields = svcEntities(ir).find(e => entName(e) == entity).map(entFields)
       .getOrElse(fail(s"unknown entity '$entity'"))
@@ -79,13 +86,14 @@ object TransitionContracts:
     val status     = FieldAccessF(row, field, sp)
     val nextStatus = FieldAccessF(IndexF(after, id, sp), field, sp)
     val names      = fields.map(fldName).filterNot(inputs.contains)
-    def scoped(guard: expr): expr =
+    def scoped(guard: expr, decl: transition_decl): expr =
       val nodes = allSubexprs(guard)
       if nodes.exists {
           case _: PrimeF | _: PreF => true
           case _                   => false
         }
-      then fail("guards describe the current state and cannot use pre or prime", spanOf(guard))
+      then
+        fail("guards describe the current state and cannot use pre or prime", spanOf(guard), decl)
       val bound = nodes.flatMap {
         case QuantifierF(_, bs, _, _)      => bs.map(qbdVar)
         case LetF(n, _, _, _)              => List(n)
@@ -95,7 +103,7 @@ object TransitionContracts:
         case _                             => Nil
       }
       if bound.contains(state) || bound.contains(key) || bound.contains("self") then
-        fail(s"a guard binder shadows '$state', '$key' or 'self'", spanOf(guard))
+        fail(s"a guard binder shadows '$state', '$key' or 'self'", spanOf(guard), decl)
       // Qualify fields before replacing self, so the inserted lookup is never
       // rewritten as another field with the same spelling.
       val qualified = names.foldLeft(guard): (e, name) =>
@@ -103,11 +111,13 @@ object TransitionContracts:
       subst("self", row, qualified)
 
     val edges = rules.map: r =>
-      val at = trlSpan(r)
+      val decl = origin(r)
+      val at   = trlSpan(r).orElse(trnSpan(decl))
       if !statuses.contains(trlFrom(r)) || !statuses.contains(trlTo(r)) then
-        fail(s"unknown $entity.$field value on ${trlFrom(r)} -> ${trlTo(r)}", at)
-      val source      = BinaryOpF(BEq(), status, IdentifierF(trlFrom(r), at), at)
-      val enabled     = trlGuard(r).fold[expr](source)(g => BinaryOpF(BAnd(), source, scoped(g), at))
+        fail(s"unknown $entity.$field value on ${trlFrom(r)} -> ${trlTo(r)}", at, decl)
+      val source = BinaryOpF(BEq(), status, IdentifierF(trlFrom(r), at), at)
+      val enabled =
+        trlGuard(r).fold[expr](source)(g => BinaryOpF(BAnd(), source, scoped(g, decl), at))
       val destination = BinaryOpF(BEq(), nextStatus, IdentifierF(trlTo(r), at), at)
       (enabled, destination)
     def either(choices: List[expr]): expr =
