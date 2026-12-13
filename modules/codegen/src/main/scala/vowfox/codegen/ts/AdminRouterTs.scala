@@ -37,7 +37,7 @@ object AdminRouterTs:
     val rowToDictFns = entities
       .map: e =>
         val cols     = colsOf(e)
-        val identity = Option.unless(cols.exists(_.columnName == "id"))("    id: Number(r.id),")
+        val identity = Option.unless(cols.exists(_.columnName == "id"))("    id: r.id,")
         val pairs = cols
           .map: c =>
             val v =
