@@ -1,5 +1,6 @@
 package vowfox.verify
 
+import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.*
 
 enum DiagnosticCategory derives CanEqual:
@@ -214,16 +215,20 @@ object Diagnostic:
     walk(e, 0)
     out.result().distinct
 
-  def formatDiagnostic(diag: VerificationDiagnostic, specFile: String): String =
+  def formatDiagnostic(
+      diag: VerificationDiagnostic,
+      specFile: String,
+      files: SourceFiles = SourceFiles.empty
+  ): String =
     val lines = List.newBuilder[String]
-    lines += formatPrimary(diag, specFile)
+    lines += formatPrimary(diag, specFile, files)
     for rel <- diag.relatedSpans do
-      lines += s"  related: ${formatLocation(specFile, rel.span)} (${rel.note})"
+      lines += s"  related: ${formatLocation(specFile, rel.span, files)} (${rel.note})"
     if diag.coreSpans.nonEmpty then
       lines += ""
       lines += "  unsat core (contributing assertions):"
       for rel <- diag.coreSpans do
-        lines += s"    ${formatLocation(specFile, rel.span)}  ${rel.note}"
+        lines += s"    ${formatLocation(specFile, rel.span, files)}  ${rel.note}"
     diag.counterexample.foreach: ce =>
       lines += ""
       lines += "  Counterexample:"
@@ -236,14 +241,18 @@ object Diagnostic:
       lines += s"  hint: $s"
     lines.result().mkString("\n")
 
-  private def formatPrimary(diag: VerificationDiagnostic, specFile: String): String =
+  private def formatPrimary(
+      diag: VerificationDiagnostic,
+      specFile: String,
+      files: SourceFiles
+  ): String =
     val levelWord = diag.level match
       case DiagnosticLevel.Error   => "error"
       case DiagnosticLevel.Warning => "warning"
     val loc = diag.primarySpan match
-      case Some(s) => formatLocation(specFile, s)
+      case Some(s) => formatLocation(specFile, s, files)
       case None    => specFile
     s"$loc: $levelWord: ${diag.message}"
 
-  private def formatLocation(specFile: String, span: span_t): String =
-    span match { case SpanT(a, b, _, _) => s"$specFile:$a:$b" }
+  private def formatLocation(specFile: String, span: span_t, files: SourceFiles): String =
+    span match { case SpanT(a, b, _, _) => s"${files.fileFor(span).getOrElse(specFile)}:$a:$b" }

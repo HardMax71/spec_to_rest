@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.effect.Resource
 import io.circe.Json
 import vowfox.cli.ExitStatus.given
+import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.lint.LintDiagnostic
 import vowfox.lint.LintLevel
@@ -54,18 +55,18 @@ object Verify:
         )
       }.as(ExitStatus.Violations)
     else
-      def invalid(diagnostics: List[LintDiagnostic]): IO[ExitStatus] =
+      def invalid(diagnostics: List[LintDiagnostic], files: SourceFiles): IO[ExitStatus] =
         if wantsJson then
-          writeJson(JsonReport.invalidInput(specFile), diagnostics, opts, log, stdout)
+          writeJson(JsonReport.invalidInput(specFile), diagnostics, opts, log, stdout, files)
             .as(ExitStatus.Violations)
         else IO.pure(ExitStatus.Violations)
 
-      Check.withValidatedIR(specFile, log, invalid): (ir, warnings) =>
+      Check.withValidatedIR(specFile, log, invalid): (ir, warnings, files) =>
         if opts.dumpSmt || opts.dumpSmtOut.isDefined then
           dumpSmtFlow(specFile, ir, opts, log, stdout)
         else if opts.dumpAlloy || opts.dumpAlloyOut.isDefined then
           dumpAlloyFlow(specFile, ir, opts, log, stdout)
-        else verifyFlow(specFile, ir, warnings, opts, log, stdout)
+        else verifyFlow(specFile, ir, warnings, opts, log, stdout, files)
 
   private def dumpSmtFlow(
       specFile: String,
@@ -141,7 +142,8 @@ object Verify:
       warnings: List[LintDiagnostic],
       opts: VerifyOptions,
       log: Logger,
-      stdout: PrintStream
+      stdout: PrintStream,
+      files: SourceFiles
   ): IO[ExitStatus] =
     IO.delay(log.verbose(s"Timeout: ${opts.timeoutMs}ms")) >>
       IO.delay(log.verbose(s"Alloy scope: ${opts.alloyScope}")) >>
@@ -176,14 +178,15 @@ object Verify:
               writeIndex >> {
                 if opts.json || opts.jsonOut.isDefined then
                   writeJson(
-                    JsonReport.toJson(specFile, report, totalMs),
+                    JsonReport.toJson(specFile, report, totalMs, files),
                     warnings,
                     opts,
                     log,
-                    stdout
+                    stdout,
+                    files
                   )
                     .as(ExitStatus.forVerification(report.outcome))
-                else reportConsistency(specFile, report, totalMs, log)
+                else reportConsistency(specFile, report, totalMs, log, files)
               }
             }
           }
@@ -193,7 +196,8 @@ object Verify:
       diagnostics: List[LintDiagnostic],
       opts: VerifyOptions,
       log: Logger,
-      stdout: PrintStream
+      stdout: PrintStream,
+      files: SourceFiles
   ): IO[Unit] =
     val entries = diagnostics.map: d =>
       val level = d.level match
@@ -203,7 +207,7 @@ object Verify:
         "level"       -> Json.fromString(level),
         "code"        -> Json.fromString(d.code),
         "message"     -> Json.fromString(d.message),
-        "primarySpan" -> d.span.fold(Json.Null)(JsonReport.spanJson)
+        "primarySpan" -> d.span.fold(Json.Null)(s => JsonReport.spanJson(s)(using files))
       )
     val json = if entries.isEmpty then report
     else report.mapObject(_.add("validationDiagnostics", Json.arr(entries*)))
@@ -219,18 +223,20 @@ object Verify:
       specFile: String,
       ir: service_ir,
       config: VerificationConfig,
-      log: Logger
+      log: Logger,
+      files: SourceFiles = SourceFiles.empty
   ): IO[ExitStatus] =
     val tRun0 = System.nanoTime()
     Consistency.runConsistencyChecks(ir, config, None).flatMap: report =>
       val totalMs = (System.nanoTime() - tRun0) / 1_000_000.0
-      reportConsistency(specFile, report, totalMs, log)
+      reportConsistency(specFile, report, totalMs, log, files)
 
   private[cli] def reportConsistency(
       specFile: String,
       report: ConsistencyReport,
       totalMs: Double,
-      log: Logger
+      log: Logger,
+      files: SourceFiles = SourceFiles.empty
   ): IO[ExitStatus] =
     IO.delay {
       val checks = report.checks
@@ -283,10 +289,10 @@ object Verify:
               case Some(diag) =>
                 if c.status == CheckOutcome.Skipped then
                   log.warn("")
-                  log.warn(formatDiagnostic(diag, specFile))
+                  log.warn(formatDiagnostic(diag, specFile, files))
                 else
                   log.error("")
-                  log.error(formatDiagnostic(diag, specFile))
+                  log.error(formatDiagnostic(diag, specFile, files))
               case None =>
                 log.error(formatCheckLine(c))
 

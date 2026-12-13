@@ -8,6 +8,7 @@ import vowfox.convention.Classify
 import vowfox.dafny.DafnyMethodHeader
 import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.Serialize.given
+import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.synth.PromptBuilder
 
@@ -37,8 +38,8 @@ object Inspect:
       out: PrintStream = System.out,
       operation: Option[String] = None
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log): ir =>
-      renderIR(ir, format, operation) match
+    Check.withParsedIR(specFile, log): (ir, files) =>
+      renderIR(ir, format, operation, files) match
         case Right(text) => IO.blocking(out.println(text)).as(ExitStatus.Ok)
         case Left(msg) =>
           IO.delay(log.error(s"$specFile: $msg")).as(ExitStatus.Translator)
@@ -46,7 +47,8 @@ object Inspect:
   private def renderIR(
       ir: ServiceIRFull,
       format: InspectFormat,
-      operation: Option[String]
+      operation: Option[String],
+      files: SourceFiles
   ): Either[String, String] =
     val classifications = Classify.classifyOperations(ir)
     format match
@@ -76,15 +78,9 @@ object Inspect:
           .generate(ir)
           .map(_.text.stripSuffix("\n"))
           .left
-          .map { err =>
-            val loc = err.span.fold("") {
-              case SpanT(line, col, _, _) =>
-                s" at $line:$col"
-            }
-            s"Dafny generation failed$loc: ${err.message}"
-          }
+          .map(Check.dafnyError(_, files))
       case InspectFormat.DafnyPrompt =>
-        renderDafnyPrompt(ir, classifications, operation)
+        renderDafnyPrompt(ir, classifications, operation, files)
 
   private def isDirectEmit(s: synthesis_strategy): Boolean = s match
     case _: DirectEmit => true
@@ -102,15 +98,10 @@ object Inspect:
   private def renderDafnyPrompt(
       ir: ServiceIRFull,
       classifications: List[operation_classification],
-      operation: Option[String]
+      operation: Option[String],
+      files: SourceFiles
   ): Either[String, String] =
-    DafnyGenerator.generate(ir).left.map { err =>
-      val loc = err.span.fold("") {
-        case SpanT(line, col, _, _) =>
-          s" at $line:$col"
-      }
-      s"Dafny generation failed$loc: ${err.message}"
-    }.flatMap { dafny =>
+    DafnyGenerator.generate(ir).left.map(Check.dafnyError(_, files)).flatMap { dafny =>
       val byName: Map[String, DafnyMethodHeader] = dafny.methods.map(h => h.name -> h).toMap
       val targets = operation match
         case Some(name) =>

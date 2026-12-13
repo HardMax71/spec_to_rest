@@ -13,6 +13,7 @@ export const cliEnv = {
   DAFNY_BIN: process.env.DAFNY_BIN,
   DOTNET_ROOT: process.env.DOTNET_ROOT,
   NO_COLOR: "1",
+  VOWFOX_SINGLE_FILE: "1",
 };
 
 let dafny: Promise<boolean> | undefined;

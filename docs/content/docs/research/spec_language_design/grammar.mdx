@@ -105,8 +105,7 @@ both give `CopyId` and `ReaderId` the same definitions. Suppose the library star
 issuing longer card numbers. Nobody wants to find every service that copied the old
 rule and hope they changed them all.
 
-Here's a proposed design for imports. We'd keep the shared definitions in a file
-called `shared.spec`.
+The library can keep those definitions in one file, `shared.spec`.
 
 ```spec
 service Shared {
@@ -115,8 +114,7 @@ service Shared {
 }
 ```
 
-Each service would import that file before its own declaration. The loan service
-could then use both names directly.
+The loan service imports that file before its own declaration and uses both names directly.
 
 ```spec
 import "shared.spec"
@@ -133,18 +131,17 @@ service Lending {
 }
 ```
 
-What should travel with a name? We'd start with type aliases and their refinements,
-enums, entities with their own invariants, and functions or predicates that depend
-only on their arguments and other shared definitions. A predicate that reads the
-current loans would need the service's state. We'd keep that state, its operations,
-access rules and conventions in the importing service. Sharing a card number shouldn't
-give another branch a checkout endpoint.
+Sharing `ReaderId` gives both branches the same rule for card numbers. What else
+should travel with the name? A predicate that checks the digits can travel with it.
+A predicate that looks up a reader's loans needs a particular branch's state.
+Sharing the spelling of a card number shouldn't give another branch a checkout
+endpoint. That's why [imports](/spec-language#sharing-declarations-across-files)
+share declarations and leave operations and state with the service that owns them.
 
-We'd resolve a path relative to the file that contains the import. If two files both
-import `shared.spec`, the service should see one definition of `ReaderId`. If two
-different files each define `ReaderId`, we'd want an error pointing to both definitions.
-Changing the order of imports shouldn't silently pick a winner. For a missing file or
-a cycle, the diagnostic should show the chain of imports that led there.
+If two files both import `shared.spec`, the service should see one definition
+of `ReaderId`. If two different files each declare it, choosing a winner by import
+order would let a routine edit silently change a business rule. Reporting both
+locations lets the author decide which declaration belongs in the shared file.
 
 There's a simple test for this design. Move the two aliases out of each library
 example. The rules, routes and database constraints should stay the same as in the

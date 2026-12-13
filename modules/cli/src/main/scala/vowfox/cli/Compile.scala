@@ -11,6 +11,7 @@ import vowfox.codegen.migration.Revision
 import vowfox.codegen.migration.SchemaDiff
 import vowfox.convention.Classify
 import vowfox.dafny.Generator as DafnyGenerator
+import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
 import vowfox.ir.generated.VowfoxGenerated.Transition
@@ -79,12 +80,12 @@ object Compile:
     downgradeNotice *> warnIfStrictWithoutTests *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: CompileOptions, log: Logger): IO[ExitStatus] =
-    Check.withValidatedIR(specFile, log): (ir, _) =>
+    Check.withValidatedIR(specFile, log): (ir, _, sourceFiles) =>
       val gate =
         if opts.ignoreVerify then
           IO.delay(log.warn("proceeding without verification (--ignore-verify)"))
             .as(ExitStatus.Ok)
-        else Verify.runGate(specFile, ir, VerificationConfig.Default, log)
+        else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sourceFiles)
       gate.flatMap:
         case ok if ok == ExitStatus.Ok =>
           val strictGate =
@@ -103,7 +104,7 @@ object Compile:
 
           strictGate.flatMap:
             case strictOk if strictOk == ExitStatus.Ok =>
-              emitProject(specFile, ir, opts, log)
+              emitProject(specFile, ir, sourceFiles, opts, log)
             case strictCode => IO.pure(strictCode)
         case gateCode =>
           IO.delay(
@@ -116,13 +117,14 @@ object Compile:
   private def emitProject(
       specFile: String,
       ir: ServiceIRFull,
+      sourceFiles: SourceFiles,
       opts: CompileOptions,
       log: Logger
   ): IO[ExitStatus] =
     val profiledBase = Annotate.buildProfiledService(ir, opts.target)
     val kernelStep: IO[Either[ExitStatus, Option[KernelBundle]]] =
       if !opts.withSynthesis then IO.pure(Right(None))
-      else buildKernel(specFile, ir, opts, log)
+      else buildKernel(specFile, ir, sourceFiles, opts, log)
 
     kernelStep.flatMap:
       case Left(code) => IO.pure(code)
@@ -199,6 +201,7 @@ object Compile:
   private def buildKernel(
       specFile: String,
       ir: ServiceIRFull,
+      sourceFiles: SourceFiles,
       opts: CompileOptions,
       log: Logger
   ): IO[Either[ExitStatus, Option[KernelBundle]]] =
@@ -213,7 +216,7 @@ object Compile:
     else
       DafnyGenerator.generate(ir) match
         case Left(dErr) =>
-          IO.delay(log.error(s"$specFile: Dafny generation failed: ${dErr.message}"))
+          IO.delay(log.error(s"$specFile: ${Check.dafnyError(dErr, sourceFiles)}"))
             .as(Left(ExitStatus.Translator))
         case Right(dafny) =>
           dafny.skipped.foreach { (opName, why) =>

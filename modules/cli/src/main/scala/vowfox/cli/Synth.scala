@@ -7,6 +7,7 @@ import vowfox.cli.ExitStatus.given
 import vowfox.convention.Classify
 import vowfox.dafny.DafnyMethodHeader
 import vowfox.dafny.Generator as DafnyGenerator
+import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.synth.Cache
 import vowfox.synth.CacheEntry
@@ -99,7 +100,9 @@ object Synth:
       out: PrintStream = System.out,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runWithIR(specFile, ir, opts, log, out, err))
+    Check.withParsedIR(specFile, log)((ir, files) =>
+      runWithIR(specFile, ir, files, opts, log, out, err)
+    )
 
   private def isDirectEmit(s: synthesis_strategy): Boolean = s match
     case _: DirectEmit => true
@@ -112,6 +115,7 @@ object Synth:
   private def withDafnyHeader(
       specFile: String,
       ir: ServiceIRFull,
+      files: SourceFiles,
       operation: String,
       log: Logger,
       directEmitMsg: String
@@ -130,7 +134,7 @@ object Synth:
       case Some(c) =>
         DafnyGenerator.generate(ir) match
           case Left(dErr) =>
-            IO.delay(log.error(s"$specFile: Dafny generation failed: ${dErr.message}"))
+            IO.delay(log.error(s"$specFile: ${Check.dafnyError(dErr, files)}"))
               .as(ExitStatus.Translator)
           case Right(dafny) =>
             val opName = classificationOperationName(c)
@@ -143,12 +147,13 @@ object Synth:
   private def runWithIR(
       specFile: String,
       ir: ServiceIRFull,
+      files: SourceFiles,
       opts: SynthOptions,
       log: Logger,
       out: PrintStream,
       err: PrintStream
   ): IO[ExitStatus] =
-    withDafnyHeader(specFile, ir, opts.operation, log, "no LLM synthesis required")(
+    withDafnyHeader(specFile, ir, files, opts.operation, log, "no LLM synthesis required")(
       (c, header, text) =>
         executeSynth(specFile, c, header, text, opts, log, out, err)
     )
@@ -220,16 +225,19 @@ object Synth:
       log: Logger,
       out: PrintStream = System.out
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runAcceptWithIR(specFile, ir, opts, log, out))
+    Check.withParsedIR(specFile, log)((ir, files) =>
+      runAcceptWithIR(specFile, ir, files, opts, log, out)
+    )
 
   private def runAcceptWithIR(
       specFile: String,
       ir: ServiceIRFull,
+      files: SourceFiles,
       opts: SynthAcceptOptions,
       log: Logger,
       out: PrintStream
   ): IO[ExitStatus] =
-    withDafnyHeader(specFile, ir, opts.operation, log, "no synthesized body is used")(
+    withDafnyHeader(specFile, ir, files, opts.operation, log, "no synthesized body is used")(
       (c, header, text) =>
         acceptBody(specFile, classificationOperationName(c), header, text, opts, log, out)
     )
@@ -306,17 +314,20 @@ object Synth:
       out: PrintStream = System.out,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runVerifyWithIR(specFile, ir, opts, log, out, err))
+    Check.withParsedIR(specFile, log)((ir, files) =>
+      runVerifyWithIR(specFile, ir, files, opts, log, out, err)
+    )
 
   private def runVerifyWithIR(
       specFile: String,
       ir: ServiceIRFull,
+      files: SourceFiles,
       opts: SynthVerifyOptions,
       log: Logger,
       out: PrintStream,
       err: PrintStream
   ): IO[ExitStatus] =
-    withDafnyHeader(specFile, ir, opts.operation, log, "no LLM synthesis required")(
+    withDafnyHeader(specFile, ir, files, opts.operation, log, "no LLM synthesis required")(
       (c, header, text) =>
         executeCegis(specFile, c, header, text, opts, log, out, err)
     )
@@ -471,11 +482,14 @@ object Synth:
       log: Logger,
       err: PrintStream = System.err
   ): IO[ExitStatus] =
-    Check.withParsedIR(specFile, log)(ir => runVerifyAllWithIR(specFile, ir, opts, log, err))
+    Check.withParsedIR(specFile, log)((ir, files) =>
+      runVerifyAllWithIR(specFile, ir, files, opts, log, err)
+    )
 
   private def runVerifyAllWithIR(
       specFile: String,
       ir: ServiceIRFull,
+      files: SourceFiles,
       opts: SynthVerifyAllOptions,
       log: Logger,
       err: PrintStream
@@ -493,7 +507,7 @@ object Synth:
         case Right(binary) =>
           DafnyGenerator.generate(ir) match
             case Left(dErr) =>
-              IO.delay(log.error(s"$specFile: Dafny generation failed: ${dErr.message}"))
+              IO.delay(log.error(s"$specFile: ${Check.dafnyError(dErr, files)}"))
                 .as(ExitStatus.Translator)
             case Right(dafny) =>
               executeVerifyAll(specFile, classifications, dafny, opts, binary, log, err)

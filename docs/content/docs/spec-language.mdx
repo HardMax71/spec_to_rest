@@ -19,10 +19,51 @@ A file contains one `service`. Give the service, entities, type aliases, enums a
 operations names starting with an uppercase letter. Use lowercase initials for fields,
 parameters, functions and predicates. A line comment starts with `//`.
 
-The grammar accepts `import "path"` before the service. It records the path without
-loading declarations. Keep each file self-contained for now. The
-[sharing proposal](/research/spec_language_design/grammar#sharing-declarations-across-files)
-explains the intended resolution rules.
+### Sharing declarations across files
+
+Put reusable declarations in a service of their own. Save this file as `model/ids.spec`.
+
+```spec
+service Identifiers {
+  type CopyId = Int where value > 0
+}
+```
+
+Save the next file as `library.spec` next to the `model` directory.
+Import the file before the service and use `CopyId` just like a local type.
+
+```spec
+import "model/ids.spec"
+
+service Library {
+  entity Copy { id: CopyId }
+  state { copies: CopyId -> lone Copy }
+}
+```
+
+Run `vowfox check library.spec`. The CLI resolves each relative path from the
+directory of the file that contains the import. A shared file can import others.
+The CLI visits dependencies first, following imports in source order. Two paths
+that resolve to the same file contribute its declarations once. Absolute import
+paths, missing files, cycles and conflicting declarations are errors.
+
+Imports share aliases and their constraints, enums, entities with their invariants,
+functions and predicates. A shared declaration can use its parameters, built-ins
+and definitions in its own file or its imports. If a field uses `CopyId`, the file
+that declares the field must also define or import `CopyId`.
+
+A rule that reads service state belongs in the service that owns that state.
+Operations, state, transitions, service-wide rules, security settings and route
+conventions stay local.
+
+If a diagnostic points to a shared file, change the rule there and recheck each
+service that uses it. The [design rationale](/research/spec_language_design/grammar#sharing-declarations-across-files)
+explains why a second import cannot override a declaration.
+
+The playground takes one file. Paste the declarations directly into its service.
+A caller of `Builder.buildIR` also needs a self-contained input. Use `SpecLoader.load`
+for a local file, or set `VOWFOX_SINGLE_FILE=1` when invoking the CLI on a hosted
+single-file input to reject imports before looking up any referenced paths.
 
 ### Entities and types
 

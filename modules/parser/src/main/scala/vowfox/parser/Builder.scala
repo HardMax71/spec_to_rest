@@ -11,7 +11,7 @@ import scala.jdk.CollectionConverters.*
 
 private type BuildResult[A] = Either[VerifyError.Build, A]
 
-private def spanFrom(ctx: ParserRuleContext): SpanT =
+private[parser] def spanFrom(ctx: ParserRuleContext): SpanT =
   val start = ctx.getStart
   val stop  = Option(ctx.getStop).getOrElse(start)
   SpanT(
@@ -21,10 +21,8 @@ private def spanFrom(ctx: ParserRuleContext): SpanT =
     BigInt(stop.getCharPositionInLine + Option(stop.getText).map(_.length).getOrElse(1))
   )
 
-private def sp(ctx: ParserRuleContext): Option[SpanT] = Some(spanFrom(ctx))
-
 private def buildErr(msg: String, ctx: ParserRuleContext): VerifyError.Build =
-  VerifyError.Build(msg, sp(ctx))
+  VerifyError.Build(msg, Some(spanFrom(ctx)))
 
 @SuppressWarnings(Array("org.wartremover.warts.Var"))
 private def unquote(raw: String): String =
@@ -75,12 +73,29 @@ object Builder:
       tree: SpecFileContext,
       mergePreamble: Boolean
   ): Either[VerifyError.Build, ServiceIRFull] =
-    val imports = tree.importDecl.asScala.map(imp => unquote(imp.STRING_LIT.getText)).toList
-    val raw =
-      new IRBuilder().buildService(tree.serviceDecl).map(_.copy(b = imports)).map {
-        ir => flattenInheritance(ir) match { case s: ServiceIRFull => s }
-      }
-    if mergePreamble then raw.map(mergeWithPreamble) else raw
+    imports(tree) match
+      case (_, span) :: _ =>
+        Left(VerifyError.Build(
+          "Imports require a file resolver. Load a local spec file instead.",
+          Some(span)
+        ))
+      case Nil =>
+        buildUnit(tree, _ => ()).map(finish(_, mergePreamble))
+
+  private[parser] def imports(tree: SpecFileContext): List[(String, SpanT)] =
+    tree.importDecl.asScala.toList.map: imp =>
+      unquote(imp.STRING_LIT.getText) -> spanFrom(imp)
+
+  private[parser] def buildUnit(
+      tree: SpecFileContext,
+      record: SpanT => Unit
+  ): BuildResult[ServiceIRFull] =
+    new IRBuilder(record).buildService(tree.serviceDecl)
+
+  private[parser] def finish(ir: ServiceIRFull, mergePreamble: Boolean): ServiceIRFull =
+    val flattened = flattenInheritance(ir) match
+      case s: ServiceIRFull => s
+    if mergePreamble then mergeWithPreamble(flattened) else flattened
 
   private def mergeWithPreamble(ir: ServiceIRFull): ServiceIRFull =
     val userNames = svcPredicates(ir).map(prdName).toSet
@@ -109,7 +124,11 @@ final private case class ServiceAcc(
 )
 
 @SuppressWarnings(Array("org.wartremover.warts.Null"))
-final private class IRBuilder extends SpecBaseVisitor[BuildResult[expr]]:
+final private class IRBuilder(record: SpanT => Unit) extends SpecBaseVisitor[BuildResult[expr]]:
+  private def sp(ctx: ParserRuleContext): Option[SpanT] =
+    val span = spanFrom(ctx)
+    record(span)
+    Some(span)
 
   override def defaultResult(): BuildResult[expr] =
     Left(VerifyError.Build("IRBuilder: unhandled expression node", None))
@@ -304,8 +323,11 @@ final private class IRBuilder extends SpecBaseVisitor[BuildResult[expr]]:
   // before its children and source-mapped diagnostics point at an incomplete range.
   private def coverSpan(first: Option[span_t], last: Option[span_t]): Option[span_t] =
     (first, last) match
-      case (Some(SpanT(sl, sc, _, _)), Some(SpanT(_, _, el, ec))) => Some(SpanT(sl, sc, el, ec))
-      case (f, l)                                                 => f.orElse(l)
+      case (Some(SpanT(sl, sc, _, _)), Some(SpanT(_, _, el, ec))) =>
+        val span = SpanT(sl, sc, el, ec)
+        record(span)
+        Some(span)
+      case (f, l) => f.orElse(l)
 
   private def buildParam(ctx: ParamContext): BuildResult[ParamDeclFull] =
     buildTypeExpr(ctx.typeExpr).map(t => ParamDeclFull(ctx.lowerIdent.getText, t, sp(ctx)))
