@@ -30,10 +30,8 @@ object SmtLib:
     lines.result().mkString("\n") + "\n"
 
   private def renderSort(s: Z3Sort): String = s match
-    case Z3Sort.Int         => "Int"
-    case Z3Sort.Real        => "Real"
-    case Z3Sort.Bool        => "Bool"
-    case Z3Sort.Uninterp(n) => n
+    case Z3Sort.Int | Z3Sort.Real | Z3Sort.Bool | Z3Sort.Str | Z3Sort.Uninterp(_) =>
+      Z3Sort.symbolName(s)
     // Rendered as its array encoding: z3's Set IS (Array T Bool), and cvc5's
     // parser accepts array select/store/const where the Set spelling is
     // z3-dialect only. Keeps --dump-vc output cross-checkable by both solvers.
@@ -41,7 +39,6 @@ object SmtLib:
     case Z3Sort.OptionOf(e) => s"(Option ${renderSort(e)})"
     case Z3Sort.SeqOf(e)    => s"(Seq ${renderSort(e)})"
     case Z3Sort.MapOf(k, v) => s"(Seq (Pair ${renderSort(k)} ${renderSort(v)}))"
-    case Z3Sort.Str         => "String"
 
   private def renderFuncDecl(f: Z3FunctionDecl): String =
     val args = f.argSorts.map(renderSort).mkString(" ")

@@ -20,35 +20,26 @@ class ParallelTest extends CatsEffectSuite:
       IO.blocking(deleteRecursive(p))
     )
 
+  private def assertParity(fixture: String, parallelism: Int): IO[Unit] =
+    val serialConfig = VerificationConfig(timeoutMs = 30_000L, maxParallel = 1)
+    for
+      ir       <- SpecFixtures.loadIR(fixture)
+      serial   <- Consistency.runConsistencyChecks(ir, serialConfig)
+      parallel <- Consistency.runConsistencyChecks(ir, serialConfig.copy(maxParallel = parallelism))
+    yield
+      assertEquals(parallel.checks.map(_.id), serial.checks.map(_.id))
+      assertEquals(
+        parallel.checks.map(c => c.id -> c.status),
+        serial.checks.map(c => c.id -> c.status)
+      )
+      assertEquals(parallel.ok, serial.ok)
+
   parityFixtures.foreach: fixture =>
     test(s"$fixture — parallel=4 and serial=1 return identical check ids and outcomes"):
-      val cfgSerial   = VerificationConfig(timeoutMs = 30_000L, maxParallel = 1)
-      val cfgParallel = VerificationConfig(timeoutMs = 30_000L, maxParallel = 4)
-      for
-        ir       <- SpecFixtures.loadIR(fixture)
-        serial   <- Consistency.runConsistencyChecks(ir, cfgSerial)
-        parallel <- Consistency.runConsistencyChecks(ir, cfgParallel)
-      yield
-        assertEquals(serial.checks.map(_.id), parallel.checks.map(_.id))
-        assertEquals(
-          serial.checks.map(c => c.id -> c.status),
-          parallel.checks.map(c => c.id -> c.status)
-        )
-        assertEquals(serial.ok, parallel.ok)
+      assertParity(fixture, 4)
 
   test("maxParallel=0 reproduces serial output (regression parity)"):
-    val cfgZero = VerificationConfig(timeoutMs = 30_000L, maxParallel = 0)
-    val cfgOne  = VerificationConfig(timeoutMs = 30_000L, maxParallel = 1)
-    for
-      ir   <- SpecFixtures.loadIR("url_shortener")
-      zero <- Consistency.runConsistencyChecks(ir, cfgZero)
-      one  <- Consistency.runConsistencyChecks(ir, cfgOne)
-    yield
-      assertEquals(
-        zero.checks.map(c => c.id -> c.status),
-        one.checks.map(c => c.id -> c.status)
-      )
-      assertEquals(zero.ok, one.ok)
+    assertParity("url_shortener", 0)
 
   test("parTraverseN preserves plan order in the report"):
     val cfg = VerificationConfig(timeoutMs = 30_000L, maxParallel = 4)
@@ -76,18 +67,7 @@ class ParallelTest extends CatsEffectSuite:
       )
 
   test("parallel mode on a solver-heavy spec (set_ops) matches serial results"):
-    val cfgSerial   = VerificationConfig(timeoutMs = 30_000L, maxParallel = 1)
-    val cfgParallel = VerificationConfig(timeoutMs = 30_000L, maxParallel = 4)
-    for
-      ir     <- SpecFixtures.loadIR("set_ops")
-      serial <- Consistency.runConsistencyChecks(ir, cfgSerial)
-      par    <- Consistency.runConsistencyChecks(ir, cfgParallel)
-    yield
-      assertEquals(
-        par.checks.map(c => c.id -> c.status),
-        serial.checks.map(c => c.id -> c.status)
-      )
-      assertEquals(par.ok, serial.ok)
+    assertParity("set_ops", 4)
 
   test("CheckPlan enumerates 1 global + 3N op checks + N*M preservation + T temporals"):
     val cfg = VerificationConfig(timeoutMs = 30_000L, maxParallel = 1)

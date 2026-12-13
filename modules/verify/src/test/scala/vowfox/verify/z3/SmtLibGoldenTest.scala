@@ -1,10 +1,8 @@
 package vowfox.verify.z3
 
-import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.parser.testutil.SpecFixtures
 
-import java.nio.file.Files
 import java.nio.file.Path as JPath
 import java.nio.file.Paths
 
@@ -33,14 +31,6 @@ class SmtLibGoldenTest extends CatsEffectSuite:
                    err => fail(s"Translator.translate failed for $name: ${err.message}"),
                    identity
                  )
-        emitted = SmtLib.renderSmtLib(script, timeoutMs = Some(30_000L)).stripSuffix("\n")
-        golden <- IO.blocking(Files.readString(goldenDir.resolve(s"$name.smt2")).stripSuffix("\n"))
-        _ <-
-          if emitted == golden then IO.unit
-          else
-            IO.blocking {
-              val diffPath = Files.createTempFile(s"scala-smt-$name-", ".smt2")
-              Files.writeString(diffPath, emitted)
-              fail(s"SMT-LIB mismatch for $name; Scala output written to $diffPath for comparison")
-            }
+        emitted = SmtLib.renderSmtLib(script, timeoutMs = Some(30_000L))
+        _      <- SpecFixtures.checkGolden(goldenDir.resolve(s"$name.smt2"), emitted)
       yield ()

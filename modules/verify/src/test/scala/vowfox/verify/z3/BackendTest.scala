@@ -17,6 +17,13 @@ class BackendTest extends CatsEffectSuite:
   private def intSet: Z3Sort =
     Z3Sort.SetOf(Z3Sort.Int)
 
+  private val declareX = Z3FunctionDecl("x", Nil, Z3Sort.Int)
+  private val setA     = Z3Expr.App("A", Nil)
+  private val setB     = Z3Expr.App("B", Nil)
+  private val x        = Z3Expr.App("x", Nil)
+  private val inA      = Z3Expr.SetMember(x, setA)
+  private val inB      = Z3Expr.SetMember(x, setB)
+
   private def runScript(script: Z3Script): IO[SmokeCheckResult] =
     wasmBackend.use: backend =>
       backend.check(script, VerificationConfig.Default).map(_.toOption.get)
@@ -69,41 +76,17 @@ class BackendTest extends CatsEffectSuite:
   test("safe_counter invariants are sat"):
     runIR("safe_counter").map(r => assertEquals(r.status, CheckStatus.Sat))
 
-  test("membership in set literal: x = 3 ∧ x ∈ {1,2,3} is sat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(Z3FunctionDecl("x", Nil, Z3Sort.Int)),
-      assertions = List(
-        Z3Expr.Cmp(CmpOp.Eq, Z3Expr.App("x", Nil), Z3Expr.IntLit(BigInt(3))),
-        Z3Expr.SetMember(
-          Z3Expr.App("x", Nil),
-          Z3Expr.SetLit(
-            Z3Sort.Int,
-            List(Z3Expr.IntLit(BigInt(1)), Z3Expr.IntLit(BigInt(2)), Z3Expr.IntLit(BigInt(3)))
-          )
-        )
-      ),
-      artifact = emptyArtifact
-    )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Sat))
-
-  test("membership in set literal: x = 4 ∧ x ∈ {1,2,3} is unsat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(Z3FunctionDecl("x", Nil, Z3Sort.Int)),
-      assertions = List(
-        Z3Expr.Cmp(CmpOp.Eq, Z3Expr.App("x", Nil), Z3Expr.IntLit(BigInt(4))),
-        Z3Expr.SetMember(
-          Z3Expr.App("x", Nil),
-          Z3Expr.SetLit(
-            Z3Sort.Int,
-            List(Z3Expr.IntLit(BigInt(1)), Z3Expr.IntLit(BigInt(2)), Z3Expr.IntLit(BigInt(3)))
-          )
-        )
-      ),
-      artifact = emptyArtifact
-    )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
+  List((3, CheckStatus.Sat), (4, CheckStatus.Unsat)).foreach: (value, expected) =>
+    test(
+      s"membership in set literal: x = $value ∧ x ∈ {1,2,3} is ${expected.toString.toLowerCase}"
+    ):
+      val elements = List(1, 2, 3).map(n => Z3Expr.IntLit(BigInt(n)))
+      val assertions = List(
+        Z3Expr.Cmp(CmpOp.Eq, x, Z3Expr.IntLit(BigInt(value))),
+        Z3Expr.SetMember(x, Z3Expr.SetLit(Z3Sort.Int, elements))
+      )
+      runScript(Z3Script(Nil, List(declareX), assertions, emptyArtifact))
+        .map(r => assertEquals(r.status, expected))
 
   test("empty set membership is unsat"):
     val script = Z3Script(
@@ -116,108 +99,35 @@ class BackendTest extends CatsEffectSuite:
     )
     runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
 
-  test("set union membership: x ∈ A ∧ ¬(x ∈ A ∪ B) is unsat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(
-        Z3FunctionDecl("x", Nil, Z3Sort.Int),
-        Z3FunctionDecl("A", Nil, intSet),
-        Z3FunctionDecl("B", Nil, intSet)
-      ),
-      assertions = List(
-        Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("A", Nil)),
-        Z3Expr.Not(
-          Z3Expr.SetMember(
-            Z3Expr.App("x", Nil),
-            Z3Expr.SetBinOp(SetOpKind.Union, Z3Expr.App("A", Nil), Z3Expr.App("B", Nil))
-          )
-        )
-      ),
-      artifact = emptyArtifact
-    )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
+  private def inResult(op: SetOpKind): Z3Expr =
+    Z3Expr.SetMember(x, Z3Expr.SetBinOp(op, setA, setB))
 
-  test("set intersection — forward: x ∈ A ∩ B ∧ ¬(x ∈ A ∧ x ∈ B) is unsat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(
-        Z3FunctionDecl("x", Nil, Z3Sort.Int),
-        Z3FunctionDecl("A", Nil, intSet),
-        Z3FunctionDecl("B", Nil, intSet)
-      ),
-      assertions = List(
-        Z3Expr.SetMember(
-          Z3Expr.App("x", Nil),
-          Z3Expr.SetBinOp(SetOpKind.Intersect, Z3Expr.App("A", Nil), Z3Expr.App("B", Nil))
-        ),
-        Z3Expr.Not(
-          Z3Expr.And(List(
-            Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("A", Nil)),
-            Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("B", Nil))
-          ))
-        )
-      ),
-      artifact = emptyArtifact
+  List(
+    "set union membership: x ∈ A ∧ ¬(x ∈ A ∪ B) is unsat" -> List(
+      inA,
+      Z3Expr.Not(inResult(SetOpKind.Union))
+    ),
+    "set intersection — forward: x ∈ A ∩ B ∧ ¬(x ∈ A ∧ x ∈ B) is unsat" -> List(
+      inResult(SetOpKind.Intersect),
+      Z3Expr.Not(Z3Expr.And(List(inA, inB)))
+    ),
+    "set intersection — converse: x ∈ A ∧ x ∈ B ∧ ¬(x ∈ A ∩ B) is unsat" -> List(
+      inA,
+      inB,
+      Z3Expr.Not(inResult(SetOpKind.Intersect))
+    ),
+    "set difference: x ∈ A \\ B ∧ x ∈ B is unsat" -> List(inResult(SetOpKind.Diff), inB),
+    "set subset: A ⊆ B ∧ x ∈ A ∧ ¬(x ∈ B) is unsat" -> List(
+      Z3Expr.SetBinOp(SetOpKind.Subset, setA, setB),
+      inA,
+      Z3Expr.Not(inB)
     )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
-
-  test("set intersection — converse: x ∈ A ∧ x ∈ B ∧ ¬(x ∈ A ∩ B) is unsat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(
-        Z3FunctionDecl("x", Nil, Z3Sort.Int),
-        Z3FunctionDecl("A", Nil, intSet),
-        Z3FunctionDecl("B", Nil, intSet)
-      ),
-      assertions = List(
-        Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("A", Nil)),
-        Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("B", Nil)),
-        Z3Expr.Not(
-          Z3Expr.SetMember(
-            Z3Expr.App("x", Nil),
-            Z3Expr.SetBinOp(SetOpKind.Intersect, Z3Expr.App("A", Nil), Z3Expr.App("B", Nil))
-          )
-        )
-      ),
-      artifact = emptyArtifact
-    )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
-
-  test("set difference: x ∈ A \\ B ∧ x ∈ B is unsat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(
-        Z3FunctionDecl("x", Nil, Z3Sort.Int),
-        Z3FunctionDecl("A", Nil, intSet),
-        Z3FunctionDecl("B", Nil, intSet)
-      ),
-      assertions = List(
-        Z3Expr.SetMember(
-          Z3Expr.App("x", Nil),
-          Z3Expr.SetBinOp(SetOpKind.Diff, Z3Expr.App("A", Nil), Z3Expr.App("B", Nil))
-        ),
-        Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("B", Nil))
-      ),
-      artifact = emptyArtifact
-    )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
-
-  test("set subset: A ⊆ B ∧ x ∈ A ∧ ¬(x ∈ B) is unsat"):
-    val script = Z3Script(
-      sorts = Nil,
-      funcs = List(
-        Z3FunctionDecl("x", Nil, Z3Sort.Int),
-        Z3FunctionDecl("A", Nil, intSet),
-        Z3FunctionDecl("B", Nil, intSet)
-      ),
-      assertions = List(
-        Z3Expr.SetBinOp(SetOpKind.Subset, Z3Expr.App("A", Nil), Z3Expr.App("B", Nil)),
-        Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("A", Nil)),
-        Z3Expr.Not(Z3Expr.SetMember(Z3Expr.App("x", Nil), Z3Expr.App("B", Nil)))
-      ),
-      artifact = emptyArtifact
-    )
-    runScript(script).map(r => assertEquals(r.status, CheckStatus.Unsat))
+  ).foreach: (name, assertions) =>
+    test(name):
+      val declarations =
+        List(declareX, Z3FunctionDecl("A", Nil, intSet), Z3FunctionDecl("B", Nil, intSet))
+      runScript(Z3Script(Nil, declarations, assertions, emptyArtifact))
+        .map(r => assertEquals(r.status, CheckStatus.Unsat))
 
   test("set_ops fixture invariants are sat at the IR level"):
     runIR("set_ops").map(r => assertEquals(r.status, CheckStatus.Sat))

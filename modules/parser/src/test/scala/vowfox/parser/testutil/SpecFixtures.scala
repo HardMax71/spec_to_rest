@@ -6,6 +6,7 @@ import vowfox.parser.Builder
 import vowfox.parser.Parse
 
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.Paths
 
 object SpecFixtures:
@@ -32,3 +33,16 @@ object SpecFixtures:
           case Left(err) => IO.pure(err.message)
           case Right(_) =>
             IO.raiseError(new AssertionError(s"expected a parse/build error for $label"))
+
+  def checkGolden(path: Path, output: String): IO[Unit] =
+    val actual = output.stripSuffix("\n")
+    IO.blocking(Files.readString(path).stripSuffix("\n")).flatMap: expected =>
+      if actual == expected then IO.unit
+      else
+        IO.blocking {
+          val diffPath = Files.createTempFile("scala-", "-" + path.getFileName.toString)
+          Files.writeString(diffPath, actual)
+        }.flatMap: diffPath =>
+          IO.raiseError(
+            new AssertionError(s"Output differs from $path. Scala output written to $diffPath")
+          )

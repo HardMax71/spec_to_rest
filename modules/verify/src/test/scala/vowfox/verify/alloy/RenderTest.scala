@@ -44,12 +44,7 @@ class RenderTest extends CatsEffectSuite:
       facts = List(AlloyFact(Some("nonEmpty"), "some Elem")),
       commands = List(AlloyCommand("go", AlloyCommandKind.Run, "some Elem", 5))
     )
-    val source = Render.render(m)
-    alloyBackend.use: backend =>
-      backend.check(source, commandIdx = 0, timeoutMs = 30_000L).map: resultE =>
-        val result = resultE.toOption.get
-        assertEquals(result.status, CheckStatus.Sat, s"expected sat; source=$source")
-        assert(result.solution.isDefined, "expected a solution for sat case")
+    checkModule(m, CheckStatus.Sat)
 
   test("rendered module round-trips through AlloyBackend (unsat case)"):
     val m = AlloyModule(
@@ -58,11 +53,7 @@ class RenderTest extends CatsEffectSuite:
       facts = List(AlloyFact(Some("impossible"), "some Elem and no Elem")),
       commands = List(AlloyCommand("go", AlloyCommandKind.Run, "", 5))
     )
-    val source = Render.render(m)
-    alloyBackend.use: backend =>
-      backend.check(source, commandIdx = 0, timeoutMs = 30_000L).map: resultE =>
-        val result = resultE.toOption.get
-        assertEquals(result.status, CheckStatus.Unsat, s"expected unsat; source=$source")
+    checkModule(m, CheckStatus.Unsat)
 
   test("singleton State sig with set field + subset powerset quantification"):
     val m = AlloyModule(
@@ -81,11 +72,7 @@ class RenderTest extends CatsEffectSuite:
       )),
       commands = List(AlloyCommand("go", AlloyCommandKind.Run, "", 5))
     )
-    val source = Render.render(m)
-    alloyBackend.use: backend =>
-      backend.check(source, commandIdx = 0, timeoutMs = 30_000L).map: resultE =>
-        val result = resultE.toOption.get
-        assertEquals(result.status, CheckStatus.Sat, s"expected sat; source=$source")
+    checkModule(m, CheckStatus.Sat)
 
   test("existential powerset quantification (some t: set …) works end-to-end"):
     val m = AlloyModule(
@@ -97,8 +84,13 @@ class RenderTest extends CatsEffectSuite:
       )),
       commands = List(AlloyCommand("go", AlloyCommandKind.Run, "", 5))
     )
-    val source = Render.render(m)
+    checkModule(m, CheckStatus.Sat)
+
+  private def checkModule(module: AlloyModule, expected: CheckStatus): IO[Unit] =
+    val source = Render.render(module)
     alloyBackend.use: backend =>
       backend.check(source, commandIdx = 0, timeoutMs = 30_000L).map: resultE =>
         val result = resultE.toOption.get
-        assertEquals(result.status, CheckStatus.Sat, s"expected sat; source=$source")
+        assertEquals(result.status, expected, s"source=$source")
+        if expected == CheckStatus.Sat then
+          assert(result.solution.isDefined, "expected a solution for sat case")

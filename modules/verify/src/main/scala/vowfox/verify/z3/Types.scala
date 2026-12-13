@@ -22,6 +22,17 @@ object Z3Sort:
   def isNumeric(s: Z3Sort): Boolean =
     numeric.contains(s)
 
+  private[z3] def symbolName(s: Z3Sort): String = s match
+    case Z3Sort.Int         => "Int"
+    case Z3Sort.Real        => "Real"
+    case Z3Sort.Bool        => "Bool"
+    case Z3Sort.Uninterp(n) => n
+    case Z3Sort.SetOf(e)    => s"Set_${symbolName(e)}"
+    case Z3Sort.OptionOf(e) => s"Option_${symbolName(e)}"
+    case Z3Sort.SeqOf(e)    => s"Seq_${symbolName(e)}"
+    case Z3Sort.MapOf(k, v) => s"Map_${symbolName(k)}_${symbolName(v)}"
+    case Z3Sort.Str         => "String"
+
   def key(s: Z3Sort): String = s match
     case Uninterp(n) => s"U:$n"
     case Int         => "Int"

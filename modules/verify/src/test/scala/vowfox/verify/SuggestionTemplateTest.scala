@@ -1,5 +1,6 @@
 package vowfox.verify
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.parser.testutil.SpecFixtures
@@ -8,41 +9,33 @@ class SuggestionTemplateTest extends CatsEffectSuite:
 
   private val MaxLen = 200
 
-  test("contradictory_invariants suggestion names the conflicting invariants"):
+  private def suggestion(fixture: String, id: String): IO[String] =
     for
-      ir     <- SpecFixtures.loadIR("unsat_invariants")
+      ir     <- SpecFixtures.loadIR(fixture)
       report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
     yield
-      val global = report.checks.find(_.id == "global").get
-      val hint   = global.diagnostic.flatMap(_.suggestion).getOrElse("")
+      val hint = report.checks.find(_.id == id).flatMap(_.diagnostic).flatMap(_.suggestion)
+        .getOrElse(fail(s"Missing suggestion for $id in $fixture"))
+      assert(hint.length <= MaxLen, s"hint too long (${hint.length}): $hint")
+      hint
+
+  test("contradictory_invariants suggestion names the conflicting invariants"):
+    suggestion("unsat_invariants", "global").map: hint =>
       assert(hint.contains("jointly unsatisfiable"), s"hint=$hint")
       assert(
         hint.contains("inv_0") || hint.contains("inv_1") || hint.contains("inv_2"),
         s"expected one of inv_0/1/2 in hint; got: $hint"
       )
-      assert(hint.length <= MaxLen, s"hint too long (${hint.length}): $hint")
 
   test("unsatisfiable_precondition suggestion names the operation"):
-    for
-      ir     <- SpecFixtures.loadIR("dead_op")
-      report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
-    yield
-      val deadReq = report.checks.find(_.id == "DeadOp.requires").get
-      val hint    = deadReq.diagnostic.flatMap(_.suggestion).getOrElse("")
+    suggestion("dead_op", "DeadOp.requires").map: hint =>
       assert(hint.contains("DeadOp"), s"expected 'DeadOp' in hint; got: $hint")
       assert(hint.contains("unsatisfiable"), s"hint=$hint")
-      assert(hint.length <= MaxLen, s"hint too long (${hint.length}): $hint")
 
   test("unreachable_operation suggestion names the operation and invariants"):
-    for
-      ir     <- SpecFixtures.loadIR("unreachable_op")
-      report <- Consistency.runConsistencyChecks(ir, VerificationConfig.Default)
-    yield
-      val unreachable = report.checks.find(_.id == "UnreachableOp.enabled").get
-      val hint        = unreachable.diagnostic.flatMap(_.suggestion).getOrElse("")
+    suggestion("unreachable_op", "UnreachableOp.enabled").map: hint =>
       assert(hint.contains("UnreachableOp"), s"expected 'UnreachableOp' in hint; got: $hint")
       assert(hint.contains("unreachable"), s"hint=$hint")
-      assert(hint.length <= MaxLen, s"hint too long (${hint.length}): $hint")
 
   test("invariant_violation_by_operation suggestion names op, invariant, and field"):
     for
