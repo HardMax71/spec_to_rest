@@ -32,10 +32,14 @@ export type Issue = { message: string; line: number; warning?: boolean };
 
 export function parseResult(data: ResponseData, mode: string) {
   let checks: CheckResult[] = [];
+  let incomplete = false;
   if (mode === "verify" && data.stdout) {
     try {
       const report = JSON.parse(data.stdout);
-      if (Array.isArray(report.checks)) checks = report.checks;
+      if (Array.isArray(report.checks)) {
+        checks = report.checks;
+        incomplete = ["translation_limit", "trust_limit", "unknown"].includes(report.outcome);
+      }
     } catch { /* Parse failures and interrupted runs have plain text diagnostics. */ }
   }
   const issues: Issue[] = checks.filter(c => c.status !== "sat").map(c => ({
@@ -49,7 +53,8 @@ export function parseResult(data: ResponseData, mode: string) {
       issues.push({ line: Number(match[1]), message: match[2], warning: data.ok });
     }
   }
-  return { ...data, log, issues, checks };
+  const label = incomplete ? "Incomplete" : !data.ok ? "Failed" : issues.length ? "Review" : "Complete";
+  return { ...data, log, issues, checks, label };
 }
 
 export function download(name: string, value: Blob | string) {
