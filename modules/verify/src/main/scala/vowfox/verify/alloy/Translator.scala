@@ -178,11 +178,13 @@ object Translator:
     IO.delay {
       boundary:
         val preCtx = buildCtxWithInputs(ir, op)
-        // Only bind outputs read by the postconditions. Unused collection
-        // outputs need no representation in the singleton Inputs signature.
+        // Even an unused entity result needs a witness. Omit only unsupported
+        // collection types that the postconditions never read.
         val used = free_vars_list(operEnsures(op)).toSet
         val outputs =
-          operOutputs(op).filter(p => used(prmName(p))).map(p => prmName(p) -> prmType(p))
+          operOutputs(op).filter(p => used(prmName(p)) || alloyFieldTypeOf(prmType(p)).isDefined).map(
+            p => prmName(p) -> prmType(p)
+          )
         operOutputs(op).find(p => preCtx.inputFields.contains(prmName(p))).foreach: p =>
           failAlloy(s"'${prmName(p)}' names both an input and an output of ${operName(op)}")
         val postCtx =

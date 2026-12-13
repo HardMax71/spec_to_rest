@@ -132,3 +132,20 @@ class TranslatorTest extends CatsEffectSuite:
       translated.left.exists(_.message.contains("both an input and an output")),
       translated.toString
     )
+
+  test("an unused entity output still requires a witness"):
+    val spec = """service Library {
+        |  entity Book { id: Int }
+        |  operation Read {
+        |    input: id: Int
+        |    output: book: Book
+        |    requires: id > 0
+        |    ensures: true
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("unused-entity", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+      source      = Render.render(translated.toOption.get)
+    yield assert(source.contains("book: one Book"), source)
