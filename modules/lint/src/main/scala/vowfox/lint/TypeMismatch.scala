@@ -1,35 +1,68 @@
 package vowfox.lint
 
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.lint.ValueType.Truth
 
 object TypeMismatch extends LintPass:
   val code = "L01"
 
   def run(ir: service_ir): List[LintDiagnostic] =
     val out = List.newBuilder[LintDiagnostic]
+    def report(message: String, span: Option[span_t]): Unit =
+      out += LintDiagnostic(code, LintLevel.Error, message, span)
 
-    def visitAll(e: expr): Unit =
-      typeMismatchDiagnostics(e).foreach { case (kind, span) =>
-        out += LintDiagnostic(code, LintLevel.Error, render(kind), span)
-      }
+    val types   = TypeDeclarations(ir, report)
+    val checker = ExpressionTypes(types, report)
+    val global  = TypeScope()
+    def condition(e: expr, scope: TypeScope, context: String): Unit =
+      checker.check(e, scope, Truth, context)
 
+    for a <- svcTypeAliases(ir) do
+      talConstraint(a).foreach(condition(
+        _,
+        global.bind("value", types.aliases(talName(a))),
+        "type refinement"
+      ))
+    for entity <- svcEntities(ir) do
+      val scope = types.entityScope(entName(entity))
+      for field <- entFields(entity) do
+        val candidate = scope.bind("value", scope.bindings(fldName(field)))
+        fldDefault(field).foreach(condition(_, candidate, "field refinement"))
+      entInvariants(entity).foreach(condition(_, scope, "entity invariant"))
+
+    svcInvariants(ir).foreach(i => condition(invBody(i), global, "invariant"))
+    svcTemporals(ir).foreach(t => condition(temporalArg(tmpBody(t)), global, "temporal condition"))
+    svcFacts(ir).foreach(f => condition(fctBody(f), global, "fact"))
+
+    def definition(name: String, body: expr): Unit =
+      val sig = types.signatures(name)
+      checker.check(body, TypeScope(sig.params.toMap), sig.result, s"result of '$name'")
+
+    svcFunctions(ir).foreach(f => definition(fncName(f), fncBody(f)))
+    svcPredicates(ir).foreach(p => definition(prdName(p), prdBody(p)))
+
+    val inputs =
+      svcOperations(ir).map(op => operName(op) -> types.params(operInputs(op)).toMap).toMap
     for op <- svcOperations(ir) do
-      operRequires(op).foreach(visitAll)
-      operEnsures(op).foreach(visitAll)
-    svcInvariants(ir).foreach(inv => visitAll(invBody(inv)))
-    svcTemporals(ir).foreach(t => visitAll(temporalArg(tmpBody(t))))
-    svcFacts(ir).foreach(f => visitAll(fctBody(f)))
-    svcFunctions(ir).foreach(fn => visitAll(fncBody(fn)))
-    svcPredicates(ir).foreach(p => visitAll(prdBody(p)))
-    svcEntities(ir).foreach { e =>
-      entFields(e).foreach(f => fldDefault(f).foreach(visitAll))
-      entInvariants(e).foreach(visitAll)
-    }
-    svcTypeAliases(ir).foreach(a => talConstraint(a).foreach(visitAll))
+      val in      = inputs(operName(op))
+      val results = types.params(operOutputs(op)).toMap
+      val before  = TypeScope(in, results.keySet -- in.keySet)
+      val ready = operRequires(op).foldLeft(before): (scope, e) =>
+        condition(e, scope, "requires")
+        scope.assuming(e, true)
+      val after = ready.copy(bindings = in ++ results, postcondition = true)
+      operEnsures(op).foreach(condition(_, after, "ensures"))
+
+    for tr <- svcTransitions(ir) do
+      val entity = types.entityScope(trnEntity(tr))
+      for rule <- trnRules(tr) do
+        val scope =
+          entity.copy(bindings = entity.bindings ++ inputs.getOrElse(trlVia(rule), Map.empty))
+        trlGuard(rule).foreach(condition(_, scope, "transition guard"))
 
     out.result()
 
-  private def render(kind: type_mismatch_kind): String = kind match
+  private[lint] def render(kind: type_mismatch_kind): String = kind match
     case TmUnaryNotOnNonBool(c) =>
       s"logical 'not' applied to a ${describeLitClass(c)} literal"
     case TmUnaryNegOnNonNumeric(c) =>

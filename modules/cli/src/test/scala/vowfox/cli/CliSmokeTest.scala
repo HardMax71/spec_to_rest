@@ -38,6 +38,21 @@ class CliSmokeTest extends CatsEffectSuite:
   test("check exits 0 on the all-lints-pass fixture"):
     Check.run("fixtures/lint/passing.spec", log).assertEquals(ExitStatus.Ok)
 
+  test("type errors block Dafny output and synthesis but allow raw IR inspection"):
+    val spec = "fixtures/lint/l01_invalid_contract.spec"
+    val opts = SynthOptions("Pay", "unused", 0.0, 100, true, None)
+    for
+      _ <- captureInspect(spec, InspectFormat.Dafny).assertEquals((ExitStatus.Violations, ""))
+      _ <- captureInspect(spec, InspectFormat.DafnyPrompt, Some("Pay")).assertEquals((
+             ExitStatus.Violations,
+             ""
+           ))
+      _  <- Synth.run(spec, opts, log).assertEquals(ExitStatus.Violations)
+      ir <- captureInspect(spec, InspectFormat.Ir)
+    yield
+      assertEquals(ir._1, ExitStatus.Ok)
+      assert(ir._2.contains("Pay"))
+
   test("inspect --format json returns 0 on valid spec"):
     Inspect.run("fixtures/spec/safe_counter.spec", InspectFormat.Json, log)
       .assertEquals(ExitStatus.Ok)
@@ -178,6 +193,7 @@ class CliSmokeTest extends CatsEffectSuite:
     cats.effect.Resource.make(acquire)(release)
 
   List(
+    "fixtures/lint/l01_invalid_contract.spec",
     "fixtures/lint/l02_unresolved_guard.spec",
     "fixtures/lint/l02_unresolved_via.spec",
     "fixtures/lint/l02_undefined_ref_bad.spec",

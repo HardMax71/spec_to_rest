@@ -25,17 +25,17 @@ object UndefinedRef extends LintPass:
 
     for op <- svcOperations(ir) do
       val opScope = global ++ operInputs(op).map(prmName) ++
-        operOutputs(op).map(prmName) + "self"
+        operOutputs(op).map(prmName)
       operRequires(op).foreach(check(_, opScope))
       operEnsures(op).foreach(check(_, opScope))
 
-    svcInvariants(ir).foreach(inv => check(invBody(inv), global + "self"))
-    svcTemporals(ir).foreach(t => check(temporalArg(tmpBody(t)), global + "self"))
+    svcInvariants(ir).foreach(inv => check(invBody(inv), global))
+    svcTemporals(ir).foreach(t => check(temporalArg(tmpBody(t)), global))
     svcFacts(ir).foreach(f => check(fctBody(f), global))
 
     for e <- svcEntities(ir) do
-      val entScope = global + "self" + "value" ++ entFields(e).map(fldName)
-      entFields(e).foreach(f => fldDefault(f).foreach(check(_, entScope)))
+      val entScope = global + "self" ++ entFields(e).map(fldName)
+      entFields(e).foreach(f => fldDefault(f).foreach(check(_, entScope + "value")))
       entInvariants(e).foreach(check(_, entScope))
 
     for a <- svcTypeAliases(ir) do talConstraint(a).foreach(check(_, global + "value"))

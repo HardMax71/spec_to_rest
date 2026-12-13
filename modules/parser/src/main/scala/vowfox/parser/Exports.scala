@@ -8,21 +8,6 @@ import vowfox.parser.SpecLoader.Problem
 import scala.collection.mutable
 
 private object Exports:
-  private val primitiveTypes = Set(
-    "String",
-    "Int",
-    "Bool",
-    "Float",
-    "DateTime",
-    "Duration",
-    "UUID",
-    "Boolean",
-    "Date",
-    "Decimal",
-    "Bytes",
-    "Money"
-  )
-
   def merge(
       root: ServiceIRFull,
       libraries: List[ServiceIRFull],
@@ -76,7 +61,7 @@ private object Exports:
 
   def checkClosed(ir: service_ir, visible: Set[String], types: Set[String]): List[Problem] =
     def checkType(name: String, span: Option[span_t]): List[Problem] =
-      if types.contains(name) || primitiveTypes.contains(name) then Nil
+      if types.contains(name) || Builtins.primitiveTypes.contains(name) then Nil
       else
         List(Problem(
           "import",
@@ -90,7 +75,9 @@ private object Exports:
     def parameters(params: List[param_decl]): List[Problem] =
       params.flatMap(p => referenced(prmType(p), prmSpan(p)))
 
-    val scope = (visible ++ Builtins.names ++ Preamble.predicates.map(prdName)).toList
+    val scope = (visible ++ Builtins.names ++ Builtins.primitiveTypes ++ Preamble.predicates.map(
+      prdName
+    )).toList
     def check(body: expr, locals: List[String]): List[Problem] =
       val references = walkUndefinedExpr(body, locals ++ scope).map: (name, span) =>
         Problem("import", s"Shared declaration cannot capture '$name' from service scope", span)

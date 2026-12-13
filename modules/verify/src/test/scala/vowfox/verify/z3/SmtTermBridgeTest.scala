@@ -9,6 +9,8 @@ import scala.util.boundary
 
 private object SmtTermBridgeHarness
     extends Z3EncodingSupport
+    with Declarations
+    with ExpressionEncoder
     with SmtTermBridge:
 
   def script(term: smt_term)(

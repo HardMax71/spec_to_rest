@@ -1,5 +1,6 @@
 package vowfox.verify.z3
 
+import vowfox.ir.Builtins
 import vowfox.ir.generated.VowfoxGenerated
 import vowfox.ir.generated.VowfoxGenerated.*
 
@@ -394,21 +395,28 @@ private[z3] trait ExpressionEncoder:
 
   final private[z3] case class BindingResolution(sort: Z3Sort, guard: Option[String => Z3Expr])
 
+  private[z3] def resolveTypeDomain(ctx: TranslateCtx, name: String): Option[BindingResolution] =
+    ctx.entities.get(name).map(e => BindingResolution(e.sort, None)).orElse:
+      ctx.typeAliases.get(name).map(a => BindingResolution(a.sort, None))
+    .orElse:
+      ctx.primitiveAliases.get(name).map: pa =>
+        val gFn: String => Z3Expr =
+          vn => translateRefinement(ctx, pa.constraint, Z3Expr.Var(vn, pa.underlyingSort))
+        BindingResolution(pa.underlyingSort, Some(gFn))
+    .orElse:
+      ctx.enums.get(name).map(e => BindingResolution(e.sort, None))
+    .orElse:
+      Option.when(Builtins.primitiveTypes(name)):
+        val sort = sortForNamedType(ctx, name)
+        ctx.declareSort(sort)
+        BindingResolution(sort, None)
+
   private[z3] def resolveBindingDomain(
       ctx: TranslateCtx,
       b: quantifier_binding
   ): BindingResolution = qbdCollection(b) match
     case IdentifierF(name, _) =>
-      ctx.entities.get(name).map(e => BindingResolution(e.sort, None)).orElse:
-        ctx.typeAliases.get(name).map(a => BindingResolution(a.sort, None))
-      .orElse:
-        ctx.primitiveAliases.get(name).map: pa =>
-          val gFn: String => Z3Expr =
-            vn => translateRefinement(ctx, pa.constraint, Z3Expr.Var(vn, pa.underlyingSort))
-          BindingResolution(pa.underlyingSort, Some(gFn))
-      .orElse:
-        ctx.enums.get(name).map(e => BindingResolution(e.sort, None))
-      .orElse:
+      resolveTypeDomain(ctx, name).orElse:
         ctx.state.get(name).collect:
           case r: StateRelationInfo =>
             val mode = ctx.stateMode

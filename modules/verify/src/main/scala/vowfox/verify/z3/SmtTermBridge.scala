@@ -10,7 +10,7 @@ import scala.collection.mutable
   "org.wartremover.warts.OptionPartial"
 ))
 private[z3] trait SmtTermBridge:
-  this: Z3EncodingSupport =>
+  this: Z3EncodingSupport & ExpressionEncoder =>
   private[z3] def coerceOptionalNumeric(ctx: TranslateCtx, z: Z3Expr): Z3Expr =
     inferSortOfZ3Expr(ctx, z) match
       case Some(Z3Sort.OptionOf(e)) if Z3Sort.isNumeric(e) => Z3Expr.OptGet(z)
@@ -649,9 +649,9 @@ private[z3] trait SmtTermBridge:
             (elem, Some(Z3Expr.SetMember(v, Z3Expr.App(constFuncFor(c, ctx.stateMode), Nil))))
           case other => (other, None)
       case None =>
-        ctx.entities.get(name).map(e => (e.sort, None))
-          .orElse(ctx.enums.get(name).map(e => (e.sort, None)))
-          .getOrElse((Z3Sort.Uninterp("Unknown"), None))
+        resolveTypeDomain(ctx, name) match
+          case Some(domain) => (domain.sort, domain.guard.map(_(varName)))
+          case None         => (Z3Sort.Uninterp("Unknown"), None)
 
   private[z3] def collectSetLiteralMembers(
       ctx: TranslateCtx,

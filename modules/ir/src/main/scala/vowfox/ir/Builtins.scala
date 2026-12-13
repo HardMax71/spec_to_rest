@@ -2,6 +2,21 @@ package vowfox.ir
 
 object Builtins:
 
+  val primitiveTypes = Set(
+    "String",
+    "Int",
+    "Bool",
+    "Float",
+    "DateTime",
+    "Duration",
+    "UUID",
+    "Boolean",
+    "Date",
+    "Decimal",
+    "Bytes",
+    "Money"
+  )
+
   // One spec per spec-language builtin function. Each backend's expression
   // translator dispatches via `Builtins.byName` instead of carrying its own
   // case-list, so adding a builtin is a single edit here (was 4+ files: the

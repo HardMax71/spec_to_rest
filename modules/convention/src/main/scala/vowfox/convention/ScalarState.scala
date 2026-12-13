@@ -9,25 +9,13 @@ object ScalarState:
   val TableName   = "service_state"
   val SingletonId = 1
 
-  // Bare `Int` only: a type alias to Int may carry a `where` refinement the
-  // state table would not enforce (no derived CHECK yet), so alias-typed
-  // scalars deliberately stay on the LLM path. A field named `id` would
-  // collide with the singleton PK column. An entity mapped to the reserved
-  // table name disables the feature for the service - those ops then route
-  // to LLM synthesis, exactly the pre-#407 behaviour, rather than failing
-  // the compile of a previously-valid spec. A field is also only backed
-  // when a seed satisfying every invariant that mentions it can be derived
-  // structurally - the seeded row is the service's initial state, and a
-  // seed violating an invariant would fail conformance before any call.
+  // The singleton row must satisfy all constraints on each seeded field.
   def fieldsWithSeeds(ir: ServiceIRFull): List[(state_field_decl, BigInt)] =
     svcState(ir) match
       case None => Nil
       case Some(sd) =>
-        val scalars = stdFields(sd)
-          .filter: sf =>
-            intAliasBounds(ir, stfType(sf)).isDefined && columnName(stfName(sf)) != "id"
-          .flatMap: sf =>
-            val bounds = intAliasBounds(ir, stfType(sf)).getOrElse((None, None))
+        val scalars = stdFields(sd).filterNot(sf => columnName(stfName(sf)) == "id").flatMap: sf =>
+          intAliasBounds(ir, stfType(sf)).flatMap: bounds =>
             seedFor(ir, stfName(sf), bounds).map(sf -> _)
         if scalars.isEmpty || entityTableNames(ir).contains(TableName) then Nil
         else scalars
@@ -37,17 +25,17 @@ object ScalarState:
   // satisfies the alias refinement too.
   private def intAliasBounds(
       ir: ServiceIRFull,
-      t: type_expr
+      t: type_expr,
+      visited: Set[String] = Set.empty
   ): Option[(Option[BigInt], Option[BigInt])] =
     t match
       case NamedTypeF("Int", _) => Some((None, None))
-      case NamedTypeF(name, _) =>
-        svcTypeAliases(ir)
-          .find(a => talName(a) == name)
+      case NamedTypeF(name, _) if !visited(name) =>
+        ir.idx.aliasByName.get(name)
           .flatMap: a =>
             // Bounds intersect down the alias chain: an intermediate alias
             // without its own where must not erase what deeper aliases pin.
-            intAliasBounds(ir, talType(a)).flatMap: (innerLo, innerHi) =>
+            intAliasBounds(ir, talType(a), visited + name).flatMap: (innerLo, innerHi) =>
               talConstraint(a) match
                 case None => Some((innerLo, innerHi))
                 case Some(c) =>

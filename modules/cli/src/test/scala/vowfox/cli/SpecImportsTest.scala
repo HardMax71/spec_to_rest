@@ -152,6 +152,12 @@ class SpecImportsTest extends CatsEffectSuite:
       "cannot capture type",
       "Order"
     ),
+    (
+      "wrong return type",
+      "service Shared { function twice(n: Int): Bool = n + n }",
+      "L01",
+      "twice"
+    ),
     ("syntax", "service Shared { type Code = }", "parse", "shared.spec")
   ).foreach: (name, nested, expected, detail) =>
     test(s"import failure reports origin and span for $name"):
@@ -224,6 +230,24 @@ class SpecImportsTest extends CatsEffectSuite:
         assert(hosted.value.left.exists(_.exists(_.message.contains("single-file"))))
         assert(single.left.exists(_.message.contains("file resolver")))
 
+  test("cyclic state aliases produce a diagnostic during route validation"):
+    val source =
+      """service Example {
+        |  type A = B
+        |  type B = A
+        |  state { n: A }
+        |  operation Inc { input: x: B ensures: n' = n }
+        |}""".stripMargin
+    withFiles("single.spec" -> source): dir =>
+      val spec = dir.resolve("single.spec").toString
+      val opts = VerifyOptions(10000L, false, None, json = true)
+      capture(Verify.run(spec, opts, log, _)).map: (status, text) =>
+        assertEquals(status, ExitStatus.Violations)
+        val issue =
+          parse(text).fold(throw _, identity).hcursor.downField("validationDiagnostics").downArray
+        assertEquals(issue.get[String]("code").toOption, Some("L01"))
+        assertEquals(issue.downField("primarySpan").get[Int]("startLine").toOption, Some(3))
+
   test("duplicate declarations in a single file report both locations"):
     withFiles("single.spec" -> "service Main {\n type Id = Int\n type Id = String\n}"): dir =>
       val path = dir.resolve("single.spec").toString
@@ -237,6 +261,7 @@ class SpecImportsTest extends CatsEffectSuite:
     withFiles(
       "model.spec" -> """service Model {
         |  type Delay = Duration
+        |  predicate ordered() = all i: Int | i <= i
         |  entity Task { id: UUID name: String active: Bool size: Int cost: Float at: DateTime delay: Duration }
         |  function echo(x: Duration): Duration = x
         |}""".stripMargin,
@@ -258,8 +283,12 @@ class SpecImportsTest extends CatsEffectSuite:
       "model.spec" -> "service Model {\n type Code = String where value matches /^(ab|cd)+$/\n}",
       "main.spec"  -> """import "model.spec" service Main { operation Read { input: x: Code requires: true ensures: true } }"""
     ): dir =>
-      dafnyFailure(dir).map: message =>
-        assert(message.contains("model.spec:2:"), message)
+      val spec = dir.resolve("main.spec").toString
+      for
+        _       <- Check.run(spec, log).assertEquals(ExitStatus.Ok)
+        _       <- Inspect.run(spec, InspectFormat.Dafny, log).assertEquals(ExitStatus.Translator)
+        message <- dafnyFailure(dir)
+      yield assert(message.contains("model.spec:2:"), message)
 
   test("colliding Dafny regex names report both files"):
     withFiles(

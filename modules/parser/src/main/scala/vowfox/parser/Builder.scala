@@ -631,7 +631,10 @@ final private class IRBuilder(record: SpanT => Unit) extends SpecBaseVisitor[Bui
     val bindingsE: BuildResult[List[QuantifierBindingFull]] =
       ctx.quantBinding.asScala.toList.traverseB: b =>
         val bk = if b.IN ne null then BkIn() else BkColon()
-        expr(b.expr).map(d => QuantifierBindingFull(b.lowerIdent.getText, d, bk, sp(b)))
+        val domain = Option(b.primitiveType) match
+          case Some(t) => Right(IdentifierF(t.getText, sp(t)))
+          case None    => expr(b.expr)
+        domain.map(d => QuantifierBindingFull(b.lowerIdent.getText, d, bk, sp(b)))
     for
       bs   <- bindingsE
       body <- expr(ctx.expr)

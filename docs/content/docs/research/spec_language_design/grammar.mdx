@@ -297,7 +297,7 @@ atom       = "(" expr ")" | integer | decimal | string
            | upper "{" fields "}" | collection | "[" [ args ] "]" ;
 
 quantifier = "all" | "some" | "no" | "exists" ;
-binding    = name ( "in" | ":" ) expr ;
+binding    = name ( "in" expr | ":" ( primitive | expr ) ) ;
 args       = expr { "," expr } ;
 fields     = assignment { "," assignment } ;
 assignment = name "=" expr ;

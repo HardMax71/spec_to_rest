@@ -326,7 +326,7 @@ quantifier
 
 quantBinding
     : lowerIdent IN expr       // set membership: x in S
-    | lowerIdent COLON expr    // type binding: op: Login
+    | lowerIdent COLON (primitiveType | expr)  // type binding: copy: Copy
     ;
 
 someWrapExpr
