@@ -56,7 +56,7 @@ object Translator extends Z3EncodingSupport with Declarations with ExpressionEnc
   def supportsRealizability(ir: service_ir, op: operation_decl): Boolean =
     def scalar(t: type_expr): Boolean = t match
       case NamedTypeF(n, _) => primitiveSortOf(n).isDefined ||
-        svcTypeAliases(ir).exists(a => talName(a) == n && primitiveUnderlyingSort(a).isDefined)
+        svcTypeAliases(ir).exists(a => talName(a) == n && primitiveUnderlyingSort(a, ir).isDefined)
       case _ => false
     irStateFields(ir).forall(f => scalar(stfType(f))) &&
     operOutputs(op).forall(p => scalar(prmType(p))) &&

@@ -23,7 +23,7 @@ import vowfox.codegen.migration.SchemaDiff
 import vowfox.codegen.migration.SchemaSnapshot
 import vowfox.codegen.migration.SqlRenderer
 import vowfox.codegen.openapi.OpenApi
-import vowfox.convention.StringRefinements
+import vowfox.convention.FieldRefinements
 import vowfox.ir.HttpMethods
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
@@ -698,7 +698,7 @@ object EmitTs:
   private def toTsField(
       f: ProfiledField,
       nativeAttrs: Boolean,
-      reduced: StringRefinements.Reduced = StringRefinements.Reduced(None, None, Nil),
+      reduced: FieldRefinements.Reduced = FieldRefinements.empty,
       enumValues: Option[List[String]] = None
   ): TsFieldView =
     val tsName = f.fieldName
@@ -760,22 +760,21 @@ object EmitTs:
   private def nativePrismaAttr(sqlColumnType: String): String =
     PrismaSqlTypes.get(sqlColumnType.toUpperCase(Locale.ROOT)).map(_.dbAttr).getOrElse("")
 
-  // Request schemas carry the spec's string refinements as zod constraints,
-  // the same reduction the python and go boundaries enforce; the JS regex
-  // literal escapes its slashes.
-  private def zodSchemaFor(f: ProfiledField, reduced: StringRefinements.Reduced): String =
-    val base0 = baseZod(f.domainType)
-    val base =
-      if f.domainType == "string" && !reduced.isEmpty then
-        val minS = reduced.minLen.map(n => s".min($n)").getOrElse("")
-        val maxS = reduced.maxLen.map(n => s".max($n)").getOrElse("")
-        val reS = StringRefinements
-          .combinedPattern(reduced.patterns)
-          .map(p => s".regex(/${p.replace("/", "\\/")}/)")
-          .getOrElse("")
-        s"$base0$minS$maxS$reS"
-      else base0
-    if f.nullable then s"$base.nullable()" else base
+  private def zodSchemaFor(f: ProfiledField, reduced: FieldRefinements.Reduced): String =
+    val base = baseZod(f.domainType)
+    val checks = f.domainType.stripSuffix(" | null") match
+      case "string" =>
+        val patterns = reduced.patterns.map: p =>
+          val text = io.circe.Json.fromString(FieldRefinements.fullMatch(p)).noSpaces
+          s""".regex(new RegExp($text, "u"))"""
+        val lower = reduced.minLen.map(n => s".refine(s => Array.from(s).length >= $n)")
+        val upper = reduced.maxLen.map(n => s".refine(s => Array.from(s).length <= $n)")
+        (patterns ++ lower ++ upper).mkString
+      case "number" =>
+        val integral = if f.ormColumnType == "INTEGER" then ".int()" else ""
+        integral + reduced.numeric.map(b => s".${b.comparison.zod}(${b.literal})").mkString
+      case _ => ""
+    if f.nullable then s"$base$checks.nullable().default(null)" else base + checks
 
   private def baseZod(domainType: String): String =
     val stripped = domainType.replaceAll("\\s*\\|\\s*null$", "").trim
@@ -866,8 +865,8 @@ object EmitTs:
             val byName = endpoint.bodyParams.map(p => p.name -> p.typeExpr).toMap
             val views = OperationContext.customRequestBodyFields(op).map { f =>
               val reduced = byName.get(f.fieldName) match
-                case Some(t) => StringRefinements.reduceField(t, None, kernelCtx.ir)
-                case None    => StringRefinements.Reduced(None, None, Nil)
+                case Some(t) => FieldRefinements.reduceField(t, None, kernelCtx.ir)
+                case None    => FieldRefinements.empty
               toTsField(f, nativeAttrs, reduced)
             }
             (name, views)

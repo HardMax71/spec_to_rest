@@ -24,7 +24,7 @@ class {{entity.readSchemaName}}(BaseModel):
 
     id: int
 {{#each readFields}}
-    {{this.columnName}}: {{this.validationType}}{{#if this.nullable}} = None{{/if}}
+    {{this.columnName}}: {{this.validationType}}{{{this.fieldSuffix}}}
 {{/each}}
 
 

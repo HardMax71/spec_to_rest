@@ -80,12 +80,53 @@ entity Loan {
 An alias gives a type a name. Inside a `where` condition, `value` is the proposed
 value. An entity groups fields and can have invariants of its own. `extends` names
 a parent entity. The name `self` refers to the current entity and is reserved
-inside its field list. Use an `enum` for a fixed choice of cases. A declared refinement
-can have different coverage in the solver, request validator and database. Inspect
-each [generated representation](/design/convention-engine#library-examples).
+inside its field list. Use an `enum` for a fixed choice of cases. See [refinement coverage](#refinement-coverage) for the checks a `where` clause produces.
 
 A constructor such as `Loan { id = copy, borrower = reader }` supplies each field
 once. An update such as `loan with { borrower = reader }` keeps every other field.
+
+### Refinement coverage
+
+```spec
+type Positive = Int where value > 0
+type Days = Positive where value <= 30
+type Code = String where len(value) >= 2 and value matches /[A-Z]+/
+
+entity Loan {
+  id: Int
+  days: Days
+  extension: Option[Days]
+  code: Option[Code]
+}
+```
+
+A loan can last 1 or 30 days. Both 0 and 31 violate the contract because
+`Days` inherits the lower bound from `Positive`. An extension can be absent.
+Once supplied, it has the same two bounds. A code such as `AB` is valid.
+`A` is too short and `AB!` fails the full match.
+
+| Boundary | What to check |
+| --- | --- |
+| Z3 | Primitive aliases constrain inputs, outputs, entity fields and scalar state. Optional values are checked when present. A translation failure leaves the obligation open. |
+| OpenAPI | Inspect the bounds, lengths and pattern on each schema. Clients may ignore the schema. Several patterns can apply at runtime even when only one appears in the document. |
+| FastAPI | Pydantic checks numeric and string rules on generated request models and public entity reads. Validate sensitive fields after unwrapping `SecretStr`. |
+| Go with Chi | Generated request models check integer and floating-point bounds, count Unicode code points and apply each pattern to the full string. |
+| Express | Zod checks numeric bounds, counts Unicode code points and tests each pattern. Supply an explicit validator for decimal values represented as strings. |
+| PostgreSQL | Migrations use comparisons, `length` and `~` for supported field rules. |
+| MySQL | Migrations use comparisons, `char_length` and `REGEXP`. Review the collation and restrictions on auto-increment columns. |
+| SQLite | Migrations use comparisons and `length`. Check patterns in every writer, including imports and maintenance jobs. |
+
+The portable subset is a conjunction of comparisons with literal bounds,
+length checks and simple regular expressions. Regex dialects and numeric
+precision vary. Check the generated [migration](/pipelines/migrations) with
+values near the limits before applying it to existing data.
+
+An operation's custom body uses its parameter types. If it shares the entity
+create schema, that schema uses the entity's field types. Check a stricter
+parameter rule in the handler. Also validate refined path and query values
+before the operation and refined scalar results before returning them.
+`compile` warns about missing checks it can identify. An arbitrary predicate
+may still require a runtime check.
 
 ### State
 
