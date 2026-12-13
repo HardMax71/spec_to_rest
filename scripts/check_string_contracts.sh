@@ -20,6 +20,9 @@ lemma RejectInvalid()
 
 method Main()
 {
+  expect RequiresRead("a@b.co", "a b@c.d");
+  expect !RequiresRead("a b@c.d", "a@b.co");
+  expect !RequiresRead("a@b.co", "a@b");
   expect StandardWhere("a@b.co") && AccountWhere("a@b.co");
   expect !StandardWhere("a@b") && !AccountWhere("a@b");
   expect !StandardWhere("a@b@c.d") && !AccountWhere("a@b@c.d");

@@ -47,5 +47,10 @@ class GeneratorGoldenTest extends CatsEffectSuite:
     for
       ir       <- SpecFixtures.buildFromSource("emails", source)
       golden   <- IO.blocking(Files.readString(goldenDir.resolve("email.dfy")))
-      generated = Generator.generate(ir).fold(err => fail(err.message), _.text)
-    yield assert(generated.contains(golden), generated)
+      generated = Generator.generate(ir).fold(err => fail(err.message), identity)
+    yield
+      assert(generated.text.contains(golden), generated.text)
+      assertEquals(
+        generated.methods.flatMap(_.requiresClauses),
+        List("StandardWhere(x)", "AccountWhere(y)")
+      )

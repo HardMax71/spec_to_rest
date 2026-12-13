@@ -21,3 +21,9 @@ predicate matches_____________________(s: string)
     && s[a] == '@' && s[d] == '.'
     && (forall i :: 0 <= i < |s| ==> (i == a || s[i] != '@'))
 }
+
+predicate RequiresRead(x: Standard, y: Account)
+{
+  (StandardWhere(x))
+  && (AccountWhere(y))
+}
