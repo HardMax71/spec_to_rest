@@ -50,6 +50,8 @@ final invariant is false.
 The Scala verifier runs the exported `preservationPlan`. It asserts facts in
 both states, all initial invariants and the preconditions. It then encodes
 the operation with its frame and negates just the selected final invariant.
+Only the preconditions and transition see the operation's inputs. A parameter
+called `readers` cannot change what `readers` means in an invariant.
 `plan_iff_counterexample` proves that interpreting these clauses gives the
 counterexample condition above. The exported `checkVerdict` converts the raw
 solver answer into a result for the check.
@@ -74,10 +76,10 @@ constraint can create an impossible witness.
 | Requires | Z3 or Alloy | Some state and inputs satisfy the facts and preconditions. |
 | Enabled | Z3 or Alloy | Such a witness also satisfies the initial invariants. |
 | Feasibility | Z3 or Alloy | At least one admissible call has outputs and a successor satisfying the contract and frame. |
-| Realizability | Z3 | No admissible initial state and inputs lack a legal result. |
+| Realizability | Z3 | For every admissible initial state and input pair, at least one legal result exists. |
 | Preservation | Z3 or Alloy | No admissible transition violates the chosen final invariant. |
-| Temporal `always` | Alloy | No state in scope violates the predicate. |
-| Temporal `eventually` | Alloy | Some state in scope satisfies the predicate. |
+| Temporal `always` | Alloy | Every state in scope satisfying the facts and invariants satisfies the predicate. |
+| Temporal `eventually` | Alloy | Some state in scope satisfies the facts, invariants and predicate. |
 
 Alloy claims are limited to the configured scope. For `verify`, the exported
 verdict function handles both polarities. SAT passes a witness search and
