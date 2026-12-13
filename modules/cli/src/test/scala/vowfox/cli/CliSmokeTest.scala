@@ -678,11 +678,18 @@ class CliSmokeTest extends CatsEffectSuite:
         _ <- IO.blocking:
                assertEquals(Files.readString(checks), original)
                assert(Plan.classify(Nil, out).exists(_.action == FileAction.Delete))
+               Files.write(checks, Array(0xff.toByte))
+               assertEquals(Plan.staleChecks(Nil, out), None)
                Files.writeString(checks, original + "-- edited\n")
                assertEquals(Plan.staleChecks(Nil, out), None)
                Files.writeString(checks, original)
-        _ <- Compile.run(spec.toString, opts, log).assertEquals(ExitStatus.Ok)
-        _ <- IO.blocking(assert(!Files.exists(checks)))
+        _   <- Compile.run(spec.toString, opts, log).assertEquals(ExitStatus.Ok)
+        _   <- IO.blocking(assert(!Files.exists(checks)))
+        diff = DiffOptions(opts.target, opts.outDir, ignoreVerify = true, withTests = false)
+        _   <- Diff.run(spec.toString, diff, log).assertEquals(ExitStatus.Ok)
+        _   <- IO.blocking(Files.writeString(checks, original))
+        _   <- Diff.run(spec.toString, diff, log).assertEquals(ExitStatus.Violations)
+        _   <- IO.blocking(assertEquals(Files.readString(checks), original))
       yield ()
 
   test("Plan.classify treats missing outRoot files as Create"):
@@ -899,4 +906,31 @@ class CliSmokeTest extends CatsEffectSuite:
                assert(java.nio.file.Files.readString(queries.resolve("verdicts.json")).contains(
                  "SetCounter.realizable"
                ))
+      yield ()
+
+  test("closure can be checked but cannot silently bypass generation limits"):
+    val file = "docs/public/examples/library-transfers.spec"
+    val options =
+      CompileOptions("python-fastapi-sqlite", "unused", ignoreVerify = true, dryRun = true)
+    for
+      _ <- Check.run(file, log).assertEquals(ExitStatus.Ok)
+      _ <- Compile.run(file, options, log).assertEquals(ExitStatus.Translator)
+    yield ()
+
+  test("verification rejects an inconsistent graph before compile or diff checks support"):
+    tempOutPath.use: out =>
+      val target = "python-fastapi-sqlite"
+      val spec   = out.resolveSibling("broken.spec")
+      val source = """service Broken {
+                     |  entity Branch {}
+                     |  state { first: Branch routes: Branch -> set Branch }
+                     |  fact isolated: #routes[first] = 0
+                     |  invariant cycle: first in closure(routes,first)
+                     |}""".stripMargin
+      for
+        _ <- IO.blocking(java.nio.file.Files.writeString(spec, source))
+        _ <- Compile.run(spec.toString, CompileOptions(target, out.toString, dryRun = true), log)
+               .assertEquals(ExitStatus.Violations)
+        _ <- Diff.run(spec.toString, DiffOptions(target, out.toString), log)
+               .assertEquals(ExitStatus.Violations)
       yield ()

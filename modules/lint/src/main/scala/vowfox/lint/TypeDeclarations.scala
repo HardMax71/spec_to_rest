@@ -1,6 +1,7 @@
 package vowfox.lint
 
 import vowfox.ir.Builtins
+import vowfox.ir.RelationClosure
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.ir.idx
 import vowfox.lint.ValueType.MapOf
@@ -54,7 +55,7 @@ final private[lint] class TypeDeclarations(
             sp
           )
         case _ => ()
-      MapOf(source, resolve(relationLookupType(mult, to), trail))
+      MapOf(source, if relationMany(mult) then SetOf(target) else target)
 
   def params(ps: List[param_decl]): List[(String, ValueType)] =
     ps.map(p => prmName(p) -> resolve(prmType(p)))
@@ -71,6 +72,9 @@ final private[lint] class TypeDeclarations(
         case _ => ()
       talName(a) -> t
     }.toMap
+  val graphs = irStateFields(ir).flatMap: sf =>
+    RelationClosure.graphType(stfType(sf), ir).map(stfName(sf) -> _)
+  .toMap
   val states = irStateFields(ir).map(s => stfName(s) -> resolve(stfType(s))).toMap
   val fields = index.entities.map: e =>
     val members = entFields(e).map: f =>

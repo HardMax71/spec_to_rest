@@ -10,17 +10,17 @@ text \<open>Type-to-sig mapping kernel for the Alloy translator. Lifts the pure
   element sig name).
 
   Field-multiplicity tags mirror Alloy's keyword set (\<open>one\<close>, \<open>lone\<close>,
-  \<open>some\<close>, \<open>set\<close>). The lifted classifier returns \<open>None\<close> for shapes
-  the Alloy v1 translator doesn't support (nested generics other than
-  \<open>Set[Named]\<close>/\<open>Option[Named]\<close>, relation types, map types); the Scala
-  caller turns \<open>None\<close> into a \<open>boundary/break\<close> \<open>failAlloy\<close>
-  diagnostic with the unsupported shape's class name.\<close>
+  \<open>some\<close>, \<open>set\<close>). A binary relation with named endpoints carries
+  the source signature and target multiplicity in \<open>AfmRelation\<close>.
+  The Scala caller reports unsupported shapes such as maps, nested
+  relations and nested sets when the classifier returns \<open>None\<close>.\<close>
 
 datatype (plugins only: code size) alloy_field_multiplicity =
     AfmOne
   | AfmLone
   | AfmSome
   | AfmSet
+  | AfmRelation String.literal multiplicity
 
 text \<open>Primitive-name passthrough. The Scala \<open>mapPrimitive\<close> maps
   \<open>"Int"\<close>/\<open>"Bool"\<close>/\<open>"String"\<close> to themselves and falls through with
@@ -45,7 +45,7 @@ fun typeToSigNameAlloy :: "type_expr \<Rightarrow> String.literal option" where
 
 text \<open>\<open>alloyFieldTypeOf\<close>: classify a field-type's Alloy shape. Returns
   \<open>None\<close> for unsupported nested types (e.g. \<open>Set[Set[T]]\<close>,
-  \<open>Relation\<close>, \<open>Map\<close>). The Scala caller fails the translation with a
+  nested relations or \<open>Map\<close>). The Scala caller fails the translation with a
   matching diagnostic on \<open>None\<close>.\<close>
 
 fun alloyFieldTypeOf ::
@@ -60,6 +60,8 @@ where
      (case typeToSigNameAlloy inner of
         None \<Rightarrow> None
       | Some n \<Rightarrow> Some (AfmLone, n))"
+| "alloyFieldTypeOf (RelationTypeF (NamedTypeF src _) mult (NamedTypeF dst _) _) =
+     Some (AfmRelation (mapAlloyPrimitive src) mult, mapAlloyPrimitive dst)"
 | "alloyFieldTypeOf _ = None"
 
 text \<open>\<open>fieldElementSigName\<close>: extract the Alloy sig name from a

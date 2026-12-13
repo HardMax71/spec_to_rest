@@ -18,10 +18,12 @@ object Plan:
   def staleChecks(files: List[EmittedFile], outRoot: Path): Option[FilePlan] =
     val name     = RelationStorage.checksPath
     val existing = outRoot.resolve(name)
-    Option.when(!files.exists(_.path == name) &&
-      !Files.isSymbolicLink(existing.getParent) &&
-      Files.isRegularFile(existing, LinkOption.NOFOLLOW_LINKS) &&
-      Emit.originalChecks(Files.readString(existing)))(FilePlan(FileAction.Delete, name))
+    Option.when(
+      !files.exists(_.path == name) &&
+        !Files.isSymbolicLink(existing.getParent) &&
+        Files.isRegularFile(existing, LinkOption.NOFOLLOW_LINKS) &&
+        Emit.originalChecks(new String(Files.readAllBytes(existing), StandardCharsets.UTF_8))
+    )(FilePlan(FileAction.Delete, name))
 
   def classify(files: List[EmittedFile], outRoot: Path): List[FilePlan] =
     val outputs = files.map: f =>

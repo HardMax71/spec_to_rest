@@ -31,6 +31,14 @@ object Check:
         )
       }.as(ExitStatus.Ok)
 
+  private[cli] def generationError(
+      specFile: String,
+      log: Logger
+  ): IO[ExitStatus] =
+    IO.delay(log.error(s"$specFile: ${vowfox.ir.RelationClosure.unsupported}")).as(
+      ExitStatus.Translator
+    )
+
   private[cli] def withValidatedIR(
       specFile: String,
       log: Logger,
