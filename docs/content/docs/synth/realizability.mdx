@@ -11,7 +11,9 @@ An [invariant preservation check](/pipelines/verification) assumes that
 the postconditions hold and looks for a violation. Here there is no such
 violation. There is also no implementation that can meet the contract.
 Realizability asks whether every permitted starting state and input has at
-least one acceptable result.
+least one acceptable result. Read the [result check](/pipelines/verification#can-every-call-finish)
+for the operation. For the loan map, `Borrow.feasible` can expose the two
+contradictory promises. A successful search only establishes one working case.
 
 ## Try a hostile starting state
 

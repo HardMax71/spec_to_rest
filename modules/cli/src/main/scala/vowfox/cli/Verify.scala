@@ -233,7 +233,14 @@ object Verify:
       log: Logger
   ): IO[ExitStatus] =
     IO.delay {
-      val checks   = report.checks
+      val checks = report.checks
+      val witnessOnly =
+        checks.filter(c => c.kind == CheckKind.Feasibility && c.status == CheckOutcome.Sat)
+      if witnessOnly.nonEmpty then
+        val names = witnessOnly.flatMap(_.operationName).mkString(", ")
+        log.warn(
+          s"Verified one feasible transition for $names. Checking every input is unsupported for these operations."
+        )
       val passes   = checks.count(_.status == CheckOutcome.Sat)
       val skipped  = checks.count(_.status == CheckOutcome.Skipped)
       val failures = checks.length - passes - skipped

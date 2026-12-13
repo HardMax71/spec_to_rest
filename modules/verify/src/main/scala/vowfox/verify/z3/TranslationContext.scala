@@ -13,7 +13,7 @@ private[z3] type TranslateBoundary =
   boundary.Label[Either[VerifyError.Translator, Z3Script]]
 
 private[z3] def fail(ctx: TranslateCtx, msg: String): Nothing =
-  boundary.break(Left(VerifyError.Translator(msg)))(using ctx.bnd)
+  boundary.break(Left(VerifyError.Translator(msg, ctx.factSpan)))(using ctx.bnd)
 
 private[z3] enum StateMode derives CanEqual:
   case Pre, Post
@@ -66,6 +66,7 @@ final private[z3] class TranslateCtx(val bnd: TranslateBoundary):
   val inputs: mutable.ArrayBuffer[ArtifactBinding]            = mutable.ArrayBuffer.empty
   val outputs: mutable.ArrayBuffer[ArtifactBinding]           = mutable.ArrayBuffer.empty
   val predicateNames: mutable.Set[String]                     = mutable.Set.empty
+  var factSpan: Option[span_t]                                = None
   var hasPostState: Boolean                                   = false
   var stateMode: StateMode                                    = StateMode.Pre
 

@@ -15,8 +15,8 @@ retries. Keep the provider's recorded usage separate from local estimates. An un
 model name can mean the tool has no price for the request.
 
 A budget checked after each answer can stop the *next* call. It cannot retract the last
-one. To bound exposure before sending a request we would need a reliable price, a bound
-on input and output size, and a reservation for outstanding work. Compare that estimate
+one. To bound exposure before sending a request we need a reliable price, a bound
+on input and output size, and a reservation for outstanding work. Compare the [request estimate](/synth/cli#limits)
 with the final bill. Use provider-side limits where appropriate.
 
 ## Check the data boundary

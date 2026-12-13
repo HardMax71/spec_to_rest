@@ -13,7 +13,7 @@ class PricingTest extends CatsEffectSuite:
   test("date-suffixed variant matches base model pricing"):
     assertEquals(
       Pricing.forModel("claude-haiku-4-5-20251001").map(_.outputUsdPerMTok),
-      Some(4.00)
+      Some(5.00)
     )
 
   test("unknown model returns None"):
@@ -23,5 +23,9 @@ class PricingTest extends CatsEffectSuite:
     val u = TokenUsage(1_000_000, 0)
     assertEquals(Pricing.cost(u, "claude-sonnet-4-6"), Some(3.00))
 
-  test("costOrZero returns 0 for unknown model"):
-    assertEquals(Pricing.costOrZero(TokenUsage(100, 100), "unknown"), 0.0)
+  test("an unpriced model has no dollar estimate"):
+    assertEquals(Pricing.cost(TokenUsage(100, 100), "unknown"), None)
+
+  test("model tiers do not inherit an unrelated base price"):
+    assertEquals(Pricing.forModel("gpt-5-pro"), None)
+    assertEquals(Pricing.forModel("gpt-4o-mini-2024-07-18").map(_.model), Some("gpt-4o-mini"))

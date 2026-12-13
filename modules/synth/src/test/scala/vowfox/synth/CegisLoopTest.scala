@@ -182,8 +182,11 @@ class CegisLoopTest extends CatsEffectSuite:
           loop     = new CegisLoop(provider, verifier, None, tracker, CegisBudget.Default)
           out     <- loop.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
         yield out match
-          case CegisOutcome.Aborted(AbortReason.ProviderFailed(perr, atIter), _, _) =>
+          case CegisOutcome.Aborted(AbortReason.ProviderFailed(perr, atIter), lastBody, history) =>
             assertEquals(atIter, 2)
+            assertEquals(history.records.length, 1)
+            assert(history.unconfirmed.exists(_.costUsd > 0))
+            assert(lastBody.exists(_.contains("st.count := st.count;")))
             assert(perr.message.contains("connection reset"))
           case other => fail(s"expected ProviderFailed, got $other")
 
@@ -239,12 +242,14 @@ class CegisLoopTest extends CatsEffectSuite:
       withCache: cache =>
         val req = SynthRequest(c, h, skel, "claude-sonnet-4-6")
         for
-          provider  <- MockProvider.succeeding(validBody, model = req.model)
-          verifier  <- MockDafnyVerifier.of(List.fill(2)(Right(correctRun(h.name))))
-          tracker   <- Tracker.empty
-          loop       = new CegisLoop(provider, verifier, Some(cache), tracker, CegisBudget.Default)
-          first     <- loop.run(req)
-          second    <- loop.run(req)
+          provider <- MockProvider.succeeding(validBody, model = req.model)
+          verifier <- MockDafnyVerifier.of(List.fill(2)(Right(correctRun(h.name))))
+          tracker  <- Tracker.empty
+          loop      = new CegisLoop(provider, verifier, Some(cache), tracker, CegisBudget.Default)
+          first    <- loop.run(req)
+          noBudget =
+            new CegisLoop(provider, verifier, Some(cache), tracker, CegisBudget(maxCostUsd = 0))
+          second    <- noBudget.run(req)
           provCalls <- provider.calls
           verCalls  <- verifier.calls
           records   <- tracker.all
@@ -255,7 +260,7 @@ class CegisLoopTest extends CatsEffectSuite:
             assertEquals(provCalls.length, 1)
             assertEquals(
               records.lastOption,
-              Some(CallRecord(h.name, req.model, TokenUsage(0, 0), 0.0, cached = true))
+              Some(CallRecord(h.name, req.model, TokenUsage(0, 0), Some(0.0), cached = true))
             )
           case other => fail(s"expected two verified results, got $other")
 
@@ -369,6 +374,75 @@ class CegisLoopTest extends CatsEffectSuite:
           val repair = provCalls(1).userMessage
           assert(!repair.contains("Suggested Patterns"), "no hints injected when flag off")
 
+  List("unknown-model", "gpt-5-unpriced").foreach: model =>
+    test(s"no provider call without a price for $model"):
+      Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+        for
+          provider <- MockProvider.of(Nil)
+          verifier <- MockDafnyVerifier.of(Nil)
+          tracker  <- Tracker.empty
+          loop      = new CegisLoop(provider, verifier, None, tracker, CegisBudget.Default)
+          result   <- loop.run(SynthRequest(c, h, skel, model))
+          _        <- provider.calls.map(_.size).assertEquals(0)
+        yield result match
+          case CegisOutcome.Aborted(AbortReason.UnpricedModel(name), _, _) =>
+            assertEquals(name, model)
+          case other => fail(s"expected an unpriced model, got $other")
+
+  List("exact", "short by one input token", "short by one output token", "short by one cent").foreach:
+    label =>
+      test(s"preflight checks the complete request before a provider call: $label"):
+        Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+          val req    = SynthRequest(c, h, skel, "claude-sonnet-4-6")
+          val prompt = PromptBuilder.initial(c, h, skel, req.strategy)
+          val estimate = Pricing.estimate(LlmRequest(
+            prompt.system,
+            prompt.user,
+            req.model,
+            req.maxTokens,
+            req.temperature
+          )).getOrElse(fail("missing price"))
+          val budget = CegisBudget(
+            maxCostUsd = estimate.costUsd - (if label == "short by one cent" then 0.01 else 0.0),
+            maxInputTokens =
+              estimate.usage.inputTokens.toLong - (if label == "short by one input token" then 1
+                                                   else 0),
+            maxOutputTokens =
+              req.maxTokens.toLong - (if label == "short by one output token" then 1 else 0)
+          )
+          for
+            provider <- MockProvider.succeeding(validBody, model = req.model)
+            verifier <- MockDafnyVerifier.of(List(Right(correctRun(h.name))))
+            tracker  <- Tracker.empty
+            result   <- new CegisLoop(provider, verifier, None, tracker, budget).run(req)
+            calls    <- provider.calls
+            summary  <- tracker.summary
+          yield
+            if label == "exact" then
+              assertEquals(calls.size, 1)
+              assert(result.isInstanceOf[CegisOutcome.Verified])
+              assertEquals(summary.estimatedUsd, estimate.costUsd)
+              assertEquals(summary.totalUsd, 0.0033)
+              assertEquals(summary.unconfirmedUsd, 0.0)
+            else
+              assertEquals(calls.size, 0)
+              assertEquals(summary.estimatedUsd, 0.0)
+              assertEquals(summary.totalUsd, 0.0)
+
+  test("a repair must fit the remaining output allowance"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      val req = SynthRequest(c, h, skel, "claude-sonnet-4-6")
+      val cap = CegisBudget(maxOutputTokens = req.maxTokens + 199L)
+      for
+        provider <- MockProvider.of(List(Right(llmResp(brokenBody)), Right(llmResp(validBody))))
+        verifier <- MockDafnyVerifier.of(List(Right(failingRun(h.name, List(postcondError)))))
+        tracker  <- Tracker.empty
+        outcome  <- new CegisLoop(provider, verifier, None, tracker, cap).run(req)
+        _        <- provider.calls.map(_.size).assertEquals(1)
+      yield outcome match
+        case CegisOutcome.Aborted(AbortReason.BudgetExhausted(BudgetKind.OutputTokens), _, _) => ()
+        case other                                                                            => fail(s"expected an output budget failure, got $other")
+
   test("aborts on cost cap"):
     Fixtures.loadHeader("safe_counter", "Increment").flatMap:
       case (c, h, skel) =>
@@ -398,3 +472,23 @@ class CegisLoopTest extends CatsEffectSuite:
               s"expected a token/cost cap, got $kind"
             )
           case other => fail(s"expected BudgetExhausted, got $other")
+
+  test("an unpriced response keeps reported tokens and the reservation separate"):
+    Fixtures.loadHeader("safe_counter", "Increment").flatMap: (c, h, skel) =>
+      for
+        provider <-
+          MockProvider.of(List(Right(llmResp(validBody).copy(model = "unexpected-model"))))
+        verifier <- MockDafnyVerifier.of(Nil)
+        tracker  <- Tracker.empty
+        loop      = new CegisLoop(provider, verifier, None, tracker, CegisBudget.Default)
+        outcome  <- loop.run(SynthRequest(c, h, skel, "claude-sonnet-4-6"))
+        summary  <- tracker.summary
+      yield
+        assertEquals(summary.inputTokens, 100L)
+        assertEquals(summary.outputTokens, 200L)
+        assertEquals(summary.unpricedCalls, 1)
+        assert(summary.unconfirmedUsd > 0)
+        assertEquals(summary.totalUsd, summary.unconfirmedUsd)
+        outcome match
+          case CegisOutcome.Aborted(AbortReason.UnpricedModel("unexpected-model"), _, _) => ()
+          case other                                                                     => fail(s"expected unpriced model, got $other")

@@ -51,15 +51,18 @@ final class AnthropicProvider(client: AnthropicClient) extends LlmProvider:
 object AnthropicProvider:
   def make(apiKey: String): Resource[IO, AnthropicProvider] =
     Resource
-      .make(IO.blocking[AnthropicClient](AnthropicOkHttpClient.builder().apiKey(apiKey).build()))(
-        c =>
-          IO.blocking(c.close()).handleError(_ => ())
+      .make(IO.blocking[AnthropicClient](
+        AnthropicOkHttpClient.builder().apiKey(apiKey).maxRetries(0).build()
+      ))(c =>
+        IO.blocking(c.close()).handleError(_ => ())
       )
       .map(new AnthropicProvider(_))
 
   def fromEnv: Resource[IO, AnthropicProvider] =
     Resource
-      .make(IO.blocking[AnthropicClient](AnthropicOkHttpClient.fromEnv()))(c =>
+      .make(IO.blocking[AnthropicClient](
+        AnthropicOkHttpClient.builder().fromEnv().maxRetries(0).build()
+      ))(c =>
         IO.blocking(c.close()).handleError(_ => ())
       )
       .map(new AnthropicProvider(_))

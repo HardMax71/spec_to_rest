@@ -29,6 +29,12 @@ object IrIndex:
         cache.put(ir, fresh)
         fresh
 
+  def serviceNames(ir: service_ir): Set[String] =
+    val index = of(ir)
+    irStateFieldNames(ir).toSet ++ index.entityNames ++ index.enumNames ++
+      index.enums.flatMap(enmVariants) ++ index.aliasNames ++ svcPredicates(ir).map(prdName) ++
+      svcFunctions(ir).map(fncName) ++ Builtins.names
+
   private def build(ir: service_ir): IrIndex =
     val entities = svcEntities(ir)
     val enums    = svcEnums(ir)

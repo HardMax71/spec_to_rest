@@ -37,6 +37,17 @@ class UndefinedRefTest extends CatsEffectSuite:
       val diags = UndefinedRef.run(ir)
       assert(diags.exists(_.message.contains("missingFn")), diags.map(_.message))
 
+  test("a call in a fact cannot introduce an implicit helper into service scope"):
+    val src =
+      """service MissingHelper {
+        |  state { n: Int }
+        |  fact inBounds: missing(n)
+        |  invariant alsoInBounds: missing(n)
+        |}""".stripMargin
+    SpecFixtures.buildFromSource("MissingHelper", src).map: ir =>
+      val diags = UndefinedRef.run(ir)
+      assertEquals(diags.count(_.message.contains("missing")), 2)
+
   test("L02 walks transition `when` guards"):
     val src =
       """service TransitionGuard {

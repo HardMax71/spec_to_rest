@@ -79,3 +79,73 @@ class TranslatorTest extends CatsEffectSuite:
         err.message.contains("powerset") && err.message.contains("binder domain"),
         s"expected binder-domain error; got: ${err.message}"
       )
+
+  test("a feasibility witness binds outputs as well as inputs"):
+    val spec = """service Counter {
+        |  state { n: Int }
+        |  operation Read {
+        |    input: x: Int
+        |    output: answer: Int
+        |    requires: x > 0
+        |    ensures: answer = x
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("result", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+      source      = Render.render(translated.toOption.get)
+      result     <- new AlloyBackend().check(source, commandIdx = 0, timeoutMs = 30_000L)
+    yield
+      assert(source.contains("Inputs.answer"), source)
+      assertEquals(result.toOption.map(_.status), Some(CheckStatus.Sat), s"$result\n$source")
+
+  test("an unused sequence output needs no Alloy field"):
+    val spec = """service Library {
+        |  operation Read {
+        |    input: id: Int
+        |    output: books: Seq[Int]
+        |    requires: id > 0
+        |    ensures: true
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("unused", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+    yield assert(translated.exists(m => !Render.render(m).contains("books")), translated.toString)
+
+  test("Alloy rejects an output shadowing an input"):
+    val spec = """service Library {
+        |  operation Read {
+        |    input: id: Int
+        |    output: id: Int
+        |    requires: id > 0
+        |    ensures: id = 1
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("alias", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+    yield assert(
+      translated.left.exists(_.message.contains("both an input and an output")),
+      translated.toString
+    )
+
+  test("an unused entity output still requires a witness"):
+    val spec = """service Library {
+        |  entity Book { id: Int }
+        |  operation Read {
+        |    input: id: Int
+        |    output: book: Book
+        |    requires: id > 0
+        |    ensures: true
+        |  }
+        |}""".stripMargin
+    for
+      ir         <- SpecFixtures.buildFromSource("unused-entity", spec)
+      op          = vowfox.ir.generated.VowfoxGenerated.svcOperations(ir).head
+      translated <- Translator.translateOperationFeasibility(ir, op, scope = 4)
+      source      = Render.render(translated.toOption.get)
+    yield assert(source.contains("book: one Book"), source)

@@ -41,13 +41,13 @@ final class OpenAIProvider(client: OpenAIClient) extends LlmProvider:
       val text = response.choices().asScala.iterator
         .flatMap(c => c.message().content().toScala.iterator)
         .mkString
-      val (in, out) = response.usage().toScala match
-        case Some(u) => (u.promptTokens().toInt, u.completionTokens().toInt)
-        case None    => (0, 0)
-      Right(LlmResponse(text, TokenUsage(in, out), response.model())): Either[
-        ProviderError,
-        LlmResponse
-      ]
+      response.usage().toScala.toRight(ProviderError("OpenAI response omitted token usage")).map:
+        u =>
+          LlmResponse(
+            text,
+            TokenUsage(u.promptTokens().toInt, u.completionTokens().toInt),
+            response.model()
+          )
     }.handleErrorWith {
       case e: OpenAIException =>
         IO.pure(Left(ProviderError(s"openai API error: ${e.getMessage}", None)))
@@ -61,19 +61,15 @@ object OpenAIProvider:
   private val RequestTimeout = Duration.ofMinutes(15)
 
   def make(apiKey: String): Resource[IO, OpenAIProvider] =
-    Resource
-      .make(
-        IO.blocking[OpenAIClient](
-          OpenAIOkHttpClient.builder().apiKey(apiKey).timeout(RequestTimeout).build()
-        )
-      )(c => IO.blocking(c.close()).handleError(_ => ()))
-      .map(new OpenAIProvider(_))
+    resource(OpenAIOkHttpClient.builder().apiKey(apiKey))
 
   def fromEnv: Resource[IO, OpenAIProvider] =
+    resource(OpenAIOkHttpClient.builder().fromEnv())
+
+  private[synth] def resource(builder: => OpenAIOkHttpClient.Builder)
+      : Resource[IO, OpenAIProvider] =
     Resource
       .make(
-        IO.blocking[OpenAIClient](
-          OpenAIOkHttpClient.builder().fromEnv().timeout(RequestTimeout).build()
-        )
+        IO.blocking[OpenAIClient](builder.maxRetries(0).timeout(RequestTimeout).build())
       )(c => IO.blocking(c.close()).handleError(_ => ()))
       .map(new OpenAIProvider(_))

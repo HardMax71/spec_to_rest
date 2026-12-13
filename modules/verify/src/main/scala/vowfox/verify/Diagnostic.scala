@@ -5,7 +5,7 @@ import vowfox.ir.generated.VowfoxGenerated.*
 enum DiagnosticCategory derives CanEqual:
   case ContradictoryInvariants, UnsatisfiablePrecondition, UnreachableOperation,
     InvariantViolationByOperation, SolverTimeout, TranslatorLimitation, BackendError,
-    SoundnessLimitation
+    SoundnessLimitation, MissingResult, InfeasibleContract
 
 object DiagnosticCategory:
   def token(c: DiagnosticCategory): String = c match
@@ -17,6 +17,8 @@ object DiagnosticCategory:
     case TranslatorLimitation          => "translator_limitation"
     case BackendError                  => "backend_error"
     case SoundnessLimitation           => "soundness_limitation"
+    case MissingResult                 => "missing_result"
+    case InfeasibleContract            => "infeasible_contract"
 
 enum DiagnosticLevel derives CanEqual:
   case Error, Warning
@@ -52,7 +54,8 @@ object Diagnostic:
       invariantName: Option[String],
       counterexample: Option[DecodedCounterExample],
       checkId: String,
-      timeoutMs: Long
+      timeoutMs: Long,
+      coreSpans: List[RelatedSpan] = Nil
   )
 
   def suggestionFor(category: DiagnosticCategory, ctx: SuggestionContext): Option[String] =
@@ -65,7 +68,8 @@ object Diagnostic:
       case DiagnosticCategory.SolverTimeout        => solverTimeoutSuggestion(ctx)
       case DiagnosticCategory.TranslatorLimitation => suggestionFor(category)
       case DiagnosticCategory.BackendError         => suggestionFor(category)
-      case DiagnosticCategory.SoundnessLimitation  => suggestionFor(category)
+      case DiagnosticCategory.SoundnessLimitation | DiagnosticCategory
+            .MissingResult | DiagnosticCategory.InfeasibleContract => suggestionFor(category)
     raw.map(cap)
 
   def suggestionFor(category: DiagnosticCategory): Option[String] = category match
@@ -97,6 +101,14 @@ object Diagnostic:
       Some(
         "The solver crashed on this check. Re-run with --verbose; if reproducible, file an issue including the --dump-smt output."
       )
+    case DiagnosticCategory.MissingResult =>
+      Some(
+        "Use the reported input and start state to find which postconditions conflict with output refinements, facts or unchanged fields."
+      )
+    case DiagnosticCategory.InfeasibleContract =>
+      Some(
+        "Check whether any input and start state admit a transition. For Alloy, also check whether the search scope is large enough."
+      )
     case DiagnosticCategory.SoundnessLimitation =>
       Some(
         "Review the highlighted expression. If you can express the same rule with supported operations, rewrite it and run verification again. Otherwise this check remains unresolved."
@@ -104,36 +116,44 @@ object Diagnostic:
 
   private def contradictoryInvariantsSuggestion(ctx: SuggestionContext): Option[String] =
     val names = invariantDisplayNames(ctx.ir)
-    names match
-      case Nil => suggestionFor(DiagnosticCategory.ContradictoryInvariants)
-      case one :: Nil =>
-        Some(
-          s"Invariant '$one' is unsatisfiable on its own — its range constraints cannot be met by any state. Narrow the predicate or drop it."
-        )
-      case many =>
-        val list = formatNameList(many, max = 3)
-        Some(
-          s"The invariant set is jointly unsatisfiable; for example, review $list for a pair whose range constraints cannot overlap (e.g., 'x >= 10' alongside 'x <= 5'); narrow or drop one."
-        )
+    val facts = ServiceFacts.contributingNames(ctx.ir, ctx.coreSpans)
+    if facts.nonEmpty && ctx.coreSpans.isEmpty then
+      Some("Run with --explain to locate the conflicting service constraints.")
+    else if facts.nonEmpty then
+      val invs = if names.isEmpty then "" else s" and invariants (${formatNameList(names, 3)})"
+      Some(
+        s"Check the service facts (${formatNameList(facts, 3)})$invs. No state satisfies all these constraints."
+      )
+    else
+      names match
+        case Nil => suggestionFor(DiagnosticCategory.ContradictoryInvariants)
+        case one :: Nil =>
+          Some(
+            s"Invariant '$one' is unsatisfiable on its own — its range constraints cannot be met by any state. Narrow the predicate or drop it."
+          )
+        case many =>
+          val list = formatNameList(many, max = 3)
+          Some(
+            s"The invariant set is jointly unsatisfiable; for example, review $list for a pair whose range constraints cannot overlap (e.g., 'x >= 10' alongside 'x <= 5'); narrow or drop one."
+          )
 
   private def unsatisfiablePreconditionSuggestion(ctx: SuggestionContext): Option[String] =
     ctx.operationName match
       case None => suggestionFor(DiagnosticCategory.UnsatisfiablePrecondition)
       case Some(op) =>
+        val facts = if svcFacts(ctx.ir).isEmpty then "" else "service facts and "
         Some(
-          s"'$op.d' is unsatisfiable on its own — its conjuncts contradict each other. Inspect the listed spans for a pair like 'y > 10' ∧ 'y < 5', or relax the input-type refinement."
+          s"The preconditions of '$op' are unsatisfiable. Check them against the ${facts}input refinements. Use --explain to locate the conflict."
         )
 
   private def unreachableOperationSuggestion(ctx: SuggestionContext): Option[String] =
     ctx.operationName match
       case None => suggestionFor(DiagnosticCategory.UnreachableOperation)
       case Some(op) =>
-        val invs = invariantDisplayNames(ctx.ir)
-        val invClause =
-          if invs.isEmpty then "the invariants"
-          else s"the invariants (e.g., ${formatNameList(invs, max = 3)})"
+        val invs     = invariantDisplayNames(ctx.ir)
+        val examples = if invs.isEmpty then "" else s" (e.g., ${formatNameList(invs, max = 3)})"
         Some(
-          s"'$op' is unreachable: 'requires' is satisfiable alone but conflicts with $invClause on every valid pre-state. Relax an invariant or tighten the input type."
+          s"'$op' is unreachable: 'requires' cannot hold together with the ${ServiceFacts.constraints(ctx.ir)}$examples. Check the preconditions and input refinements."
         )
 
   private def invariantViolationSuggestion(ctx: SuggestionContext): Option[String] =
