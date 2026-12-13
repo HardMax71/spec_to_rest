@@ -1,71 +1,46 @@
 ---
-title: "Regeneration and extensibility"
-description: "How a project survives re-compilation, and how to add a target"
+title: "Regeneration and ownership"
+description: "Decide what happens to handwritten code and existing data when the specification changes."
 ---
 
-Running `compile` again overwrites the spec-derived files; the generated README says so plainly, do
-not edit them, because the next run will. What survives is the handful of files the compiler refuses to overwrite once they exist.
+The library adds reservations. Since the last build, a developer has also added campus
+login, and several hundred readers have borrowed books. Running the generator again
+needs to respect both kinds of work.
 
-## The extension point
+## Give each file an owner
 
-Each generated project carries an `app/extensions/` module with a single `register` function that
-`compile` writes once as a stub
-([`ExtensionStub`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/ExtensionStub.scala))
-and never overwrites again:
+A generated router is easier to review when it can be replaced in full. A hand-written
+extension is easier to maintain when it has a stable registration point. A file that
+contains both needs a rule for every edit, including a method that somebody renamed.
 
-```python
-from fastapi import FastAPI
+For the library, a campus login hook can be owned by the application. The route table
+can be owned by the spec. The order of registration still matters. Try a custom route
+that collides with a generated one and a middleware check that should cover both.
+Resolve collisions deliberately before deploying the service.
 
+A second test is to remove an operation. The old file might still be on disk. A diff
+that lists only files written on this run cannot establish that the old endpoint has
+disappeared. Compare against a clean generation too.
 
-def register(app: FastAPI) -> None:
-    """Register custom routes, middleware, and lifecycle hooks.
+## A database has a history
 
-    This file is never overwritten by `vowfox compile`. The generated
-    `app/main.py` calls this once BEFORE mounting any spec-derived router, so
-    middleware added here wraps every generated endpoint and routes declared
-    here take precedence on path collisions.
-    """
-    del app
-```
+Renaming `borrower` to `reader` looks a lot like dropping one column and adding another.
+Only one interpretation keeps the existing values. A snapshot of the old schema helps
+us describe the difference. It cannot tell us what the developer meant.
 
-The generated `main.py` calls `register(app)` before it mounts the spec's routers, and that ordering
-is what gives the hook its two powers: middleware added there wraps every generated endpoint, and a
-route declared there wins a path collision against a generated one. That is the whole extension
-surface, one function, called at a defined point. The Go and TypeScript targets ship the same shape,
-a `register` in their own `extensions` package. There are no protected-region markers in the
-generated files and no separate overrides mechanism; custom code lives in the extension file or not
-at all. Internally each emitted file carries a `preserve` flag, and the same write-once rule keeps the
-staging and production compose overrides from being clobbered, so hand-tuned environment settings
-survive a recompile too.
+| Proposed edit | Evidence to ask for |
+| --- | --- |
+| Add a required reservation deadline | A value for existing reservations |
+| Make a reader number unique | A query for readers with several loans |
+| Remove a column | A decision about the old data and a tested recovery plan |
 
-## Migrations are the incremental part
+Recreating a dropped column restores its shape. The lost values need another source.
+This is why the [migration workflow](/pipelines/migrations) deserves separate review
+from the generated source diff.
 
-The application code is regenerated wholesale, but the database is not. A schema change does not
-rewrite the first migration; it accrues as a new delta, computed by diffing the spec against the
-`.spec-snapshot.json` the previous run left behind. That snapshot-driven delta generation, reversible
-up and down across Alembic, golang-migrate, and Prisma, is the [migrations](/pipelines/migrations)
-pipeline's job, not the emitter's.
+## Adding another target
 
-## Adding a target
-
-A target is a
-[`DeploymentProfile`](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/specrest/profile/Registry.scala)
-entry plus a Handlebars template tree. The profile names the language and framework and carries the
-type and dependency mappings, the templates live under `templates/<language>/<framework>/`, and
-[`Emit`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/Emit.scala)
-dispatches on the profile. The Go/chi and TypeScript/Express targets are exactly this: a profile
-registered in `Registry` and a tree of `.hbs` files. Adding a Kotlin/Spring target, say, would mean
-writing its profile and templates and one registry line:
-
-```scala
-object KotlinSpring:
-  val profile = DeploymentProfile(
-    name = "kotlin-spring",
-    language = "kotlin",
-    framework = "spring",
-    // type map, dependencies, and the rest
-  )
-```
-
-There is no plugin-discovery step and no runtime loading. A target is code in the tree, registered at
-compile time, which is why a missing template is a build error rather than a deploy-time one.
+A new target has to answer the ownership questions too. Where does a user put login
+code? How does the project find its previous schema? What happens to a test strategy a
+developer customized? The first useful experiment is to generate two successive
+versions of the same small service and carry real example data between them.

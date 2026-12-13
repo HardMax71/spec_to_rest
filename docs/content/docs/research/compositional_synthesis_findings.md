@@ -1,111 +1,71 @@
 ---
-title: Compositional Synthesis Findings
-description: Why M6.7 pivoted from operation decomposition to hint-augmentation, with the empirical evidence behind the call.
+title: "Should we split a difficult operation?"
+description: "What the Dafny studies tell us and how to measure whether decomposition rescues failed attempts."
 ---
 
-> Decision-of-record, authored 2026-05-10 alongside [issue #227](https://github.com/HardMax71/vowfox/issues/227). Read this for why the graduated-fallback ladder skips the L2 (decomposition) level and why M6.7 targeted monolithic synthesis instead. The decision it records was executed: the HintLibrary shipped in M6.7.
+Suppose the verifier keeps rejecting `Borrow`. We could ask for two smaller methods,
+one to create the loan and one to clear the hold. Would that make the proof easier?
 
-When M6.6 shipped the graduated-fallback orchestrator (L1 prompt strategies, then L3 model escalation, then L4 skeleton emit), the L2 level, operation decomposition, was deferred under the explicit caveat that compositional verification with LLMs is research-grade. Three benchmark papers published between July 2025 and POPL 2026 turned that caveat into hard data:
+The first helper has to tell its caller more than "the loan exists". The caller still
+needs to know whether Ben's reservation survived long enough to authorize the loan,
+whether other copies are unchanged, and what the second helper may assume. Moving
+work into helpers moves some of the difficulty into their contracts.
 
-- LLMs hit a 3.69% Pass@1 and 7% Pass@8 ceiling on multi-function Dafny programs (DafnyComp, 13 frontier models).
-- Sampling more candidates does not rescue it: Pass@4 to Pass@8 yields +0.8% on average. The plateau is architectural, not search-budget bound.
-- The state of the art for compositional Dafny is 14.0% Pass@1 with RL-trained 14B models (Re:Form), still far below useful production thresholds and not an inference-time technique.
-- Over the same period the leading monolithic technique, DafnyPro, gave +16pp on DafnyBench with Claude Sonnet 3.5, of which the paper's ablation credits about +10pp to hint-augmentation alone, a proven inference-time intervention orthogonal to model choice.
+## The decision
 
-So [#227](https://github.com/HardMax71/vowfox/issues/227) closed without operation decomposition, and M6.7 effort went to hint-augmentation, which raises the success rate on the case already handled (monolithic synthesis through CEGIS) rather than chasing a 7% ceiling on cases not handled.
+[Issue 227](https://github.com/HardMax71/vowfox/issues/227) considered splitting
+operations automatically during fallback. The decision was to try more informative
+proof hints on the original operation first. A hint can expose a missing fact about
+an update without introducing another interface. That makes it a smaller experiment.
+Whether it solves more of this project's difficult cases is an empirical question.
 
-## What L2 was supposed to do
+## What the studies measure
 
-The graduated-fallback design (the synthesis [fallback ladder](/research/llm_verifier_synthesis/triangulation-and-fallback)) was a five-level escalation:
+[DafnyCOMP](https://proceedings.iclr.cc/paper_files/paper/2026/file/c04d37be05ba74419d2d5705972a9d64-Paper-Conference.pdf)
+examines reasoning across multiple functions. The ICLR 2026 paper separates independent
+sampling from turns with verifier feedback. The chain results illustrate how hard it
+can be to supply sufficient contracts for callers. Use the paper's protocol when
+comparing figures. The [preprint](https://arxiv.org/abs/2509.23061) and conference
+version report different experiments.
+
+[Re:Form](https://arxiv.org/abs/2507.16331) studies training with formal reasoning
+signals. Changing the training procedure and giving an existing model another prompt
+are two different interventions.
+
+[DafnyPro](https://arxiv.org/abs/2601.05385) works on verification annotations for
+programs with existing logic. It studies a guard against changes to that logic,
+removal of unnecessary annotations and reusable hints. In our experiment the candidate
+body can change. Keeping the contract fixed is essential to knowing whether the new
+body solves the original task.
+
+## The denominator that matters
+
+We want the fraction of operations rescued *among those that have already failed*.
+A benchmark that starts with fresh tasks cannot supply that denominator. Even knowing
+how many operations a classifier marks as candidates tells us little about how many
+reach fallback.
 
 ```mermaid
 flowchart TD
-  CEGIS["CEGIS loop"] -->|fail| L1["L1: retry with prompt variants<br/>ZeroShot, ChainOfThought, PlanThenImplement"]
-  L1 -->|fail| L2["L2: decompose into sub-methods<br/>verify each independently, compose<br/>(this brief recommends not shipping)"]
-  L2 -->|fail| L3["L3: escalate model<br/>configured, then opus, then ..."]
-  L3 -->|fail| L4["L4: skeleton with TODOs<br/>compiles but unverified"]
-  L4 --> L5["L5: synthesis report"]
+  A["Record failures after a fixed first attempt"] --> B["Retry one method with hints"]
+  A --> C["Split and verify helpers and caller"]
+  B --> D["Recheck against the original contract"]
+  C --> D
+  D --> E["Compare paired outcomes and cost"]
 ```
 
-The reasoning: when monolithic synthesis fails because an operation is complex, an LLM might propose a decomposition into sub-methods small enough for the same CEGIS pipeline to verify, then compose the verified subs into a verified parent. The worked example was `ShipOrder = UpdateOrderStatus + DecrementInventory`. A clean architectural idea, except the empirical evidence, finally available in 2025-2026, says it does not work.
+## A fair comparison
 
-## The empirical picture
+Freeze the spec, surrounding declarations, model version, verifier and remaining
+budget at the point of failure. Give both branches the same failed attempt. Charge
+the decomposition branch for designing helper contracts, generating the helpers and
+checking the caller. Reject a solution that assumes an unproved helper.
 
-### DafnyComp (Xu et al., [arXiv:2509.23061](https://arxiv.org/abs/2509.23061), Sept 2025)
+Report four counts. Both methods succeeded, hints alone succeeded, decomposition
+alone succeeded, or neither succeeded. Publish the failed obligations and cost per
+additional success. Repeat enough times to distinguish a useful gain from sampling
+noise. Include the number of cases that never reached this experiment.
 
-Direct, decisive evidence on the planned pipeline shape. The benchmark synthesizes 300 multi-function Dafny programs by chaining 2-5 functions from LeetCodeDataset, with type-compatible interfaces and real data dependencies, and evaluates 13 frontier models zero-shot (GPT-4o, GPT-4-turbo, Claude 3.5, Claude 3.7, Gemini 2.5, DeepSeek-v3.1, Qwen, plus QwQ-32B and DeepSeek-R1).
-
-| Metric | DafnyBench (single-function) | DafnyComp (2-5 functions) | delta |
-|---|---|---|---|
-| Syntax correctness | ~99% | 95.67% | -3.3pp |
-| Verification success (Pass@1) | ~53% | 3.69% | -49pp |
-| Best-model Pass@8 |   | 7% (Claude 3.5) |   |
-| Pass@4 to Pass@8 marginal |   | +0.8% avg | plateau |
-
-A 14.4x verification-rate drop for a 3.2x function-count increase. The compositional axis dominates everything else (model choice, sampling budget, reasoning specialization) by a wide margin. The paper's failure-mode breakdown, the closest thing to a root-cause analysis available:
-
-| Failure mode | Share | Description |
-|---|---|---|
-| Specification fragility | 39.2% | Sub-functions with locally-correct but weakly-framed contracts cannot propagate properties through call sites. The caller needs `ensures result >= 0`; the callee only ensured what it computes, not the bound the caller depends on. |
-| Implementation-proof misalignment | 21.7% | Plausible-looking invariants generated independently of the actual code path; pattern-matched rather than proven. |
-| Reasoning instability | 14.1% | Inductive reasoning collapses across iterations: loop invariants fail to accumulate, recursive termination arguments break. |
-| Other | 25.0% | Miscellaneous. |
-
-The 39.2% category, contract fragility under composition, is exactly the failure mode a linear-L2 design produces: sub-method bodies that each verify against their proposed sub-contracts, while the chain of contracts does not imply the parent's `ensures`. The Pass@4 plateau is the second decisive finding. A +0.8% average gain from Pass@4 to Pass@8 means the standard "throw more samples at it" mitigation does not work here: more candidates explore the syntactic space without reaching new semantic cells, which the authors read as evidence that current transformers lack the inductive biases for compositional formal reasoning.
-
-### Re:Form (Yan et al., [arXiv:2507.16331](https://arxiv.org/abs/2507.16331), Jul 2025)
-
-The state of the art for compositional Dafny, and it requires RL training rather than inference-time tricks.
-
-| Approach | DafnyComp Pass@1 |
-|---|---|
-| Claude 3.5 (zero-shot baseline) | 2.7% |
-| 14B model + SFT (3,000 examples) | 8.3% |
-| 14B model + SFT + RL (GRPO) | 14.0% |
-
-Re:Form's recipe, SFT to activate patterns then GRPO with three reward components (syntax, verification, subset rewards), sets today's ceiling. The subset reward is the novel ingredient: it stops the model gaming verification rewards by producing trivially-true specifications, since "verification rewards alone caused mode collapse." Two implications: no inference-time technique reaches this ceiling (the orchestrator is inference-only, so 14% is a north star, not a budget), and Re:Form's gains widen at Pass@128 against a `CegisBudget.maxIterations` of 8, a gap that cannot be closed without an order-of-magnitude budget change.
-
-### DafnyPro (POPL 2026, [arXiv:2601.05385](https://arxiv.org/abs/2601.05385))
-
-The most relevant technique for this use case, applicable today with no training. Three orthogonal interventions on top of any frontier model:
-
-| Component | Mechanism |
-|---|---|
-| Hint-augmentation | Maintain a curated repository of verified Dafny patterns (loop invariants, frame conditions, decreases templates). On verifier failure, retrieve the most-relevant patterns by error category and inject them as in-context examples in the repair prompt. |
-| Diff-checker | Structural comparison flags which assertions failed, targeting repair feedback rather than blind resampling. |
-| Pruner | Filter syntactically or typically malformed candidates before SMT verification. |
-
-The result, Claude Sonnet 3.5 plus DafnyPro at 86% on DafnyBench, is a +16pp improvement over the bare model at about 70% and the largest single-paper jump on the single-function benchmark. DafnyPro is single-function only and does not address the compositional case. But the diff-checker already shipped in M6.4 (`DiffChecker.scala`), and the pruner is implicit in `ResponseParser`'s rejection of unparseable bodies. The missing ingredient was hint-augmentation, which the paper's ablation credits with about +10pp of the +16pp; pruning and dataset fixes account for the rest. So roughly +10pp, not the full +16pp, is the slice M6.7 could hope to capture.
-
-### Other 2025-2026 work checked
-
-- VERINA ([arXiv:2505.23135](https://arxiv.org/pdf/2505.23135), May 2025), a Dafny and Lean benchmark; confirms the compositional gap, no inference-time technique advances the state of the art.
-- VeriCoding ([arXiv:2509.22908](https://arxiv.org/pdf/2509.22908), Sept 2025), a multi-method verified-synthesis benchmark; the same pattern.
-- Clover (SAIV 2024, [Stanford](https://theory.stanford.edu/~barrett/pubs/SSP+24.pdf)), closed-loop monolithic synthesis with feedback, the original CEGIS-with-Dafny paradigm; 87% acceptance and 100% rejection on ground-truth single-function programs, not compositional.
-- DafnyBench ([Loughridge et al.](https://namin.seas.harvard.edu/pubs/dafnybench.pdf), Harvard 2024), the single-function benchmark DafnyPro runs on; its 86% is +16pp over the bare Claude Sonnet 3.5 rate of roughly 70% on it.
-- "LLM-Based Code Translation Needs Formal Compositional Reasoning" ([Anshumaan et al.](https://openreview.net/forum?id=wGj8LU2EOf), 2025), which treats compositional reasoning as a known gap to fill.
-- The autoformalization survey ([Weng et al., arXiv:2505.23486](https://arxiv.org/abs/2505.23486)), which notes "systems that can generalize compositionally" remains open.
-
-No 2024-2026 source shows an inference-time decomposition strategy beating monolithic prompting on compositional Dafny.
-
-## What this meant for the pipeline
-
-Mapping the data onto the M6.6 pipeline as shipped: M6.4 is the CEGIS loop with verifier feedback, analogous to Clover, at a single-function baseline around 53%; M6.6's L1 and L3 give small marginal gains, not transformative ones, per the Pass@k plateau; L4 is the always-ships-something guarantee. The unimplemented L2 would inherit the 7% compositional ceiling. For the three-operation `url_shortener.spec`, that is 0.07 x 3 = 0.21 operations verified through L2 in the best case (Claude 3.5 Pass@8), or 0.11 under Pass@1, statistically less than one op per spec, even generously read. Most users would not see L2 fire successfully on any of their specs. The cost to ship that was about 1000 lines and a week of engineering, plus diluting the production-shaped tool with research-grade code.
-
-## Decision: hint-augmentation, executed in M6.7
-
-M6.7 shipped a hint-augmentation module modelled on DafnyPro instead of L2: a `HintLibrary` of hand-curated Dafny proof patterns indexed by the verifier error category (`postcondition_violation`, `loop_invariant_failure`, `decreases_failure`, `precondition_violation`, and so on), each a short snippet showing how a similar issue was resolved. When `CegisLoop` repairs after a failed verification, the [PromptBuilder](/research/llm_verifier_synthesis/prompts) injects the most relevant hints for that failure category as in-context examples, gated by a `synth verify --with-hints` flag (default on under `--fallback`, off for strict CEGIS so the M6.4 contract holds).
-
-| Pipeline stage | Without hints | With hints (target) |
-|---|---|---|
-| Single-op CEGIS verification rate | CEGIS baseline | up to +10pp on the same ops (DafnyPro's hint-augmentation slice) |
-| L4 skeleton-fallback rate | unchanged | strictly less (more ops verify first) |
-
-The +10pp was not claimed to reproduce on these spec shapes; DafnyPro's numbers are on a different distribution. The claim was that the mechanism is proven and the cost modest (~750 lines), so it was the right next bet. No pass-rate gate ships either: there is no real-LLM A/B test in CI (cost and flakiness), only deterministic mock-driven tests proving the plumbing (hint retrieved, hint injected, prompt contains the snippet), with empirical uplift left as a real-budget follow-up.
-
-## What stayed deferred
-
-- L2 operation decomposition, closed as wontfix-now. Reopen if a published inference-time technique reaches above 50% on DafnyComp, or if RL-training infrastructure comes into scope.
-- Pass@128 scaling: Re:Form-level sampling budgets would need `CegisBudget.maxIterations` near 64 and a much larger cost cap.
-- Cross-family LLM escalation (Anthropic and OpenAI within one fallback run), already in the M6.6 backlog and orthogonal to the compositional question.
-- Automatic hint discovery: hints are hand-curated from successful CEGIS runs; auto-mining from a verified-bodies cache is a follow-up if the manual library proves valuable.
+For the library, keep the same two independent checks on the final result. Can Ann
+jump the queue? Did the loan for copy 8 survive? A smaller method is useful only if
+the whole operation still answers both questions correctly.

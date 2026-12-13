@@ -1,156 +1,105 @@
 ---
 title: Install
-description: Native binary, Docker image, GitHub Action, or from source
+description: Run the CLI from a release archive, a container, a GitHub Action or this checkout.
 ---
 
-You can run Vowfox as a native binary, a Docker image, or a GitHub Action.
+To try the language without installing anything, use the [playground](/playground).
+For local work, download [library-loans.spec](/examples/library-loans.spec) and choose
+one of the options below. The commands assume the spec is in the current directory.
 
-> Try Vowfox in the [playground](/playground) without installing anything.
+## Native binary
 
-## Native binary (recommended)
+Choose a [release](https://github.com/HardMax71/vowfox/releases) with the matching
+archive below. Releases up to and including v3.2.0 predate this naming
+change. If you see only older assets, [build from source](#from-source).
 
-Download the archive for your platform from
-[GitHub Releases](https://github.com/HardMax71/vowfox/releases).
-The published archives and executable still use the original name, `spec-to-rest`.
-These docs use `vowfox` as the command. On Linux or macOS, install the extracted
-binary under that name in a directory on your `PATH`. On Windows, rename it to
-`vowfox.exe`.
+| Platform | Archive |
+| --- | --- |
+| Linux on x86-64 | `vowfox-linux-amd64.tar.gz` |
+| macOS on Apple silicon | `vowfox-macos-arm64.tar.gz` |
+| macOS on Intel | `vowfox-macos-amd64.tar.gz` |
+| Windows on x86-64 | `vowfox-windows-amd64.zip` |
+
+On Linux, use a fresh directory for extraction. On macOS, substitute the appropriate
+archive name on the first line.
 
 ```bash
-# Linux amd64
-curl -fL https://github.com/HardMax71/vowfox/releases/latest/download/spec-to-rest-linux-amd64.tar.gz \
-  | tar -xz
+archive=vowfox-linux-amd64.tar.gz
+tmpdir=$(mktemp -d)
+curl -fL "https://github.com/HardMax71/vowfox/releases/latest/download/$archive" -o "$tmpdir/$archive"
+tar -xzf "$tmpdir/$archive" -C "$tmpdir"
 mkdir -p "$HOME/.local/bin"
-install -m 755 spec-to-rest "$HOME/.local/bin/vowfox"
+install -m 755 "$tmpdir/vowfox" "$HOME/.local/bin/vowfox"
 export PATH="$HOME/.local/bin:$PATH"
 vowfox --help
+vowfox check library-loans.spec
 ```
 
-Platforms published on each tag: `linux-amd64`, `macos-arm64`, `macos-amd64`,
-`windows-amd64` (`.zip` archive). The binary is a self-contained native
-executable (~80 MB) that links against the host's libc / libstdc++ / zlib
-(GraalVM native-image does not statically link the C standard library by
-default). No JVM is required at runtime; cold start is ~50 ms.
+Keep the `PATH` change in your shell profile if needed. On Windows, extract the ZIP
+and place `vowfox.exe` in a directory on `PATH`.
+The native executable runs without a JVM. [Synthesis](/synth) and [conformance tests](/pipelines/test-generation)
+have additional tool requirements.
 
 ## Docker image
 
-The Vowfox container image keeps its original GHCR path. Use `:latest` for
-the most recent release.
+The [image workflow](https://github.com/HardMax71/vowfox/blob/main/.github/workflows/docker.yml)
+publishes `ghcr.io/hardmax71/vowfox` for releases. Mount the directory containing the spec.
+Use a writable mount when you want the output to stay on the host.
 
 ```bash
-docker pull ghcr.io/hardmax71/spec-to-rest:latest
-
-# Verify a spec mounted into the container:
-docker run --rm -v "$PWD:/workspace" \
-  ghcr.io/hardmax71/spec-to-rest:latest \
-  verify fixtures/spec/url_shortener.spec
-
-# Compile a service into the host filesystem:
-docker run --rm -v "$PWD:/workspace" \
-  ghcr.io/hardmax71/spec-to-rest:latest \
-  compile --framework fastapi --db postgres --out /workspace/out fixtures/spec/url_shortener.spec
+image=ghcr.io/hardmax71/vowfox:latest
+docker run --rm -v "$PWD:/workspace:ro" "$image" verify /workspace/library-loans.spec
+docker run --rm -v "$PWD:/workspace" "$image" compile --framework chi --db sqlite --out /workspace/library /workspace/library-loans.spec
 ```
 
-Tags: `:vX.Y.Z`, `:X.Y`, `:latest`. The image is `debian:bookworm-slim`-based,
-runs as a non-root `spec` user, and sets `WORKDIR /workspace`. The runtime
-layer adds only the shared libraries the GraalVM native-image binary needs at
-load time (`ca-certificates`, `libstdc++6`, `zlib1g`): no JVM, no Dafny, no
-Python. For `compile --with-synthesis` (needs Dafny) or `test` (needs Python),
-install those on the host and use the native binary instead.
+This image runs the compiler. To run a generated service, start with the Dockerfile
+and Compose configuration in the output directory.
 
 ## GitHub Action
 
-The repo root exposes a composite action that downloads the right release
-archive for the runner platform. The action does **not** modify
-`$GITHUB_PATH`; it exposes the absolute binary path via the `binary-path`
-output, which subsequent steps invoke directly. This avoids writing to
-GitHub-managed environment files (a defence-in-depth pattern flagged by
-[zizmor](https://docs.zizmor.sh/audits/github-env/)) and keeps the
-caller's PATH unchanged.
+The [setup action](https://github.com/HardMax71/vowfox/blob/main/action.yml)
+downloads a release and returns its absolute path as `binary-path`. Invoke that path
+in the following step. This example assumes you committed `library-loans.spec` at
+the root of your own repository.
 
 ```yaml
+name: Check library
+on: [push, pull_request]
 jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - id: spec
-        uses: HardMax71/vowfox@v3.2.0
+      - uses: actions/checkout@v7
+      - uses: HardMax71/vowfox@main
+        id: setup
         with:
           repository: HardMax71/vowfox
           version: latest
-      - run: ${{ steps.spec.outputs.binary-path }} check fixtures/spec/url_shortener.spec
-      - run: ${{ steps.spec.outputs.binary-path }} verify fixtures/spec/url_shortener.spec
-      - run: ${{ steps.spec.outputs.binary-path }} compile --framework fastapi --db postgres --out generated fixtures/spec/url_shortener.spec
+      - name: Check and verify
+        env:
+          VOWFOX: ${{ steps.setup.outputs.binary-path }}
+        run: |
+          "$VOWFOX" check library-loans.spec
+          "$VOWFOX" verify library-loans.spec
 ```
 
-For multiple invocations, hoist the path into a step `env:` so the
-expression isn't repeated:
-
-```yaml
-- id: spec
-  uses: HardMax71/vowfox@v3.2.0
-  with:
-    repository: HardMax71/vowfox
-- name: Verify and compile
-  env:
-    VOWFOX: ${{ steps.spec.outputs.binary-path }}
-  run: |
-    "$VOWFOX" check fixtures/spec/url_shortener.spec
-    "$VOWFOX" verify fixtures/spec/url_shortener.spec
-    "$VOWFOX" compile --framework fastapi --db postgres --out generated fixtures/spec/url_shortener.spec
-```
-
-The examples set `repository` explicitly because the pinned action predates the rename.
-
-Inputs
-
-| Input | Default | Description |
-| --- | --- | --- |
-| `version` | `latest` | Release tag (e.g. `v2.0.0`) or `latest`. |
-| `repository` | `HardMax71/vowfox` on main | Source repo for release downloads. |
-| `github-token` | `""` (falls back to `github.token`) | Used to resolve `latest`. |
-
-Outputs:
-
-| Output | Description |
-| --- | --- |
-| `version` | Concrete release tag installed. |
-| `binary-path` | Absolute path to the installed binary. |
-
-The action supports `ubuntu-*`, `macos-*` (arm64 + amd64), and `windows-*`
-runners. On unsupported architectures (e.g. ARM64 Linux) it fails fast with
-a clear error.
+This example needs a release with the matching archive. Pin the action to the reviewed
+commit for your release before using it in CI. The `uses` revision selects the setup code. The `version` input selects the CLI
+release and defaults to `latest`. The action returns the resolved tag as `version`.
+Use `repository` for the release source and `github-token` to override the token
+used to resolve the latest release.
 
 ## From source
 
-When the published binary doesn't cover your platform, or you want to hack on
-the compiler itself:
+From the repository root, use JDK 21 and sbt. The project pins the sbt version in
+[build.properties](https://github.com/HardMax71/vowfox/blob/main/project/build.properties).
 
 ```bash
-# Requires JDK 21 + sbt 1.10+.
-# coursier setup gives you both:
-curl -fL https://github.com/coursier/coursier/releases/latest/download/cs-x86_64-pc-linux.gz \
-  | gzip -d > cs && chmod +x cs && ./cs setup --yes
-
-git clone https://github.com/HardMax71/vowfox
-cd vowfox
-
-# Run via sbt (slow first invocation, fast afterwards):
-sbt "cli/run check fixtures/spec/url_shortener.spec"
-
-# Or build the native binary locally (needs GraalVM CE 21):
-sbt cli/nativeImage
-mkdir -p "$HOME/.local/bin"
-install -m 755 modules/cli/target/native-image/spec-to-rest "$HOME/.local/bin/vowfox"
-export PATH="$HOME/.local/bin:$PATH"
-vowfox --help
+sbt "cli/run check docs/public/examples/library-loans.spec"
+sbt "cli/run verify docs/public/examples/library-loans.spec"
 ```
 
-The `cli` module aggregates all subcommands; subprojects (`ir`, `parser`,
-`verify`, `codegen`, and the rest) are built transitively.
-
-## Subcommand reference
-
-For all subcommands, flags, and exit codes see the
-[CLI Reference](/cli).
+To build the native executable, use a GraalVM installation with Native Image and run
+`sbt cli/nativeImage`. Look under `modules/cli/target/native-image/`. A checkout can
+contain changes newer than a release. Compare `vowfox compile --help` with the
+[CLI reference](/cli) if an option is missing.

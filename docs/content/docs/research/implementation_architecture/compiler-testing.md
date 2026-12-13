@@ -1,61 +1,44 @@
 ---
 title: "Testing the compiler"
-description: "How the compiler itself is held to a standard"
+description: "Use small changes to reveal where the meaning of a rule was lost."
 ---
 
-Trusting the compiler is a ladder. Ordinary tests cover the plumbing, golden files pin the output,
-property tests probe the edges, a mutation run keeps the tests honest, and at the top the part that
-matters most is not tested at all but proved.
+Change the rule "a reader may hold at most one copy" to "at most two". A surprising
+number of compiler bugs could leave the emitted service unchanged. Where would you
+look first?
 
-## Tests on the real IR
+## Find the first wrong artifact
 
-The compiler is Scala, so its tests are munit: every suite extends `CatsEffectSuite` and returns
-`IO`, asserting with `.assertEquals` rather than unsafe-running. There are around a hundred and twenty
-test files, weighted toward the stages with the most behavior, the verifier, the code generator, and
-the test generator. What is worth noticing is that they build and match on the extracted IR directly,
-positional fields and all:
+| Evidence | What it could reveal |
+| --- | --- |
+| Parsed expression with locations | The limit became part of the wrong subexpression. |
+| Solver query for two loans | Both versions accidentally use the old bound. |
+| Generated schema and service | A check still uses a literal one. |
+| A run with two copies and a third attempt | The new limit is ignored or the old one still applies. |
 
-```scala
-class FlattenInheritanceTest extends CatsEffectSuite:
-  test("a child entity inherits its parent's invariants"):
-    val flat = flattenInheritance(ir)
-    assertEquals(identCount(childInvs(flat), "p_inv"), 1)
-```
+For a grammar change, start with a pair of expressions that differ only by parentheses.
+The [precedence tests](https://github.com/HardMax71/vowfox/blob/main/modules/parser/src/test/scala/vowfox/parser/PrecedenceTest.scala)
+illustrate the kind of small case worth keeping.
 
-## Goldens
+## Compare two answers
 
-A large share of the compiler's output is checked by golden file: render it for the canonical
-fixtures, diff against the committed expected output, and any change that moves a byte has to be
-reviewed. The tree covers most of what the compiler emits.
+A golden file captures the result of a deliberate choice. It is good at exposing
+unintended change in a router, a migration or a Dafny declaration. Review the diff
+before replacing it. An unchanged mistake will match perfectly.
 
-```text
-fixtures/golden/
-├── codegen/        generated project files per target
-├── ir/             the extracted IR as JSON
-├── smt/            SMT-LIB the verifier hands to Z3
-├── smt-errors/     diagnostics for unsatisfiable specs
-├── vc/             verification conditions
-├── alloy/          Alloy models for the relational checks
-├── dafny/          synthesized Dafny kernels
-└── verify_report/  end-to-end verification output
-```
+A second solver can challenge the first solver's answer on the same query. Keep
+translation errors, timeouts and disagreements in separate groups. Two solvers
+reading the same wrong translation can agree. A tiny reference evaluator or a
+[translation proof](/research/translator_soundness/theorem) addresses another part
+of the problem.
 
-## Breadth, and keeping the tests honest
+## Test the tests
 
-Example-based tests only cover the cases someone thought to write. Property tests widen that: with
-scalacheck-effect, a suite like the translator's generates random IR and checks a property holds
-across all of it, instead of on a handful of hand-picked inputs. And to check the tests themselves
-earn their keep, stryker4s mutates the Scala modules and reports how many mutants the suite kills, a
-health signal run out of band rather than a per-commit gate. That hard gate, the 90% mutmut run, sits
-on the generated app instead, covered under [mutation testing](/pipelines/mutation-testing).
+Change the compiler to use a strict inequality at the boundary. Does a test fail?
+If every fixture has just one copy it may take a new generator to reach two. If the
+suite notices the change only in a comment, the behavior is still untested.
 
-## The proof on top
-
-The one check that outranks the rest is not a test. The translation from spec to verification
-condition is proved correct, once, as the `soundness` theorem in Isabelle/HOL, and the Scala the
-compiler runs is extracted from that proof rather than written alongside it. So the core of the
-compiler is not trusted because its tests pass; it is trusted because it cannot diverge from the
-theorem it was extracted from. CI enforces this by building the `SpecRest_Soundness` and
-`SpecRest_Codegen` sessions on every change to the proofs, and a pre-commit hook refuses a commit
-whose proofs still contain a `sorry`. The [soundness track](/research/translator_soundness/theorem) is the
-full account.
+Finally regenerate the proof-derived source and compare it with the file used by the
+build. A theorem about one version of a translator cannot settle questions about a
+different binary. [Architecture checks](https://github.com/HardMax71/vowfox/blob/main/modules/arch/src/test/scala/vowfox/arch/ArchitectureTest.scala)
+and build checks help keep these dependencies visible.

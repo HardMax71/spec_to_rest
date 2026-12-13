@@ -29,7 +29,7 @@ outputs:
     value: ${{ steps.resolve.outputs.version }}
   binary-path:
     description: Absolute path to the installed binary.
-    value: ${{ runner.temp }}/spec-to-rest/spec-to-rest${{ runner.os == 'Windows' && '.exe' || '' }}
+    value: ${{ runner.temp }}/vowfox/vowfox${{ runner.os == 'Windows' && '.exe' || '' }}
 
 runs:
   using: composite
@@ -43,10 +43,10 @@ runs:
       run: |
         set -euo pipefail
         case "$OS/$ARCH" in
-          Linux/X64)    plat=linux-amd64;   ext=tar.gz; binary=spec-to-rest ;;
-          macOS/ARM64)  plat=macos-arm64;   ext=tar.gz; binary=spec-to-rest ;;
-          macOS/X64)    plat=macos-amd64;   ext=tar.gz; binary=spec-to-rest ;;
-          Windows/X64)  plat=windows-amd64; ext=zip;    binary=spec-to-rest.exe ;;
+          Linux/X64)    plat=linux-amd64;   ext=tar.gz; binary=vowfox ;;
+          macOS/ARM64)  plat=macos-arm64;   ext=tar.gz; binary=vowfox ;;
+          macOS/X64)    plat=macos-amd64;   ext=tar.gz; binary=vowfox ;;
+          Windows/X64)  plat=windows-amd64; ext=zip;    binary=vowfox.exe ;;
           *)
             echo "::error::unsupported runner platform: $OS/$ARCH (need Linux/X64, macOS/ARM64, macOS/X64, or Windows/X64)"
             exit 1
@@ -56,7 +56,7 @@ runs:
           echo "platform=$plat"
           echo "ext=$ext"
           echo "binary=$binary"
-          echo "archive=spec-to-rest-${plat}.${ext}"
+          echo "archive=vowfox-${plat}.${ext}"
         } >> "$GITHUB_OUTPUT"
 
     - id: resolve
@@ -95,7 +95,7 @@ runs:
         EXT: ${{ steps.detect.outputs.ext }}
       run: |
         set -euo pipefail
-        install_dir="${RUNNER_TEMP}/spec-to-rest"
+        install_dir="${RUNNER_TEMP}/vowfox"
         mkdir -p "$install_dir"
         url="https://github.com/${REPO}/releases/download/${TAG}/${ARCHIVE}"
         echo "Fetching $url"
@@ -116,7 +116,7 @@ runs:
     - name: Verify
       shell: bash
       env:
-        BINARY_PATH: ${{ runner.temp }}/spec-to-rest/spec-to-rest${{ runner.os == 'Windows' && '.exe' || '' }}
+        BINARY_PATH: ${{ runner.temp }}/vowfox/vowfox${{ runner.os == 'Windows' && '.exe' || '' }}
         VERSION: ${{ steps.resolve.outputs.version }}
         PLATFORM: ${{ steps.detect.outputs.platform }}
       run: |

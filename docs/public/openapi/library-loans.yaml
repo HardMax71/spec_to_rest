@@ -1,0 +1,302 @@
+openapi: 3.1.0
+info:
+  title: Library
+  version: 0.1.0
+  description: API for Library. Generated from formal specification.
+servers:
+- url: http://localhost:8000
+  description: Local development
+paths:
+  /metrics:
+    get:
+      operationId: infra_metrics
+      summary: Prometheus metrics
+      description: Prometheus text exposition format.
+      tags:
+      - infrastructure
+      responses:
+        '200':
+          description: Current metric values
+          content:
+            text/plain:
+              schema:
+                type:
+                - string
+  /loans:
+    post:
+      operationId: borrow
+      summary: Borrow
+      tags:
+      - loan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoanCreate'
+      responses:
+        '201':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanRead'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /health:
+    get:
+      operationId: infra_health_check
+      summary: Health check
+      description: Returns 200 if the service is running.
+      tags:
+      - infrastructure
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type:
+                - object
+                required:
+                - status
+                properties:
+                  status:
+                    type:
+                    - string
+                    enum:
+                    - ok
+  /ready:
+    get:
+      operationId: infra_readiness_check
+      summary: Readiness check
+      description: Returns 200 when the database answers a probe query, 503 otherwise.
+      tags:
+      - infrastructure
+      responses:
+        '200':
+          description: Service is ready
+          content:
+            application/json:
+              schema:
+                type:
+                - object
+                required:
+                - status
+                properties:
+                  status:
+                    type:
+                    - string
+                    enum:
+                    - ready
+        '503':
+          description: Database is unreachable
+          content:
+            application/json:
+              schema:
+                type:
+                - object
+                required:
+                - status
+                properties:
+                  status:
+                    type:
+                    - string
+                    enum:
+                    - unavailable
+  /admin/state:
+    get:
+      operationId: admin_state
+      summary: Export spec-level state
+      description: Returns the service state projected onto the spec's state fields.
+      tags:
+      - admin
+      responses:
+        '200':
+          description: State projection
+          content:
+            application/json:
+              schema:
+                type:
+                - object
+                additionalProperties: true
+        '401':
+          description: Missing or invalid admin credential
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenge
+              schema:
+                type:
+                - string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Admin surface disabled (no ADMIN_TOKEN configured on the service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - AdminBearer: []
+  /loans/{copy}:
+    get:
+      operationId: lookup
+      summary: Lookup
+      tags:
+      - loan
+      parameters:
+      - name: copy
+        in: path
+        required: true
+        schema:
+          type:
+          - integer
+          exclusiveMinimum: 0.0
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoanRead'
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: return_copy
+      summary: ReturnCopy
+      tags:
+      - loan
+      parameters:
+      - name: copy
+        in: path
+        required: true
+        schema:
+          type:
+          - integer
+          exclusiveMinimum: 0.0
+      responses:
+        '204':
+          description: No content
+        '404':
+          description: Resource not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /admin/reset:
+    post:
+      operationId: admin_reset
+      summary: Re-initialize service state
+      description: Deletes all entity rows and restores scalar state fields to their invariant-derived
+        seeds.
+      tags:
+      - admin
+      responses:
+        '204':
+          description: State re-initialized
+        '401':
+          description: Missing or invalid admin credential
+          headers:
+            WWW-Authenticate:
+              description: Bearer authentication challenge
+              schema:
+                type:
+                - string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Admin surface disabled (no ADMIN_TOKEN configured on the service)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      security:
+      - AdminBearer: []
+components:
+  schemas:
+    ErrorResponse:
+      type:
+      - object
+      required:
+      - detail
+      properties:
+        detail:
+          type:
+          - string
+          description: Human-readable error description
+      description: Standard error response body
+    LoanCreate:
+      type:
+      - object
+      required:
+      - borrower
+      properties:
+        borrower:
+          type:
+          - integer
+          exclusiveMinimum: 0.0
+      description: Create payload for Loan
+    LoanRead:
+      type:
+      - object
+      required:
+      - id
+      - borrower
+      properties:
+        id:
+          type:
+          - integer
+        borrower:
+          type:
+          - integer
+          exclusiveMinimum: 0.0
+      description: Read view for Loan
+    LoanUpdate:
+      type:
+      - object
+      properties:
+        borrower:
+          type:
+          - integer
+          - 'null'
+          exclusiveMinimum: 0.0
+      description: Update payload for Loan
+  securitySchemes:
+    AdminBearer:
+      type: http
+      scheme: bearer
+      description: Admin surface credential (ADMIN_TOKEN). With no token configured on the service, /admin
+        routes answer 404.
+tags:
+- name: loan
+  description: Loan operations
+- name: infrastructure
+  description: Health and metrics endpoints
+- name: admin
+  description: Bearer-guarded admin surface (state export / seed / reset)
+x-invariant:
+  validLoans: (all c in loans | (((c in copies) and (loans[c].id = c)) and (loans[c].borrower in members)))

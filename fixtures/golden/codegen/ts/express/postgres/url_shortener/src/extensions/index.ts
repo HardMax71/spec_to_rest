@@ -1,7 +1,7 @@
 import type { Express } from 'express';
 
 // registerExtensions installs custom routes and middleware. This file is
-// never overwritten by `spec-to-rest compile`.
+// never overwritten by `vowfox compile`.
 //
 // The generated src/app.ts calls registerExtensions BEFORE mounting any
 // spec-derived route, because Express only applies `app.use(...)` to

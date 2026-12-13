@@ -24,6 +24,7 @@ export default async function Page(props: {
 
   const isHome = !params.slug || params.slug.length === 0;
   const MDX = page.data.body;
+  const playground = page.url === "/playground";
   const repoRel = `docs/content/docs/${page.path}`;
   const lastModified = getGitLastModified(repoRel);
 
@@ -38,8 +39,9 @@ export default async function Page(props: {
     : null;
 
   return (
-    <DocsPage toc={page.data.toc} full={page.data.full}>
-      {!isHome && (
+    <DocsPage toc={page.data.toc} full={page.data.full}
+      {...(playground && { footer: { enabled: false }, breadcrumb: { enabled: false }, className: "playground-page" })}>
+      {!isHome && !playground && (
         <>
           <div className="flex items-start justify-between gap-4">
             <DocsTitle>{page.data.title}</DocsTitle>

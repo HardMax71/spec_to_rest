@@ -1,752 +1,267 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Highlighter } from "shiki";
-import { PLAYGROUND_EXAMPLES } from "@/lib/playground-examples.generated";
-import { makeZip } from "@/lib/zip";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Group, Panel, Separator } from "react-resizable-panels";
+import { buttonVariants } from "fumadocs-ui/components/ui/button";
+import type { EditorView } from "@codemirror/view";
+import { ArrowRight, BookOpen, Download, FileUp, LoaderCircle, Play, RotateCcw } from "lucide-react";
+import { PLAYGROUND_EXAMPLES as examples } from "@/lib/playground-examples.generated";
+import type { Targets } from "@/lib/targets";
+import { SpecEditor, goToLine } from "./playground/editor";
+import { CopyText, Results, download, parseResult, type Issue } from "./playground/results";
+import "./playground/style.css";
 
-type Target =
-  | "check"
-  | "summary"
-  | "ir"
-  | "dafny"
-  | "verify"
-  | "compile"
-  | "synth";
-
-const TARGETS: { value: Target; label: string; description: string }[] = [
-  { value: "check", label: "Check", description: "Parse + lint" },
-  { value: "summary", label: "Summary", description: "Operations + classifications" },
-  { value: "ir", label: "IR", description: "Internal representation" },
-  { value: "dafny", label: "Dafny", description: "Verification kernel" },
-  { value: "verify", label: "Verify", description: "Alloy / Z3 model check" },
-  { value: "compile", label: "Compile", description: "Emit a service project" },
-  { value: "synth", label: "Synth", description: "LLM CEGIS (BYO API key)" },
-];
-
-// Pretty display labels are still hardcoded - there's no "human name for a
-// framework ID" anywhere in the Scala source. If a fourth framework arrives,
-// add a row here OR fall back to the bare ID via FRAMEWORK_LABEL_FALLBACK.
-const FRAMEWORK_DISPLAY: Record<string, string> = {
-  chi: "chi (Go)",
-  express: "express (TypeScript)",
-  fastapi: "fastapi (Python)",
+const modes = {
+  check: ["Check", "Parse the spec and check declarations and references before you run the solver."],
+  verify: ["Verify", "Look for a state where an operation breaks an invariant. Expand any check to see its scope."],
+  compile: ["Generate", "Build a project, inspect its routes and download the files. Review generated stubs before running the service."],
+  summary: ["Summary", "See how the compiler classifies each operation."],
+  ir: ["IR", "Inspect the compiler's internal representation of the service."],
+  dafny: ["Dafny", "Inspect the state and method contracts translated into Dafny."],
+  synth: ["Synthesize", "Send one operation to a model for implementation and verification. Provider charges may apply."],
+} as const;
+type Mode = keyof typeof modes;
+const primary: Mode[] = ["check", "verify", "compile"];
+const secondary: Mode[] = ["summary", "ir", "dafny", "synth"];
+const names: Record<string, string> = {
+  fastapi: "FastAPI · Python", chi: "chi · Go", express: "Express · TypeScript",
+  postgres: "PostgreSQL", sqlite: "SQLite", mysql: "MySQL",
 };
-
-interface Targets {
-  frameworks: string[];
-  dbs: string[];
-  languages: string[];
-}
-
-const TARGETS_FALLBACK: Targets = {
-  frameworks: ["chi", "express", "fastapi"],
-  dbs: ["mysql", "postgres", "sqlite"],
-  languages: ["go", "python", "ts"],
+const models = ["gpt-5-mini", "gpt-5", "gpt-4.1", "claude-sonnet-4-6", "claude-haiku-4-5"];
+const icon = buttonVariants({ variant: "ghost", size: "icon-xs" });
+const primaryButton = buttonVariants({ variant: "primary", className: "pg-run" });
+const empty: Issue[] = [];
+const initialTargets = { frameworks: ["fastapi", "chi", "express"], dbs: ["sqlite", "postgres", "mysql"], synthesis: false };
+const intro = [
+  ["library-loans", "Build the loans API", "compile"],
+  ["broken_decrement", "Find a counterexample", "verify"],
+  ["library", "Explore reservations", "check"],
+] as const;
+const first = examples.find(e => e.name === "library-loans")!;
+const storageKey = (name: string) => "vowfox:draft:" + name;
+type Run = {
+  mode: Mode;
+  input: string;
+  ms: number;
+  result: ReturnType<typeof parseResult>;
 };
-
-const MODELS = [
-  { value: "gpt-5-mini", label: "gpt-5-mini (OpenAI)" },
-  { value: "gpt-5", label: "gpt-5 (OpenAI)" },
-  { value: "gpt-4.1", label: "gpt-4.1 (OpenAI)" },
-  { value: "claude-sonnet-4-6", label: "claude-sonnet-4-6 (Anthropic)" },
-  { value: "claude-haiku-4-5", label: "claude-haiku-4-5 (Anthropic)" },
-];
-
-const DEFAULT_SPEC =
-  PLAYGROUND_EXAMPLES[0]?.spec ?? "service Empty { state { count: Int } }\n";
-
-interface FileEntry {
-  path: string;
-  content: string;
-  truncated: boolean;
-}
-
-type ApiResponse =
-  | {
-      ok: true;
-      target: Target;
-      stdout: string;
-      stderr: string;
-      files?: FileEntry[];
-      totalFiles?: number;
-      totalBytes?: number;
-    }
-  | { ok: false; target?: Target; stdout: string; stderr: string; error: string };
-
-type OutputTab = "stdout" | "stderr" | "files";
-
-type RunState =
-  | { kind: "idle" }
-  | { kind: "loading" }
-  | {
-      kind: "ok";
-      target: Target;
-      stdout: string;
-      stderr: string;
-      files?: FileEntry[];
-      totalFiles?: number;
-      totalBytes?: number;
-      elapsedMs: number;
-    }
-  | {
-      kind: "error";
-      message: string;
-      stderr?: string;
-      elapsedMs: number;
-    };
-
-interface CompileOpts {
-  framework: string;
-  db: string;
-}
-
-interface SynthOpts {
-  operation: string;
-  model: string;
-  apiKey: string;
-}
 
 export function Playground() {
-  const [spec, setSpec] = useState<string>(DEFAULT_SPEC);
-  const [target, setTarget] = useState<Target>("ir");
-  const [exampleName, setExampleName] = useState<string>(PLAYGROUND_EXAMPLES[0]?.name ?? "");
-  const [state, setState] = useState<RunState>({ kind: "idle" });
-  const [tab, setTab] = useState<OutputTab>("stdout");
-  const [compileOpts, setCompileOpts] = useState<CompileOpts>({
-    framework: "fastapi",
-    db: "sqlite",
-  });
-  const [synthOpts, setSynthOpts] = useState<SynthOpts>({
-    operation: "",
-    model: "gpt-5-mini",
-    apiKey: "",
-  });
-  const [selectedFile, setSelectedFile] = useState<string>("");
-  const [targets, setTargets] = useState<Targets>(TARGETS_FALLBACK);
-  const abortRef = useRef<AbortController | null>(null);
+  const [name, setName] = useState(first.name);
+  const [spec, setSpec] = useState(first.spec);
+  const [mode, setMode] = useState<Mode>("check");
+  const [targets, setTargets] = useState(initialTargets);
+  const [framework, setFramework] = useState("fastapi");
+  const [db, setDb] = useState("sqlite");
+  const [model, setModel] = useState(models[0]);
+  const [op, setOp] = useState("");
+  const [key, setKey] = useState("");
+  const [run, setRun] = useState<Run>();
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState(false);
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const editor = useRef<EditorView | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  const pending = useRef<AbortController | null>(null);
+  const original = examples.find(e => e.name === name)?.spec ?? "";
+  const operations = useMemo(() => Array.from(spec.replace(/\/\/.*/g, "").matchAll(/\boperation\s+(\w+)/g), m => m[1]), [spec]);
+  const operation = operations.includes(op) ? op : operations[0] ?? "";
+  const synth = mode === "synth";
+  useEffect(() => { if (!synth) setKey(""); }, [synth]);
+  const compile = mode === "compile";
+  const input = JSON.stringify({ target: mode, spec, report: mode === "verify",
+    compile: compile ? { framework, db } : undefined,
+    synth: synth ? { operation, model } : undefined });
+  const size = new TextEncoder().encode(spec).length;
+  const disabled = !spec.trim() || size > 51200 || (synth && (!targets.synthesis || !operation || !key.trim()));
+  const current = run?.mode === mode ? run : undefined;
+  const stale = current && current.input !== input;
+  const data = current?.result;
+
+  function selectExample(next: string, action?: Mode) {
+    const source = examples.find(e => e.name === next)?.spec ?? "";
+    setName(next);
+    let text = source;
+    try { text = sessionStorage.getItem(storageKey(next)) ?? source; } catch { /* Storage is optional. */ }
+    setSpec(text);
+    setRun(undefined);
+    setError("");
+    setResults(false);
+    if (action) setMode(action);
+  }
 
   useEffect(() => {
-    let cancelled = false;
-    fetch("/api/meta")
-      .then((r) => r.json() as Promise<Targets>)
-      .then((t) => {
-        if (cancelled) return;
-        setTargets(t);
-        setCompileOpts((co) => ({
-          framework: t.frameworks.includes(co.framework)
-            ? co.framework
-            : (t.frameworks[0] ?? co.framework),
-          db: t.dbs.includes(co.db) ? co.db : (t.dbs[0] ?? co.db),
-        }));
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+    const q = new URLSearchParams(location.search);
+    const example = q.get("example");
+    const action = q.get("mode") as Mode;
+    const valid = example && examples.some(e => e.name === example);
+    selectExample(valid ? example : first.name, Object.hasOwn(modes, action) ? action : "check");
+    setLoaded(true);
+    const abort = new AbortController();
+    fetch("/api/meta", { signal: abort.signal }).then(r => r.json()).then((t: Targets & { synthesis: boolean }) => {
+      if (!t.frameworks?.length || !t.dbs?.length) return;
+      setTargets(t);
+      const fw = q.get("framework") || "fastapi";
+      const database = q.get("db") || "sqlite";
+      setFramework(t.frameworks.includes(fw) ? fw : t.frameworks[0]);
+      setDb(t.dbs.includes(database) ? database : t.dbs[0]);
+    }).catch(() => {});
+    return () => { abort.abort(); pending.current?.abort(); };
   }, []);
 
-  const submit = useCallback(async () => {
-    abortRef.current?.abort();
-    const ctrl = new AbortController();
-    abortRef.current = ctrl;
-    setState({ kind: "loading" });
-    setTab("stdout");
-    setSelectedFile("");
-    const t0 = performance.now();
-    const reqBody: Record<string, unknown> = { spec, target };
-    if (target === "compile") reqBody.compile = compileOpts;
-    if (target === "synth") {
-      reqBody.synth = { operation: synthOpts.operation, model: synthOpts.model };
-    }
-    const headers: Record<string, string> = { "content-type": "application/json" };
-    if (target === "synth" && synthOpts.apiKey) {
-      headers["x-llm-api-key"] = synthOpts.apiKey;
-    }
+  useEffect(() => {
+    if (!loaded) return;
     try {
-      const res = await fetch("/api/compile", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(reqBody),
-        signal: ctrl.signal,
-      });
-      const data = (await res.json()) as ApiResponse;
-      const elapsedMs = Math.round(performance.now() - t0);
-      if (data.ok) {
-        setState({
-          kind: "ok",
-          target: data.target,
-          stdout: data.stdout,
-          stderr: data.stderr,
-          files: data.files,
-          totalFiles: data.totalFiles,
-          totalBytes: data.totalBytes,
-          elapsedMs,
-        });
-        if (data.files && data.files.length > 0) {
-          setSelectedFile(data.files[0].path);
-          setTab("files");
-        }
-      } else {
-        setState({
-          kind: "error",
-          message: data.error || `Backend returned ${res.status}`,
-          stderr: data.stderr,
-          elapsedMs,
-        });
-        if (data.stderr) setTab("stderr");
-      }
-    } catch (err) {
-      if ((err as Error).name === "AbortError") return;
-      setState({
-        kind: "error",
-        message: err instanceof Error ? err.message : "network error",
-        elapsedMs: Math.round(performance.now() - t0),
-      });
-    }
-  }, [spec, target, compileOpts, synthOpts]);
+      if (spec === original) sessionStorage.removeItem(storageKey(name));
+      else sessionStorage.setItem(storageKey(name), spec);
+      setSaved(true);
+    } catch { setSaved(false); }
+  }, [name, spec, original, loaded]);
 
-  useEffect(() => () => abortRef.current?.abort(), []);
-
-  const showCompileOpts = target === "compile";
-  const showSynthOpts = target === "synth";
-  const hasFiles = state.kind === "ok" && state.files && state.files.length > 0;
-
-  return (
-    <div className="not-prose flex flex-col gap-3 my-4">
-      <Toolbar
-        target={target}
-        onTarget={setTarget}
-        exampleName={exampleName}
-        onExample={(name, src) => {
-          setExampleName(name);
-          setSpec(src);
-        }}
-        onSubmit={submit}
-        running={state.kind === "loading"}
-      />
-      {showCompileOpts && (
-        <CompileOptsRow opts={compileOpts} onChange={setCompileOpts} targets={targets} />
-      )}
-      {showSynthOpts && <SynthOptsRow opts={synthOpts} onChange={setSynthOpts} />}
-      <Split
-        left={<SpecEditor spec={spec} onChange={setSpec} onSubmit={submit} />}
-        right={
-          <OutputPane
-            state={state}
-            tab={tab}
-            onTab={setTab}
-            hasFiles={!!hasFiles}
-            selectedFile={selectedFile}
-            onSelectFile={setSelectedFile}
-          />
-        }
-      />
-      <StatusLine state={state} target={target} />
-    </div>
-  );
-}
-
-let specHighlighter: Promise<Highlighter> | null = null;
-
-function getSpecHighlighter(): Promise<Highlighter> {
-  if (!specHighlighter) {
-    specHighlighter = (async () => {
-      const { createHighlighter, createJavaScriptRegexEngine } = await import("shiki");
-      const { specGrammar } = await import("@/lib/grammars");
-      return createHighlighter({
-        engine: createJavaScriptRegexEngine(),
-        langs: [specGrammar],
-        themes: ["github-light", "github-dark"],
-      });
-    })();
+  async function execute() {
+    if (disabled || pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    setResults(true);
+    setRun(undefined);
+    setError("");
+    const start = performance.now();
+    const headers = new Headers({ "content-type": "application/json" });
+    if (synth) { headers.set("x-llm-api-key", key.trim()); setKey(""); }
+    try {
+      const response = await fetch("/api/compile", { method: "POST", headers, body: input, signal: controller.signal });
+      const result = parseResult(await response.json(), mode);
+      setRun({ mode, input, result, ms: Math.round(performance.now() - start) });
+    } catch {
+      setError(controller.signal.aborted ? "Stopped waiting. The server may finish this run." : "Couldn't read the compiler response. Try again or use the CLI.");
+    } finally { pending.current = null; setBusy(false); }
   }
-  return specHighlighter;
-}
 
-async function highlightSpecHtml(code: string): Promise<string> {
-  const hl = await getSpecHighlighter();
-  return hl.codeToHtml(code, {
-    lang: "spec",
-    themes: { light: "github-light", dark: "github-dark" },
-    defaultColor: false,
-  });
-}
+  function jump(line: number) {
+    setResults(false);
+    requestAnimationFrame(() => { if (editor.current) goToLine(editor.current, line); });
+  }
 
-function Split(props: { left: React.ReactNode; right: React.ReactNode }) {
-  const [pct, setPct] = useState(50);
-  const ref = useRef<HTMLDivElement>(null);
-  const dragging = useRef(false);
-  useEffect(() => {
-    const move = (e: PointerEvent) => {
-      if (!dragging.current || !ref.current) return;
-      const rect = ref.current.getBoundingClientRect();
-      const p = ((e.clientX - rect.left) / rect.width) * 100;
-      setPct(Math.min(75, Math.max(25, p)));
-    };
-    const up = () => {
-      dragging.current = false;
-      document.body.style.cursor = "";
-      document.body.style.userSelect = "";
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-    return () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-    };
-  }, []);
-  return (
-    <div
-      ref={ref}
-      style={{ "--lp": `${pct}%` } as React.CSSProperties}
-      className="flex flex-col gap-3 md:h-[480px] md:flex-row md:gap-0"
-    >
-      <div className="h-[360px] min-h-0 min-w-0 md:h-full md:shrink-0 md:grow-0 md:basis-[var(--lp)]">
-        {props.left}
-      </div>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          dragging.current = true;
-          document.body.style.cursor = "col-resize";
-          document.body.style.userSelect = "none";
-        }}
-        className="group hidden shrink-0 cursor-col-resize touch-none items-center justify-center px-1.5 md:flex"
-      >
-        <div className="h-12 w-1 rounded-full bg-fd-border transition group-hover:bg-fd-primary" />
-      </div>
-      <div className="h-[360px] min-h-0 min-w-0 md:h-full md:flex-1">{props.right}</div>
-    </div>
-  );
-}
 
-function Toolbar(props: {
-  target: Target;
-  onTarget: (t: Target) => void;
-  exampleName: string;
-  onExample: (name: string, spec: string) => void;
-  onSubmit: () => void;
-  running: boolean;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-fd-border bg-fd-card p-2 text-sm">
-      <Select
-        label="Example"
-        value={props.exampleName}
-        onChange={(v) => {
-          const ex = PLAYGROUND_EXAMPLES.find((x) => x.name === v);
-          if (ex) props.onExample(ex.name, ex.spec);
-        }}
-        options={PLAYGROUND_EXAMPLES.map((ex) => ({ value: ex.name, label: ex.name }))}
-      />
-      <Select
-        label="Target"
-        value={props.target}
-        onChange={(v) => props.onTarget(v as Target)}
-        options={TARGETS.map((t) => ({ value: t.value, label: t.label, title: t.description }))}
-      />
-      <button
-        type="button"
-        onClick={props.onSubmit}
-        disabled={props.running}
-        className="ml-auto inline-flex items-center gap-2 rounded-md bg-fd-primary px-3 py-1.5 text-sm font-medium text-fd-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-      >
-        {props.running ? (
-          <>
-            <Spinner />
-            Running…
-          </>
-        ) : (
-          <>
-            Run
-            <kbd className="rounded border border-fd-primary-foreground/30 px-1 text-[10px] opacity-70">
-              ⌘↵
-            </kbd>
-          </>
-        )}
-      </button>
-    </div>
-  );
-}
-
-function CompileOptsRow(props: {
-  opts: CompileOpts;
-  onChange: (o: CompileOpts) => void;
-  targets: Targets;
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-2 rounded-md border border-fd-border bg-fd-card/60 p-2 text-sm">
-      <span className="text-fd-muted-foreground">compile:</span>
-      <Select
-        label="Framework"
-        value={props.opts.framework}
-        onChange={(v) => props.onChange({ ...props.opts, framework: v })}
-        options={props.targets.frameworks.map((f) => ({
-          value: f,
-          label: FRAMEWORK_DISPLAY[f] ?? f,
-        }))}
-      />
-      <Select
-        label="DB"
-        value={props.opts.db}
-        onChange={(v) => props.onChange({ ...props.opts, db: v })}
-        options={props.targets.dbs.map((d) => ({ value: d, label: d }))}
-      />
-    </div>
-  );
-}
-
-function SynthOptsRow(props: {
-  opts: SynthOpts;
-  onChange: (o: SynthOpts) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-2 rounded-md border border-fd-border bg-fd-card/60 p-2 text-sm">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-fd-muted-foreground">synth:</span>
-        <label className="inline-flex items-center gap-2">
-          <span className="text-fd-muted-foreground">Operation</span>
-          <input
-            type="text"
-            placeholder="Increment"
-            value={props.opts.operation}
-            onChange={(e) => props.onChange({ ...props.opts, operation: e.target.value })}
-            className="w-40 rounded-md border border-fd-border bg-fd-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-fd-ring"
-          />
-        </label>
-        <Select
-          label="Model"
-          value={props.opts.model}
-          onChange={(v) => props.onChange({ ...props.opts, model: v })}
-          options={MODELS}
-        />
-      </div>
-      <label className="flex items-center gap-2">
-        <span className="text-fd-muted-foreground">API key</span>
-        <input
-          type="password"
-          autoComplete="off"
-          placeholder="sk-... (forwarded to the model provider, never stored)"
-          value={props.opts.apiKey}
-          onChange={(e) => props.onChange({ ...props.opts, apiKey: e.target.value })}
-          className="flex-1 min-w-0 rounded-md border border-fd-border bg-fd-background px-2 py-1 font-mono text-xs focus:outline-none focus:ring-2 focus:ring-fd-ring"
-        />
-      </label>
-      <p className="text-xs text-fd-muted-foreground">
-        Key is sent in the <code>X-LLM-API-Key</code> header for this single request, used to call
-        the model provider, then dropped. No server-side persistence or logging. Cost cap: $0.50
-        per run, max 4 CEGIS iterations.
-      </p>
-    </div>
-  );
-}
-
-function Select(props: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: { value: string; label: string; title?: string }[];
-}) {
-  return (
-    <label className="inline-flex items-center gap-2">
-      <span className="text-fd-muted-foreground">{props.label}</span>
-      <select
-        className="rounded-md border border-fd-border bg-fd-background px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-fd-ring"
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
-      >
-        {props.options.map((o) => (
-          <option key={o.value} value={o.value} title={o.title}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function Spinner() {
-  return (
-    <svg className="h-3 w-3 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" opacity="0.25" />
-      <path
-        d="M22 12a10 10 0 0 0-10-10"
-        stroke="currentColor"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function SpecEditor(props: {
-  spec: string;
-  onChange: (s: string) => void;
-  onSubmit: () => void;
-}) {
-  const taRef = useRef<HTMLTextAreaElement>(null);
-  const overlayRef = useRef<HTMLDivElement>(null);
-  const [html, setHtml] = useState("");
-  useEffect(() => {
-    let cancelled = false;
-    highlightSpecHtml(props.spec)
-      .then((h) => {
-        if (!cancelled) setHtml(h);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [props.spec]);
-  const syncScroll = () => {
-    if (taRef.current && overlayRef.current) {
-      overlayRef.current.scrollTop = taRef.current.scrollTop;
-      overlayRef.current.scrollLeft = taRef.current.scrollLeft;
+  return <section className="pg not-prose" onKeyDown={event => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !synth) {
+      event.preventDefault();
+      void execute();
     }
-  };
-  return (
-    <div className="flex h-full flex-col overflow-hidden rounded-md border border-fd-border bg-fd-card">
-      <div className="flex h-9 items-center border-b border-fd-border bg-fd-secondary/30 px-3 text-xs font-medium text-fd-muted-foreground">
-        spec
-      </div>
-      <div className="relative flex-1 overflow-hidden bg-fd-background">
-        {/* not-fumadocs-codeblock: fumadocs' shiki.css pads every .line span,
-            which would shift the highlighted overlay right of the transparent
-            textarea's real glyphs and misalign selection. */}
-        <div
-          ref={overlayRef}
-          aria-hidden="true"
-          className="not-fumadocs-codeblock pointer-events-none absolute inset-0 overflow-auto p-3 font-mono text-[13px] leading-relaxed text-fd-foreground [&_code]:font-mono [&_pre]:m-0 [&_pre]:!bg-transparent [&_pre]:p-0"
-        >
-          {html ? (
-            <div dangerouslySetInnerHTML={{ __html: html }} />
-          ) : (
-            <pre className="m-0 whitespace-pre p-0">{props.spec}</pre>
-          )}
-        </div>
-        <textarea
-          ref={taRef}
-          spellCheck={false}
-          autoCorrect="off"
-          autoCapitalize="none"
-          value={props.spec}
-          onChange={(e) => props.onChange(e.target.value)}
-          onScroll={syncScroll}
-          onKeyDown={(e) => {
-            if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-              e.preventDefault();
-              props.onSubmit();
-            }
-          }}
-          className="absolute inset-0 m-0 block resize-none overflow-auto whitespace-pre bg-transparent p-3 font-mono text-[13px] leading-relaxed text-transparent caret-black focus:outline-none dark:caret-white"
-        />
-      </div>
+  }}>
+    <div className="pg-row pg-heading">
+      <h1>Playground</h1>
+      <a href="/spec-language"><BookOpen /> Language reference</a>
     </div>
-  );
-}
-
-function OutputPane(props: {
-  state: RunState;
-  tab: OutputTab;
-  onTab: (t: OutputTab) => void;
-  hasFiles: boolean;
-  selectedFile: string;
-  onSelectFile: (p: string) => void;
-}) {
-  const files = props.state.kind === "ok" ? props.state.files ?? [] : [];
-  const fileEntry = files.find((f) => f.path === props.selectedFile);
-  const showFilesTab = props.hasFiles;
-  return (
-    <div className="flex h-full flex-col overflow-hidden rounded-md border border-fd-border bg-fd-card">
-      <div
-        role="tablist"
-        className="flex h-9 items-center gap-1 border-b border-fd-border bg-fd-secondary/30 px-2"
-      >
-        {showFilesTab && (
-          <TabButton active={props.tab === "files"} onClick={() => props.onTab("files")}>
-            files
-            <span className="ml-1 text-fd-muted-foreground">({files.length})</span>
-          </TabButton>
-        )}
-        <TabButton active={props.tab === "stdout"} onClick={() => props.onTab("stdout")}>
-          stdout
-        </TabButton>
-        <TabButton
-          active={props.tab === "stderr"}
-          onClick={() => props.onTab("stderr")}
-          badge={stderrText(props.state).length > 0 ? "•" : undefined}
-        >
-          stderr
-        </TabButton>
+    <div className="pg-studio">
+      <div className="pg-bar">
+        <fieldset disabled={busy} aria-label="Action">
+          {primary.map(m => <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>{modes[m][0]}</button>)}
+          <select aria-label="More actions" className={secondary.includes(mode) ? "pg-active" : ""}
+            value={secondary.includes(mode) ? mode : ""} onChange={e => setMode(e.target.value as Mode)}>
+            <option value="" disabled>More</option>
+            {secondary.map(m => <option key={m} value={m}>{modes[m][0]}</option>)}
+          </select>
+        </fieldset>
+        {busy ? <button className={primaryButton} onClick={() => pending.current?.abort()}>Stop waiting</button>
+          : <button className={primaryButton} disabled={disabled} onClick={execute}>
+            <Play fill="currentColor" /> {synth ? "Send to provider" : "Run"} {!synth && <kbd>Ctrl ↵</kbd>}
+          </button>}
       </div>
-      {props.tab === "files" && showFilesTab ? (
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center gap-2 border-b border-fd-border bg-fd-secondary/20 px-2 py-1.5 text-xs">
-            <span className="text-fd-muted-foreground">file</span>
-            <select
-              value={props.selectedFile}
-              onChange={(e) => props.onSelectFile(e.target.value)}
-              className="min-w-0 flex-1 rounded border border-fd-border bg-fd-background px-2 py-1 font-mono text-xs"
-            >
-              {files.map((f) => (
-                <option key={f.path} value={f.path}>
-                  {f.path}
-                  {f.truncated ? " (truncated)" : ""}
-                </option>
-              ))}
+      {(compile || synth) && <fieldset className="pg-options" disabled={busy}>
+        {compile ? <>
+          <label>Framework <select value={framework} onChange={e => setFramework(e.target.value)}>
+            {targets.frameworks.map(f => <option key={f} value={f}>{names[f] ?? f}</option>)}</select></label>
+          <label>Database <select value={db} onChange={e => setDb(e.target.value)}>
+            {targets.dbs.map(d => <option key={d} value={d}>{names[d] ?? d}</option>)}</select></label>
+        </> : !targets.synthesis ? <small>
+          Synthesis needs Dafny on the server. <a href="/synth/examples">Verify a body locally without a key</a>
+        </small> : <>
+          <select aria-label="Operation" value={operation} onChange={e => setOp(e.target.value)}>
+            {operations.length ? operations.map((o, i) => <option key={i}>{o}</option>) : <option>Add an operation</option>}</select>
+          <select aria-label="Model" value={model} onChange={e => setModel(e.target.value)}>
+            {models.map(m => <option key={m}>{m}</option>)}</select>
+          <input aria-label="API key" type="password" autoComplete="off" placeholder="Provider API key" value={key} onChange={e => setKey(e.target.value)} />
+          <small>The docs server receives your key for this run and sends a prompt to the provider. Charges may apply. Four attempts at most. The $0.50 estimate can be exceeded.</small>
+        </>}
+      </fieldset>}
+      <div className="pg-mobile">
+        <button aria-pressed={!results} onClick={() => setResults(false)}>Source</button>
+        <button aria-pressed={results} onClick={() => setResults(true)}>Results</button>
+      </div>
+      <Group className="pg-panes" data-results={results}>
+        <Panel minSize="32%" className="flex flex-col">
+          <div className="pg-header">
+            <select aria-label="Example" value={name} disabled={busy} onChange={e => selectExample(e.target.value)}>
+              <option value="custom">custom.spec</option>
+              {examples.map(e => <option key={e.name} value={e.name}>{e.name}.spec</option>)}
             </select>
-            <button
-              type="button"
-              onClick={() => downloadZip(files, props.state)}
-              className="shrink-0 rounded border border-fd-border bg-fd-background px-2 py-1 font-medium hover:bg-fd-accent"
-              title="Download all generated files as a .zip (large files are truncated as shown)"
-            >
-              Download .zip
-            </button>
+            <input ref={file} hidden type="file" accept=".spec,.txt" onChange={async event => {
+              const f = event.target.files?.[0];
+              event.target.value = "";
+              if (!f) return;
+              if (f.size > 51200) { setError("Choose a spec under 50 KiB."); return; }
+              try {
+                const text = await f.text();
+                if (sessionStorage.getItem(storageKey("custom")) && !confirm("Replace your custom draft?")) return;
+                selectExample("custom");
+                setSpec(text);
+              } catch { setError("Couldn't open this file."); }
+            }} />
+            <button className={icon} disabled={busy} title="Open a local spec" aria-label="Open a local spec" onClick={() => file.current?.click()}><FileUp /></button>
+            <button className={icon} disabled={spec === original} title="Reset draft" aria-label="Reset draft" onClick={() => {
+              if (confirm("Reset this draft? You can undo the reset in the editor.")) setSpec(original);
+            }}><RotateCcw /></button>
+            <CopyText value={spec} />
+            <button className={icon} aria-label="Download spec" title="Download spec" onClick={() => download(name + ".spec", spec)}><Download /></button>
           </div>
-          <pre className="m-0 min-h-0 flex-1 overflow-auto whitespace-pre bg-fd-background p-3 font-mono text-[12px] leading-relaxed text-fd-foreground">
-            {fileEntry?.content ?? "// no file selected"}
-          </pre>
-        </div>
-      ) : (
-        <pre className="m-0 min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words bg-fd-background p-3 font-mono text-[12px] leading-relaxed text-fd-foreground">
-          {props.tab === "stdout" ? stdoutText(props.state) : stderrText(props.state)}
-        </pre>
-      )}
+          <SpecEditor key={name} editor={editor} value={spec} onEdit={setSpec}
+            issues={!stale && data ? data.issues : empty} />
+          <div className="pg-row pg-foot">
+            <span>{spec.split("\n").length} lines · {(size / 1024).toFixed(1)} KiB</span>
+            <span>{original === spec ? "Original" : saved ? "Draft saved in tab" : "Unsaved draft"}</span>
+          </div>
+        </Panel>
+        <Separator aria-label="Resize editor" className="w-1.5 border-x bg-fd-secondary hover:bg-fd-muted-foreground/30" />
+        <Panel minSize="32%" className="pg-results flex flex-col">
+          <div role="status" className="pg-header">
+            <strong>{modes[mode][0]}</strong>
+            {busy ? <span><LoaderCircle className="animate-spin" /> Running</span>
+              : current && <span className={stale || data?.issues.length && data.ok ? "pg-warning" : data?.ok ? "pg-ok" : "pg-error"}>
+                {stale ? "Out of date" : data?.ok ? data.issues.length ? "Review" : "Complete" : "Failed"} · {current.ms} ms
+              </span>}
+          </div>
+          <div className="pg-output" key={mode + String(busy)}>
+            {busy ? <p>{modes[mode][1]}</p> : data ? <>
+              {stale && <p>Source or options changed. Run again to refresh these results.</p>}
+              <Results data={data} jump={stale ? undefined : jump} />
+            </> : <>
+              <h2>{name === "broken_decrement" ? "Can clicks go below zero?" : name === "library-loans" ? "Who has copy 7?" :
+                name === "library" ? "Can Ann borrow a reserved copy?" : modes[mode][0] + " your spec"}</h2>
+              <p>{modes[mode][1]}</p>
+              {name === "library-loans" && <p>Run Verify. In <code>Borrow</code>, remove <code>reader in members</code>, then verify again. Can someone without a library card borrow a copy?</p>}
+              {name === "library" && <p>Ben has a hold. Find the condition in <code>Borrow</code> that rules out lending his copy to Ann.</p>}
+              <div className="pg-tours">
+                <h3>Try an example</h3>
+                {intro.map(([id, title, action]) => <button key={id} onClick={() => selectExample(id, action)}>
+                  {title}<ArrowRight /></button>)}
+              </div>
+            </>}
+            {name === "broken_decrement" && !busy && <details><summary>Hint for Decrement</summary>
+              <p>Start at zero. Change <code>true</code> under <code>requires</code> to <code>clicks &gt; 0</code> and run Verify.</p>
+            </details>}
+            {data?.ok && mode === "check" && <button className="pg-link" onClick={() => setMode("verify")}>Try verification <ArrowRight /></button>}
+          </div>
+        </Panel>
+      </Group>
     </div>
-  );
-}
-
-function downloadZip(files: FileEntry[], state: RunState): void {
-  if (files.length === 0) return;
-  const target = state.kind === "ok" ? state.target : "output";
-  const blob = makeZip(files.map((f) => ({ path: f.path, content: f.content })));
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `vowfox-${target}.zip`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-}
-
-function TabButton(props: {
-  active: boolean;
-  onClick: () => void;
-  badge?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      role="tab"
-      aria-selected={props.active}
-      onClick={props.onClick}
-      className={[
-        "rounded px-2 py-1 text-xs font-medium transition",
-        props.active
-          ? "bg-fd-background text-fd-foreground"
-          : "text-fd-muted-foreground hover:bg-fd-background/60",
-      ].join(" ")}
-    >
-      {props.children}
-      {props.badge && <span className="ml-1 text-fd-primary">{props.badge}</span>}
-    </button>
-  );
-}
-
-function StatusLine({ state, target }: { state: RunState; target: Target }) {
-  if (state.kind === "idle") {
-    return (
-      <p className="text-xs text-fd-muted-foreground">
-        Press <Kbd>⌘/Ctrl + ↵</Kbd> in the editor or click <strong>Run</strong>. Limits: 50 KB spec,
-        256 KB output, wall-clock {wallClockHint(target)}.
-      </p>
-    );
-  }
-  if (state.kind === "loading") {
-    return (
-      <p className="text-xs text-fd-muted-foreground">
-        Running {target}… {target === "synth" || target === "verify" ? "(can take several minutes)" : ""}
-      </p>
-    );
-  }
-  if (state.kind === "ok") {
-    const extra =
-      state.target === "compile" && state.totalFiles !== undefined
-        ? ` · ${state.totalFiles} files / ${Math.round((state.totalBytes ?? 0) / 1024)} KB`
-        : "";
-    return (
-      <>
-        <p className="text-xs text-fd-muted-foreground">
-          <span className="text-green-600 dark:text-green-400">✓ ok</span> in {state.elapsedMs} ms
-          {extra}
-        </p>
-        {state.target === "ir" && (
-          <p className="text-xs text-fd-muted-foreground">
-            The IR dump is the raw verifier input. <code>SpanT(line, col, line, col)</code> nodes
-            are source positions (1-based lines, 0-based columns), and the{" "}
-            <code>isValidURI</code> / <code>isValidEmail</code> predicates are built-ins merged
-            from the parser preamble - their spans point into the preamble, not your spec.
-          </p>
-        )}
-      </>
-    );
-  }
-  return (
-    <p className="text-xs">
-      <span className="text-red-600 dark:text-red-400">✗ error</span>{" "}
-      <span className="text-fd-muted-foreground">
-        in {state.elapsedMs} ms - {state.message}
-      </span>
-    </p>
-  );
-}
-
-function wallClockHint(target: Target): string {
-  switch (target) {
-    case "verify":
-      return "60 s";
-    case "compile":
-      return "30 s";
-    case "synth":
-      return "10 min";
-    default:
-      return "8 s";
-  }
-}
-
-function Kbd({ children }: { children: React.ReactNode }) {
-  return (
-    <kbd className="rounded border border-fd-border px-1 text-[10px]">{children}</kbd>
-  );
-}
-
-function stdoutText(s: RunState): string {
-  switch (s.kind) {
-    case "idle":
-      return "// Click Run to compile the spec.";
-    case "loading":
-      return "// Running…";
-    case "ok":
-      return s.stdout || "// (no stdout - the subcommand produced no output)";
-    case "error":
-      return `// ERROR: ${s.message}`;
-  }
-}
-
-function stderrText(s: RunState): string {
-  switch (s.kind) {
-    case "idle":
-    case "loading":
-      return "";
-    case "ok":
-      return s.stderr || "";
-    case "error":
-      return s.stderr || s.message;
-  }
+    {(error || size > 51200) && <p role="alert" className="pg-error">{error || "This draft exceeds the 50 KiB limit."}</p>}
+    <div className="pg-row pg-note">
+      <span>Run sends your spec to the docs server. Keep sensitive specs <a href="/install">local</a>.</span>
+      <span>Ctrl or ⌘ + Enter to run</span>
+    </div>
+  </section>;
 }

@@ -27,5 +27,5 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           repo-config: .scala-steward.conf
-          author-email: 'scala-steward@spec-to-rest'
+          author-email: 'scala-steward@vowfox'
           author-name: 'scala-steward'

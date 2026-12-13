@@ -1,0 +1,88 @@
+---
+title: Go with chi
+description: Trace a request from a chi handler through Bun to the SQL that creates the loans table.
+---
+
+Download [library-loans.spec](/examples/library-loans.spec) and run this command in the
+download directory. You can also [generate the project in the playground](/playground?example=library-loans&mode=compile&framework=chi&db=postgres).
+
+```bash
+vowfox compile --framework chi --db postgres --out library-chi library-loans.spec
+```
+
+## Choose a database
+
+| `--db` | Bun dialect and driver | Connection example |
+| --- | --- | --- |
+| `postgres` | `pgdialect` and `pgdriver` | `postgres://library:library@db:5432/library?sslmode=disable` |
+| `mysql` | `mysqldialect` and `go-sql-driver/mysql` | `library:library@tcp(db:3306)/library?parseTime=true` |
+| `sqlite` | `sqlitedialect` and `sqliteshim` | `file:library.db?cache=shared&_pragma=foreign_keys(1)` |
+
+Compare `internal/database/database.go` and `go.mod` when you change `--db`.
+The SQL lives in `migrations/001_initial_schema.up.sql` and its `.down.sql` partner.
+Apply the up migration to a fresh database before testing. In the base Compose file,
+the app waits for PostgreSQL or MySQL to be healthy. There is no separate migration
+service. SQLite has just the app. Mount a persistent directory for the file if the
+data needs to survive a container replacement.
+
+## Follow a request
+
+`cmd/server/main.go` wires the routes. Open `internal/handlers/loans.go` beside
+`internal/services/loan.go` and trace `GET /loans/7`.
+
+1. The handler parses the path value as a signed base-ten integer.
+2. `Lookup` builds a Bun query against the `id` column. The service passes the
+   request context into `Scan`.
+3. For an empty result the service maps `sql.ErrNoRows` to `ErrNotFound`. The handler
+   sends 404. `ReturnCopy` checks the affected row count after a delete.
+
+Try the same exercise for `POST /loans`. The decoder expects `BorrowRequest` with
+`copy` and `reader`. The service still returns `Borrow not implemented`. Its method
+signature returns only an error. Decide how the handler should return the created
+loan and reconcile it with [the published schema](/targets/fastapi#http-contract).
+
+## Type mapping
+
+`internal/models/loan.go` uses `int64` for the ID and the borrower. Inspect the
+migration before choosing the range of a reader ID. PostgreSQL uses `BIGINT` for
+`id` and `INTEGER` for `borrower`. MySQL uses `BIGINT` and `INT`. In SQLite both
+columns use `INTEGER`. This example also has positive-value checks in SQL.
+
+The model tag includes `autoincrement`, but the spec assigns `loan.id = copy`.
+The PostgreSQL migration declares a `BIGINT` with no default sequence. Supply the
+copy number explicitly. See the [type table in the profile](https://github.com/HardMax71/vowfox/blob/main/modules/profile/src/main/scala/vowfox/profile/TypeMap.scala)
+and the [migration guide](/pipelines/migrations) for the two inputs to this decision.
+
+## Extension points
+
+`internal/extensions/extensions.go` exports `Register(r chi.Router, db *bun.DB)`.
+It runs before the generated routes so middleware registered there can wrap those
+handlers. Choose a distinct path for each custom endpoint. Keep a diff of any edits to
+generated services when you regenerate.
+
+From the generated directory, use the same basic checks as its CI workflow.
+
+```bash
+cd library-chi
+go mod tidy
+go vet ./...
+go test ./...
+```
+
+Inspect `tests/` for the generated Go tests and rapid strategies. Check how the
+conformance runner selects a server and database before using it.
+
+## Before you deploy
+
+The project includes a Dockerfile, Compose files for local use, staging and production,
+and a GitHub Actions workflow. Read `.env.example` before you copy it to `.env`. The sample
+credentials and the hostname `db` are for the local Compose network. Check the volume
+mounts and run migrations against the same database the app uses.
+
+Probe `/health` for liveness, `/ready` for database readiness and `/metrics` for
+measurements. Test `Borrow`, `Lookup` and `ReturnCopy` in order with the same copy number.
+Then repeat the borrow while the loan is active. A green health check tells you nothing
+about that second borrow.
+
+Review the [generated tests](/pipelines/test-generation) and their `_testgen_skips.json`.
+Keep the admin reset and state endpoints isolated from live data.

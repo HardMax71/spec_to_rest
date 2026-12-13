@@ -1,5 +1,6 @@
 {
   "title": "Research",
+  "defaultOpen": false,
   "pages": [
     "prior_art_and_rationale",
     "spec_language_design",

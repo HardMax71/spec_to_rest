@@ -40,7 +40,7 @@ jobs:
 
     env:
       DATABASE_URL: postgresql+asyncpg://${{ matrix.fixture }}:${{ matrix.fixture }}@localhost:5432/${{ matrix.fixture }}
-      SPEC_TEST_INPROC: "1"
+      VOWFOX_TEST_INPROC: "1"
       MUTATION_THRESHOLD: "90"
 
     steps:

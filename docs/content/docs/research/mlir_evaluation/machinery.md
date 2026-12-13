@@ -1,117 +1,51 @@
 ---
-title: "Machinery"
-description: "What MLIR is, and the dialect, C++, and TableGen cost of using it"
+title: "What MLIR offers"
+description: "Follow one loan lookup through a possible MLIR design."
 ---
 
-MLIR stands for Multi-Level Intermediate Representation, and it is compiler infrastructure, not a
-compiler, not a language, and not a parser. It gives you a generic SSA-based IR of operations,
-regions, blocks, and values; an extensible dialect system for defining your own operations, types,
-and attributes as first-class IR; a pass framework for transformations; and a progressive-lowering
-model that walks a program down through intermediate dialects (`arith`, `func`, `scf`, `affine`,
-`memref`, `llvm`) toward machine code. Its defining idea is that several levels of abstraction coexist
-in one IR: a `toy.transpose` can sit beside an `affine.for` beside an `llvm.call`, each from a
-different dialect at a different level.
+Suppose two parts of the compiler both need to simplify a lookup in a map after an
+update. If they use different representations, they may need two implementations
+of the same rule. [MLIR](https://mlir.llvm.org/docs/LangRef/) gives compiler authors
+a way to define operations and share the passes that transform them.
 
-The "ML" is not Machine Learning, despite the era it arrived in. Chris Lattner and the LLVM community
-built it as general-purpose compiler infrastructure; the name is Multi-Level, and the official
-description is "a novel approach to building reusable and extensible compiler infrastructure," with no
-ML-specific scope.
+## A dialect for loans?
 
-## It does not help you parse
+A dialect is a vocabulary of operations, types and attributes. A service dialect could
+have operations for reading a map, testing membership and updating a key. We would
+want these operations to work for an inventory or a booking system too. "Loan" is a
+name supplied by a user. "Map update" is a concept the compiler understands.
 
-This is the finding that decides most of the question: MLIR gives you nothing for parsing a custom
-DSL. Its job starts after the AST already exists.
+MLIR gives each result a name that refers to one definition. In this example we could
+keep two values, the loans before Ann checks out and the loans after the update.
+We can still use the old value when checking the frame condition for copy 8.
 
 ```mermaid
-flowchart LR
-  Source["Source text"] --> ParserLexer["Parser / Lexer"]
-  ParserLexer --> AST
-  AST --> AstToMlir["AST to MLIR"]
-  AstToMlir --> MLIR["MLIR IR"]
-  MLIR --> Passes
-  Passes --> Output
-  classDef diy fill:#fff5e6,stroke:#d97706,color:#92400e
-  class Source,ParserLexer,AST diy
+flowchart TD
+  A["Loans before Borrow"] --> U["Update copy 7"]
+  U --> B["Loans after Borrow"]
+  A --> X["Compare the entry for 8"]
+  B --> X
 ```
 
-The orange stages are the ones you build yourself; MLIR's contribution begins at the AST-to-MLIR
-boundary. The canonical proof is MLIR's own Toy tutorial, whose Chapter 1 is a hand-written
-recursive-descent lexer and parser in C++, and whose Chapter 2, "Emitting Basic MLIR," is where MLIR
-finally enters. There is an experimental community bridge that generates an MLIR dialect from an
-ANTLR4 grammar, but it covers only a subset of ANTLR and never left experimental status. For a spec
-language that needs a lexer, parser, and AST no matter what, and the compiler builds its on ANTLR4,
-MLIR removes none of that work.
+An [operation definition](https://mlir.llvm.org/docs/DefiningDialects/Operations/)
+can describe the operands and result types, provide builders and check structural
+constraints. The verifier for a map update could check that the key matches the map's
+key type. Deciding whether a particular loan is allowed is a separate problem.
 
-## What a dialect costs
+## Where the frontend fits
 
-Defining a dialect is a spread of files across three languages and two build systems.
+MLIR has a textual form for its own operations. The library still needs a parser for
+the author's notation. In the [Toy tutorial](https://mlir.llvm.org/docs/Tutorials/Toy/Ch-1/)
+a custom frontend reads the source. A frontend can also build operations directly.
+Either way it must retain source locations for the reader.
 
-```text
-mlir/include/mlir/Dialect/Foo/
-    FooDialect.td          # dialect declaration (TableGen)
-    FooOps.td              # operation definitions (TableGen)
-    FooTypes.td            # custom type definitions (TableGen, optional)
-    FooDialect.h           # C++ header (partly generated)
-    FooOps.h               # C++ header (partly generated)
-mlir/lib/Dialect/Foo/IR/
-    FooDialect.cpp         # C++ implementation
-    FooOps.cpp             # operation implementations
-    CMakeLists.txt         # build configuration
-```
+## What we would have to build
 
-Operations are declared in TableGen's ODS (Operation Definition Specification) format, terse on the
-page but expanding into multi-thousand-line generated C++:
+Choose representations for operations, regions and symbol references. Define the
+[attributes and types](https://mlir.llvm.org/docs/DefiningDialects/AttributesAndTypes/).
+Specify which rewrites are legal. TableGen can generate parts of the implementation
+and CMake can drive a build. [IRDL](https://mlir.llvm.org/docs/Dialects/IRDL/) offers
+another way to describe dialects at runtime.
 
-```text
-def ConstantOp : Foo_Op<"constant"> {
-  let summary = "constant operation";
-  let arguments = (ins F64ElementsAttr:$value);
-  let results = (outs F64Tensor);
-  let hasVerifier = 1;
-  let assemblyFormat = "$value attr-dict `:` type($value)";
-}
-
-def Foo_PolyType : TypeDef<Foo_Dialect, "Polynomial"> {
-  let parameters = (ins "int":$degreeBound);
-  let assemblyFormat = "`<` $degreeBound `>`";
-}
-```
-
-The build is CMake, and even with TableGen generating the boilerplate, the dialect registration,
-custom verifiers, builders, lowering passes, and storage classes are all hand-written C++.
-
-```cmake
-add_mlir_dialect(FooOps foo)
-add_mlir_dialect_library(MLIRFoo
-  FooDialect.cpp FooOps.cpp
-  DEPENDS MLIRFooOpsIncGen
-  LINK_LIBS PUBLIC MLIRIR MLIRSupport)
-```
-
-The rough totals bear out the weight.
-
-| Component                           | Lines      | Language       |
-| ----------------------------------- | ---------- | -------------- |
-| TableGen dialect and ops (5-10 ops) | 100-300    | ODS / TableGen |
-| C++ dialect implementation          | 200-500    | C++            |
-| CMake configuration                 | 30-60      | CMake          |
-| Lowering pass, per target           | 300-1000   | C++            |
-| Minimum viable dialect              | ~700-2000  | mixed          |
-
-Practitioners report the same shape: the MLIR-Forge study measured individual dialect components at
-56 to 1,519 lines each, by developers who already knew MLIR, and Jeremy Kun's polynomial-dialect
-tutorial describes the generated files as "multi-thousand line implementation files" and flags
-TableGen's `class` versus `def` distinction as a stumbling point.
-
-## The C++ wall
-
-All of that machinery is C++, non-negotiably: upstream MLIR is written in C++ and requires C++ for
-dialect definitions, plus a full LLVM and Clang toolchain, CMake, and TableGen, with a from-source
-build of about an hour on a laptop. Its own introduction assumes "knowledge of C++ and advanced
-Python."
-
-That is the dealbreaker here, and it does not turn on any fine print. The compiler is written in
-[Scala 3 on the JVM](/research/implementation_architecture/host-language), so adopting MLIR would mean
-bolting a C++ component and a CMake build onto an sbt project, asking for C++ on the team, slowing
-every IR change behind an incremental C++ rebuild, and complicating distribution, all to gain nothing
-on the work that actually dominates: parsing, constraint solving, and template-based code generation.
+The question is how much of that investment we could share across the [outputs we
+care about](/research/mlir_evaluation/mismatch).

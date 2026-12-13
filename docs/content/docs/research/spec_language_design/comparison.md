@@ -1,87 +1,103 @@
 ---
-title: "Why not an existing language"
-description: "Why not Alloy, TLA+, OpenAPI, Dafny, or TypeSpec, and what this language adds"
+title: "Why a service language?"
+description: "Which rules belong in the contract, which can follow from conventions, and what a new language would cost."
 ---
 
-## Why not Alloy
+Ben has a reservation on copy 7. Ann brings it back. A developer sees that the copy is
+no longer on loan and marks it available. A librarian sees Ben's name on the slip and
+puts it behind the desk.
 
-Alloy has the most expressive relational data modeling of any spec language: multiplicities,
-transitive closure, set comprehensions, and the Analyzer's bounded model checking. It still cannot
-be the language here. It has no notion of HTTP, so every REST mapping would live outside Alloy as a
-convention. Its analysis is bounded, good for finding bugs in a finite scope but unable to prove a
-property for all sizes. It generates no code; Alchemy tried Alloy-to-code in 2008 and died as a
-prototype. The `sig`, `fact`, and `pred` vocabulary is unfamiliar to most developers. Its predicates
-take parameters but draw no line between an operation's input and its output, so request and response
-schemas cannot be derived from them. And it treats strings as opaque atoms, with no native way to say
-"length at least six" or "matches this pattern." What carries over is the relational data model, the
-multiplicities, the signature-like entity, and the Analyzer as a bounded-checking backend.
+Both agree on the facts. The word *available* hides the important question. Available to whom?
 
-## Why not TLA+ or Quint
+The [survey](/research/spec_language_design/survey) gives us several ways to describe
+a loan. Before we design another language, it's worth trying to add the reservation rule
+to the ones we already have.
 
-TLA+ has the strongest state-transition modeling around, with temporal logic for safety and liveness
-and a track record at Amazon on S3, DynamoDB, and EBS; Quint keeps the semantics with friendlier
-syntax. Neither models data: there are no entities, fields, or multiplicities, only functions and
-sets, so "a ShortCode has a String value" cannot be stated. Neither emits service code, since Quint
-produces traces rather than an implementation. Actions are predicates over the current and next state
-with no syntactic split between precondition and postcondition, which makes deriving a
-4xx-on-precondition-failure harder. State is global, framed with `UNCHANGED`, rather than each
-operation declaring what it touches. And there are no refinement types for "a String of length six to
-ten." What carries over is the primed-variable post-state, the action-as-predicate-over-pre-and-post
-shape, and Quint's developer-facing syntax.
+## Start with the API
 
-## Why not OpenAPI
+The checkout screen already sends a copy number and a reader number. We could describe
+that request in [TypeSpec](https://typespec.io/docs/libraries/http/operations/) or [Smithy](https://smithy.io/2.0/spec/service-types.html#resource), along with the reply
+for a reserved book. In [OpenAPI](https://spec.openapis.org/oas/v3.1.0.html#schema-object)
+a schema can constrain a whole object. A [link](https://spec.openapis.org/oas/v3.1.0.html#link-object) can even say how to use
+part of one response as input to another operation.
 
-OpenAPI is the industry standard for REST structure, with a deep ecosystem of editors, validators,
-generators, and test tools. It says nothing about behavior: it can state that `POST /shorten` takes a
-URL and returns a code, but not that the code was fresh or that the store grew by one. It has no
-server-side state, no cross-entity invariants (its constraints are per-field), and no way to relate
-one operation to another, since each endpoint stands alone. It is verbose too, hundreds of lines of
-YAML for a shortener that this DSL specifies, behavior included, in under eighty. OpenAPI is not a
-rival but a target: the convention engine emits it, which buys the whole OpenAPI ecosystem (Swagger
-UI, Schemathesis, client generators) for free.
+Now replay Ann's request twice, starting with different reservations. The request body is
+identical. The correct answer depends on a fact the server remembers, possibly from a
+different branch.
 
-## Why not Dafny
+We could add a custom annotation for that fact. For a service with one exceptional rule,
+that might be enough. But we also need to say when a reservation starts, what keeps it
+alive and which operation clears it. Once the annotation can refer to an earlier state
+and constrain a later one, we've started designing a language for behavior.
 
-Dafny is the most mature auto-active verifier, with pre- and postconditions, invariants, termination
-proofs, and compilation to several languages. It sits a level below what a service spec wants. It
-expects the programmer to write the whole implementation, the HTTP routing, parsing, serialization,
-queries, and error handling, all of which this DSL hands to the convention engine. It needs explicit
-loop invariants and `modifies` framing, the how rather than the what. It has maps, sequences, and
-sets but no multiplicities or relational reading, so `map<string, string>` does not say "partial
-function from codes to URLs." It has no HTTP awareness. And string verification is weak, a limit of
-the underlying Z3. What this project borrows is the `requires` and `ensures` syntax, `old()` for the
-pre-state, and Dafny as the verification target on the opt-in synthesis path.
+## Start with a model
 
-## Why not TypeSpec
+[Alloy](https://alloytools.org/spec.html) gives us a concise way to say that a copy has at most one reservation.
+[TLA+](https://lamport.azurewebsites.net/tla/book-02-08-08.pdf) and [Quint](https://quint-lang.org/docs/lang) let us follow it through a return and a new loan.
+Both can describe structured data with records. We'd want this view if the main question
+were whether two branches could disagree about who has the book.
 
-TypeSpec is a clean, modern API-description DSL with strong tooling and several output formats. It is
-a schema language, not a specification language: it cannot say what an operation does, what state it
-changes, or what invariant it keeps. It has no server-side state, and its `@doc` decorators describe
-behavior only in prose, which a machine cannot check. Its field constraints do not reach cross-field
-or cross-entity invariants. What this project takes is the decorator pattern for HTTP overrides, the
-TypeScript-like syntax, and the multi-output compilation model.
+To generate a service, we also need to know who supplies each value. Consider the statement
+"the borrower of copy 7 is Ann." Is Ann the reader asking to borrow the copy, the answer
+to a lookup, or the name we expect the desk to report in a test?
 
-## What this language adds
+We could settle that with a naming convention over model parameters. Explicit `input`
+and `output` declarations put the distinction where an author can review it. They also
+tell a test generator which values it has to choose and which it should observe.
 
-No existing language combines all of these in one formalism:
+## Start with the program
 
-| Capability                                          | Inspiration                        | Status elsewhere                                  |
-| --------------------------------------------------- | ---------------------------------- | ------------------------------------------------- |
-| Relational data model with multiplicities           | Alloy                              | only in Alloy, with no code generation            |
-| Pre/postcondition operation contracts               | VDM, Dafny                         | only in verification languages, with no HTTP      |
-| State-transition modeling with primed variables     | TLA+, Quint                        | only in temporal-logic tools, with no data model  |
-| Enum-based state machines with transition rules     | P, Event-B                         | only in protocol verifiers, with no REST          |
-| Refinement types with constraints                   | Dafny, Liquid Haskell              | only in type-theory languages                     |
-| Convention-based HTTP and DB mapping                | JHipster, implicitly               | no spec language has it                           |
-| Convention override blocks                          | TypeSpec decorators, Smithy traits | only in API-description languages, with no behavior |
-| Global invariants that become DB constraints and tests | Event-B, partially             | no language generates both                        |
-| Single-file service specification                   | none                               | each existing language covers only part           |
+In [Dafny](https://dafny.org/v4.11.0/DafnyRef/DafnyRef) we could write a checkout method with a contract, implement it
+and prove that it respects reservations. A finite map already gives us the partial
+function we need. This is a good starting point when a team wants to verify its own
+algorithm for allocating copies.
 
-The point is the combination, not any single feature, in a language built for REST service
-specification. The convention engine is the bridge that turns a behavioral spec into a running
-service without the developer writing HTTP routes, SQL, or serialization. The split is deliberate:
-the developer says what the service does (entities, state, operations, invariants), the convention
-engine decides how (methods, schema, paths, error responses), and any decision can be overridden. The
-structural service, the routes, schema, validation, OpenAPI, and conformance tests, is generated, and
-the spec is verified before anything is emitted. The business logic inside each operation is left as a
-fail-loud stub unless the opt-in synthesis path fills and verifies it.
+We'd like to ask an earlier question. If the library gives us the policy,
+can we produce a checkout method that follows it? We'd like to keep the policy when
+the implementation changes, and use it to judge a second implementation too.
+
+## What we'd ask the author to write
+
+Give the author a name for each fact the library remembers. Here `loans` and `holds`
+both relate a copy to a reader. A *hold* is a reservation that gives its owner first
+claim. Keeping the two relations separate lets Ben hold the copy while Ann still has it.
+
+Four conditions decide whether the checkout can go ahead.
+
+```spec
+requires:
+  copy in copies
+  reader in members
+  copy not in loans
+  copy in holds implies holds[copy] = reader
+```
+
+Read the last line from Ann's point of view. If there's no hold, she can take a free
+copy. If there is one, the name on it must be hers. The other three conditions apply
+in either case. A successful loan also has to record the borrower and clear just that
+copy's hold. Those promises belong in `ensures`.
+
+A precondition describes when the successful operation applies. It leaves open how
+to refuse Ann's request. If clients depend on a particular status, an explanation
+or a guarantee that a refusal leaves Ben's hold alone, we need to specify those
+parts of the interaction too.
+
+[Conventions](/research/convention_engine/comparison) can supply choices such as a route
+for `Borrow` or a way to store the loans. Inferring who gets the book from a route name
+would make a library policy depend on the spelling of an endpoint.
+
+## When would a new language earn its keep?
+
+A new language costs us a parser, tooling and an explanation of what each expression means.
+It also costs every author time to learn it. We should compare it with a smaller extension
+to an existing language on the same changes to the library.
+
+Try changing the reservation policy while keeping the API fixed. Then change the route
+while keeping the policy fixed. Count how many places an author has to edit each time,
+and try the old service against the new tests. If an annotation on the API gives us
+equally precise checks with less to maintain, that's a reason to prefer the annotation.
+
+A harder change is to let several readers wait for a copy. Can we express who comes
+first just by replacing a single name with a collection? That depends on what the
+[type system](/research/spec_language_design/type-system) can tell us about order
+and repetition.

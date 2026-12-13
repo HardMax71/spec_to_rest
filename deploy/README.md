@@ -1,65 +1,43 @@
-# Site deploy (docs + playground on Fly.io)
+# Deploy the docs and playground
 
-The docs site is a Next.js (standalone) app served by a Fly machine. The same image bundles the
-Vowfox native binary so the `/playground` page's `/api/compile` route can `exec` the CLI directly:
-no separate backend, no CORS, no env-var dance.
+The site runs as a standalone Next.js app. The playground starts the native CLI inside the same
+container. The standard image supports checks, verification, inspection and project generation. It
+can show a Dafny contract. Sending a body to a provider for verification needs a separate Dafny
+installation, which the standard image omits.
 
-## Layout
+For local editing, follow the [live preview instructions](../README.md#documentation). The dev
+server can use the JVM classpath from sbt. Set `VOWFOX_BIN` to test a specific executable or
+`DAFNY_BIN` to select a local verifier before starting the server.
 
-```text
-deploy/
-  Dockerfile               multi-stage: Next.js standalone + CLI binary
-  README.md                this file
-.dockerignore              shared exclude list (CLI image + this site image)
-fly.toml                   Fly app config (machine size, concurrency, healthcheck)
-.github/workflows/deploy-fly.yml
-                           CI on PR + push + release; deploys on push + release
-docs/                      Next.js source
-docs/app/api/compile/      the playground API route (runs Vowfox)
-docs/app/api/health/       Fly healthcheck target
-```
+## Build the image locally
 
-## Triggers
-
-| Event                | What happens                                                   |
-| -------------------- | -------------------------------------------------------------- |
-| `pull_request`       | `validate` job only: snippet freshness check + Next.js build   |
-| `push` to `main`     | `validate` + `deploy` (CLI version = latest published release) |
-| `release: published` | `deploy` only, with the new release's tag baked into the image |
-| `workflow_dispatch`  | `deploy` with optional `cli_version` input                     |
-
-Releases trigger redeploys automatically. When `release-please` publishes `vX.Y.Z`, the `Site`
-workflow fires with that tag, rebuilds the image (CLI binary pulled from
-`releases/download/vX.Y.Z/spec-to-rest-linux-amd64.tar.gz`), and Fly does a rolling deploy.
-
-## Playground subcommands
-
-The `/api/compile` route exposes every Vowfox subcommand: `check`, `inspect` (summary / IR / Dafny),
-`verify`, `compile` (per-framework and per-DB output), and `synth` (bring-your-own LLM key).
-Per-target hard limits live in `docs/app/api/compile/route.ts`: currently 50 KB spec, 256 KB output,
-and per-target wall-clock caps (8 s for inspect, 60 s for verify, 30 s for compile, 600 s for
-synth).
-
-## Building locally
+Run from the repository root. Choose a published tag that contains `vowfox-linux-amd64.tar.gz` or
+use `latest` once that archive is available.
 
 ```bash
-docker build -f deploy/Dockerfile -t vowfox-site:dev .
-docker run --rm -p 8080:8080 vowfox-site:dev
-# → http://localhost:8080
+docker build --platform linux/amd64 -f deploy/Dockerfile \
+  --build-arg VOWFOX_VERSION=latest -t vowfox-site:dev .
+docker run --rm -p 127.0.0.1:8080:8080 vowfox-site:dev
 ```
 
-To pin a specific CLI release in the image:
+Check [health](http://127.0.0.1:8080/api/health) and then
+[verify the library example](http://127.0.0.1:8080/playground?example=library-loans&mode=verify).
+The health endpoint checks the server. Running the example also exercises the CLI.
 
-```bash
-docker build -f deploy/Dockerfile \
-  --build-arg SPEC_TO_REST_VERSION=v2.1.0 \
-  -t vowfox-site:v2.1.0 .
-```
+## Release flow
 
-## Why one container instead of separate docs + playground services?
+The [site workflow](../.github/workflows/deploy-fly.yml) installs the docs dependencies, checks the
+recorded CLI output and builds the site. Pull requests end after validation. On a matching push to
+`main` the workflow looks for the Linux archive in the latest release. It waits for the release
+workflow if that archive is missing.
 
-Earlier iterations had a separate Go backend on Cloud Run. That required CORS, an env var
-(`NEXT_PUBLIC_PLAYGROUND_API`) baked into the docs build, two deploys per release, and a "Backend
-not configured" placeholder when the URL was unset. Bundling the CLI into the docs container removes
-every line of that machinery: the `/api/compile` route is just another Next.js Route Handler that
-shells out via `child_process.spawn`. Same trust boundary, same lifecycle, half the surface area.
+[Release Please](../.github/workflows/release-please.yml) calls the native and container workflows
+on a new release. Once the native archives are uploaded,
+[the native workflow](../.github/workflows/native.yml) calls the site workflow with the release tag.
+A manual site run can select another compatible CLI tag. The site source comes from the workflow
+checkout.
+
+[fly.toml](../fly.toml) targets `vowfox-site`. Before the first deployment, confirm that the app
+exists in the intended Fly organization and that `FLY_API_TOKEN` can deploy to it from the
+`docs-prod` environment. Changing the config does not provision an app or move an existing hostname.
+Test the public playground before changing external links.

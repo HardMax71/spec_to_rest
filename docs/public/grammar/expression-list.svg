@@ -1,0 +1,61 @@
+<svg class="railroad-diagram" width="345" height="92" viewBox="0 0 345 92">
+<defs><style type="text/css">
+svg.railroad-diagram { background-color: transparent; }
+svg.railroad-diagram path { stroke-width: 2; stroke: currentColor; fill: none; }
+svg.railroad-diagram text { font: 12px monospace; text-anchor: middle; fill: currentColor; }
+svg.railroad-diagram text.diagram-text { font-size: 11px; }
+svg.railroad-diagram rect { stroke-width: 2; stroke: currentColor; fill: none; }
+svg.railroad-diagram rect.group-box { stroke: currentColor; stroke-dasharray: 10 5; fill: none; }
+</style></defs>
+<g transform="translate(.5 .5)">
+<path d="M 20 21 v 20 m 10 -20 v 20 m -10 -10 h 20.5"></path>
+<g>
+<path d="M40 31h0"></path>
+<path d="M164 31h0"></path>
+<path d="M40 31h20"></path>
+<g>
+<path d="M60 31h0"></path>
+<path d="M144 31h0"></path>
+<rect x="60" y="20" width="84" height="22" rx="10" ry="10"></rect>
+<text x="102" y="35">requires</text>
+</g>
+<path d="M144 31h20"></path>
+<path d="M40 31a10 10 0 0 1 10 10v10a10 10 0 0 0 10 10"></path>
+<g>
+<path d="M60 61h4"></path>
+<path d="M140 61h4"></path>
+<rect x="64" y="50" width="76" height="22" rx="10" ry="10"></rect>
+<text x="102" y="65">ensures</text>
+</g>
+<path d="M144 61a10 10 0 0 0 10 -10v-10a10 10 0 0 1 10 -10"></path>
+</g>
+<path d="M164 31h10"></path>
+<g>
+<path d="M174 31h0"></path>
+<path d="M202 31h0"></path>
+<rect x="174" y="20" width="28" height="22" rx="10" ry="10"></rect>
+<text x="188" y="35">:</text>
+</g>
+<path d="M202 31h10"></path>
+<path d="M212 31h10"></path>
+<g>
+<path d="M222 31h0"></path>
+<path d="M294 31h0"></path>
+<path d="M222 31h10"></path>
+<g>
+<path d="M232 31h0"></path>
+<path d="M284 31h0"></path>
+<rect x="232" y="20" width="52" height="22"></rect>
+<text x="258" y="35">expr</text>
+</g>
+<path d="M284 31h10"></path>
+<path d="M232 31a10 10 0 0 0 -10 10v0a10 10 0 0 0 10 10"></path>
+<g>
+<path d="M232 51h52"></path>
+</g>
+<path d="M284 51a10 10 0 0 0 10 -10v0a10 10 0 0 0 -10 -10"></path>
+</g>
+<path d="M294 31h10"></path>
+<path d="M 304 31 h 20 m -10 -10 v 20 m 10 -20 v 20"></path>
+</g>
+</svg>

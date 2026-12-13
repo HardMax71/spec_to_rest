@@ -1,55 +1,40 @@
 ---
-title: "IR canonicalization"
-description: "One IR defined in Isabelle, extracted to Scala, and the trust dimension built on it"
+title: "One expression language"
+description: "How sharing a datatype removes a translation boundary and leaves the important questions visible."
 ---
 
-Issue [#202](https://github.com/HardMax71/vowfox/issues/202) made the IR canonical. It is
-defined once, as a datatype family in Isabelle/HOL
-([`core/IR.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/core/IR.thy)),
-and `Code_Target_Scala` extracts it into
-[`SpecRestGenerated.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala),
-which the parser, code generator, test generator, and verifier all consume. There is no second
-hand-written IR to drift against the proof. (#202 first split the full input language and the verified
-subset into two ADTs; a later collapse merged them into the single `expr` the IR uses today.)
+Imagine maintaining two versions of `holds[copy]`. One is built by the parser and
+one is small enough to use in a proof. Before applying the theorem, we need a third
+piece of work. Show that converting the first version to the second preserves the
+lookup, including the case where the key is absent.
 
-## The subset as a projection
+## Remove a conversion
 
-Because the IR carries the full input language, the verified subset is a projection of it rather than
-a separate type. An extracted, verified function lowers an expression onto the subset, returning the
-lowered form when it succeeds and nothing when the expression falls outside. That is what makes "in
-the subset" a decision the proof owns rather than a list maintained by hand.
+A single family of constructors lets the parser and translator talk about the same
+expression. The [Isabelle IR](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/core/IR.thy)
+and its [Scala export](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/vowfox/ir/generated/VowfoxGenerated.scala)
+illustrate that choice. One representation can contain expressions that only some
+consumers know how to translate. Each consumer needs a visible way to decline.
 
-## Sound or best-effort
+## What can still change
 
-That projection drives a per-check trust label, the production trust boundary, on by default since
-[#192](https://github.com/HardMax71/vowfox/issues/192). A check is `Sound` when its expressions
-lower to the verified subset and `BestEffort` when they do not, and the two paths diverge sharply.
+A helper such as `mayBorrow(copy, reader)` can hide a guard. Expanding it before
+classification can expose a supported expression. It can also introduce a mistake
+if the substitution captures a name. Test a helper whose parameter has the same
+spelling as a binder at the call site.
 
-- A `Sound` check routes through the extracted translator: `ExpressionEncoder` hands each body to
-  `SpecRestGenerated.translate`, then `SmtTermBridge` carries the resulting SMT term to Z3. If the
-  extracted translator returns `None`, the check fails the translation rather than falling back.
-- A `BestEffort` check skips before it reaches a backend, recorded with category
-  `soundness_limitation`, so it can never be reported as verified.
+Similarly, rewriting a comprehension into a range operation may simplify a query.
+If the rewrite drops one endpoint, the theorem about the rewritten expression will
+still say exactly what it said before. We need a separate reason to trust the rewrite.
 
-The label shows where it matters: a `[sound]` or `[best-effort]` tag on the CLI line, a `"trust"`
-field per check in the JSON report, and exit code 4 when soundness skips are the only thing keeping a
-run from clean. The single ledger of what the verdicts actually rest on is the
-[TCB audit](/research/tcb_audit). And the classifier itself is extracted from Isabelle, so the line
-between sound and best-effort is drawn by the proof, not by hand.
+## Keep the evidence for each check
 
-## What lowers, and what does not
+[Dispatch](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/codegen/VerifierDispatch.thy)
+is another place where agreement matters. A precondition check asks for an example.
+A preservation check looks for a counterexample. Both may use the same source
+expression. The answer "satisfiable" has opposite implications for those two goals.
 
-| Shape                                                                                                       | Trust       |
-| ----------------------------------------------------------------------------------------------------------- | ----------- |
-| literals, identifiers, enum access, arithmetic, comparison, boolean ops, `let`, field access, `prime`, `pre` | sound       |
-| cardinality on an identifier, membership against an identifier                                              | sound       |
-| all four quantifier kinds over an enum or relation domain, multi-binding                                    | sound       |
-| a multi-field record update over an identifier base                                                         | sound       |
-| indexing a relation reference: `users[uid]`, `pre(orders)[id]`, `orders'[id]`                               | sound       |
-| indexing a non-relation base, set subset, calls, `if`, definite description, map and set-comprehension literals, constructors | best-effort |
-
-Issue [#210](https://github.com/HardMax71/vowfox/issues/210) widened the relation-indexing
-carrier so the three relation-reference shapes lower sound, which flipped the tamper-style operations
-in `auth_service` and `broken_url_shortener` from skipped to real Z3 verdicts. Every IR constructor
-also carries an optional source span, erased at the proof level since the soundness theorems never
-read it, so adding it cost only mechanical wildcard updates to the per-case lemmas.
+Keep the check kind, backend and outcome together. Make a missing translation
+distinguishable from an unsuccessful search. The [diagnostics guide](/pipelines/verification/diagnostics)
+shows how to read an individual result. The [trust audit](/research/tcb_audit)
+takes a wider view of the remaining obligations.

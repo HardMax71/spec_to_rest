@@ -1,76 +1,135 @@
 ---
-title: "Ruleset"
-description: "The design philosophy and the reasoning behind the M1-M10 rules; the live, code-anchored rules are in the reference"
+title: "Choosing an HTTP method"
+description: "What the shape of an operation tells us about reads, writes and the promises an HTTP method makes."
 ---
 
-The convention engine inherits Alchemy's central insight: a state-changing predicate is a write
-operation, and a fact is an integrity constraint. The engine carries that beyond the database to the
-whole stack, turning each spec element into one HTTP, schema, or validation artifact.
+Imagine a developer renames `ReturnCopy` to `CheckIn`. Should the request change?
+Probably not. Now imagine the developer changes what the operation does. Instead
+of ending the loan, it renews it for another week. We'd certainly want to review
+a route that still says `DELETE`.
 
-Five principles shape it. Every spec element maps to exactly one artifact, so an entity is a table, a
-mutation is a POST, PUT, or DELETE, a precondition is a validation check, and an invariant is a
-constraint. The mapping is deterministic, so the same spec always produces the same output with no
-heuristic guessing. Every decision is overridable through the `conventions` block. The abstract
-mapping (operation to HTTP method) is universal, while the concrete rendering, a Python class or a Go
-struct, varies by deployment profile. And where a choice is open it follows RFC 7231 and common REST
-practice rather than inventing semantics.
+Start with what the operation changes
+before looking at its name.
 
-The current rules, code-anchored and kept in sync with the classifier, live in
-[the convention engine reference](/design/convention-engine). This page is the reasoning behind them.
+## Is the caller asking to change anything?
 
-## Classifying an operation
+A reader looks up a copy. Here `copies` holds the library's records, one per
+physical book. The first line under `ensures` names the result. The next two
+say what stays the same.
 
-Each operation gets exactly one of ten rules, M1 through M10, decided by its effect on state and
-matched first to last. A mutation that introduces a new key is a `POST` (M1); a read is a `GET`
-(M2); a mutation that touches every field of an existing entity is a `PUT` (M3), and one that touches
-a subset is a `PATCH` (M4); removing a key is a `DELETE` (M5). The rest cover reads with more than
-three filters (M7), a catch-all state mutation that fits no other shape (M8), a batch mutation over a
-collection input (M9), and an operation named in a `transition` block, which becomes a `POST` to a
-verb sub-resource (M10). M6, nested resource creation under a parent, is reserved in the classifier
-but not yet emitted. The exact conditions and default paths are in the reference; the dispatch lives
-in `Classify.scala`.
+```spec
+ensures:
+  item = copies[copy]
+  copies' = copies
+  members' = members
+```
 
-The `PUT`-versus-`PATCH` line is the one that needs care, since it turns on field coverage rather than
-a keyword. If the `ensures` clause pins every field of the entity, it is a full replacement (`PUT`);
-if it pins a subset, or pins them all but some conditionally, it is a partial update (`PATCH`).
+`GET /copies/7` is a natural choice. Someone can follow a link to that page without
+borrowing the book. If visiting the page also placed a hold, a preview fetched by
+a messaging app could put someone in the queue.
 
-## Turning preconditions into error codes
+HTTP calls a method [safe](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.1) when the client isn't asking
+for a change. The server may still log a visit. That's a distinction we can lose
+if we just count writes. Think of a service that records every time a reader
+looks up a book. Is the counter there to help the library plan its budget, or
+does the reader spend one of a limited number of views?
 
-A `requires` clause becomes a guard with an HTTP status chosen by the shape of the check:
+The [shortener example](/research/spec_language_design/worked-examples#can-looking-something-up-change-it)
+poses exactly this problem. Resolving a link increments a counter. The author
+explicitly chooses `GET` for the redirect. To judge that choice, we'd need to
+know what the counter means to the caller.
 
-| Precondition                                       | Status |
-| -------------------------------------------------- | ------ |
-| existence, `id in orders`                          | 404    |
-| uniqueness, `email not in users`                   | 409    |
-| value or format, `total > 0`, `isValidURI(u)`      | 422    |
-| state-machine guard, `order.status = Draft`        | 409    |
+## What counts as a new resource?
 
-A conjunction generates the checks in order and returns the first failure. When more than one could
-apply, the most specific wins, with 404 ahead of 409 ahead of 422. So
-`id in orders and orders[id].status = Draft and total > 0` checks existence, then state, then value,
-and returns the first that fails.
+The desk can represent a loan by an entry keyed by copy number. To lend copy 7 to
+Ann, it adds a loan where there wasn't one before.
 
-## Entities and relations to schema
+```spec
+requires:
+  copy not in loans
+ensures:
+  loans' = pre(loans) + {copy -> loan}
+```
 
-An entity becomes a table, pluralized and snake_case, with a surrogate `BIGSERIAL` primary key and,
-unless overridden, `created_at` and `updated_at` timestamps. Fields become columns, and a `where`
-clause or a field invariant becomes a `CHECK`. Relations follow Alloy's multiplicity directly: `A ->
-one B` is a non-null foreign key, `A -> lone B` a nullable one, and `A -> some B` or `A -> set B` a
-junction table, with `some` adding an at-least-one constraint. The spec-type to column-type table is
-in [the reference](/design/convention-engine), which is also where the shipped target dialects are
-listed.
+This excerpt gives us two pieces of evidence. The key must be free, and the new
+relation contains the loan at that key. The update alone would also allow an
+overwrite. Taking the two together, we have a good reason to propose
+`POST /loans` and [`201 Created`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.2).
 
-## Three validation layers
+A reservation makes the choice harder. The new hold belongs to copy 7. We might
+post it to `/holds` and put the copy number in the request body. We might also
+post to `/copies/7/holds`. Both can add the same entry. To prefer the second we'd
+want evidence that clients identify a hold through its parent copy. A reference
+to a copy somewhere in the record is weak evidence. The hold refers to a reader
+too.
 
-Validation lands at the layer that can afford it. Anything checkable without the database, the type,
-length, format, range, and required-field checks, runs at the HTTP edge before any logic, and its
-failures aggregate into a single 422. Anything that needs current state, an existence check, a
-state-machine guard, a cross-field or cross-entity rule, runs in the application inside the
-operation's transaction, evaluated in order and returning on the first failure. Database constraints
-(`CHECK`, `UNIQUE`, foreign keys) are the last line: they catch what a race or a direct write slips
-past the first two. The application never treats a database error as the user-facing one, since those
-messages are not readable.
+## Replace, edit or remove?
 
-Responses use a consistent envelope, `{ "data": ..., "meta": { request_id, timestamp } }`, and an
-error carries a `code`, a `message`, and per-field `details`. Worked output for real specs is on the
-[output examples](/research/convention_engine/output-examples) page.
+When a branch corrects the shelf location on a copy, it expects the borrower
+and any hold to survive. [`PATCH`](https://www.rfc-editor.org/rfc/rfc5789.html#section-2) lets a client send a
+set of changes. [`PUT`](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.3.4) asks the server to create or
+replace the state of the resource at the given address.
+
+A record update makes the author's intent fairly easy to read.
+
+```spec
+item = pre(copies)[copy] with { borrower = none }
+```
+
+On return, this keeps every other field, including `held_for`. A partial update
+is a reasonable first guess. Counting fields can help us spot a possible full
+replacement, but even a rule that mentions every field might just copy some
+values from the old record. What matters for `PUT` is what the client supplies
+and what the server promises to replace.
+
+In a list of active loans, the same visit to the desk looks different.
+
+```spec
+loans' = loans - {copy}
+copy not in loans'
+```
+
+The first line specifies the whole result. The second spells out a consequence.
+It also gives a pattern matcher an easy way to spot a deletion. A good test of
+a convention is to remove a logically redundant line and see whether the proposed
+interface changes. We'll try that in the [worked comparison](/research/convention_engine/output-examples).
+
+## When several rules fit
+
+Suppose a van delivers twenty books to another branch. Checking them in might
+create a delivery record, change the status of each copy and remove twenty loans.
+The number of records that changed won't tell us whether the driver submitted
+one delivery or twenty independent returns.
+
+We can make the choice repeatable by giving the rules an order. A named transition
+gives us a reason to keep the action visible. A recognized deletion or creation
+takes priority over the clue that an input is a collection. In a read, several
+optional filters can suggest a search without changing the method. The
+[decision table](/design/convention-engine#operation-classification-m1-m10)
+gives the exact order and the patterns the classifier recognizes.
+
+A fixed order lets us explain why the engine picked a particular method. The next
+question is whether the resulting routes work *together*. Three individually
+reasonable suggestions for the library can give the scanner three indistinguishable
+requests.
+
+## What should a refusal look like?
+
+Ann tries to borrow a copy that Ben has reserved. The condition that stops her
+helps explain the refusal, but it doesn't choose the entire response.
+
+| What the desk learns | One possible response | What the client can do |
+| --- | --- | --- |
+| The branch has no copy 7. | [`404 Not Found`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.5) | Check the barcode. |
+| Copy 7 is on hold for someone else. | [`409 Conflict`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.10) | Try another copy. |
+| The request is well formed but asks for a negative renewal period. | [`422 Unprocessable Content`](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.21) | Correct the period. |
+
+These are choices for a branch API. If both the copy and the reader are unknown,
+which problem should the scanner display first? Reordering two lines of `requires`
+leaves the set of valid checkouts unchanged. It would be surprising if that edit
+also changed the public error policy.
+
+To evaluate a proposed mapping, we'd try requests that break two conditions at
+once, compare the replies and check that a refusal leaves the loans and holds
+untouched. The [two versions of the library](/research/convention_engine/output-examples)
+give us concrete requests to start with.

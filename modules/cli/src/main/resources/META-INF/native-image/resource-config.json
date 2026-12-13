@@ -15,7 +15,11 @@
   }, {
     "pattern":"\\Qorg/slf4j/impl/StaticLoggerBinder.class\\E"
   }, {
-    "pattern":"\\Qspecrest/parser/preamble.spec\\E"
+    "pattern":"\\Qvowfox/parser/preamble.spec\\E"
+  }, {
+    "pattern":"vowfox/synth/.*"
+  }, {
+    "pattern":"models/util/.*\\.als"
   }, {
     "pattern":"templates/.*\\.hbs"
   }, {

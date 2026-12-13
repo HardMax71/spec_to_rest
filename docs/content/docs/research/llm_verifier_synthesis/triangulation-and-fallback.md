@@ -1,76 +1,52 @@
 ---
-title: "Triangulation and fallback"
-description: "What the pipeline takes from Clover, and the graduated fallback when synthesis fails"
+title: "When the proof stalls"
+description: "How to tell a weak specification, a bad candidate and an unfinished proof apart."
 ---
 
-## What the pipeline takes from Clover
+A verified `Borrow` deletes Ben's loan. Where would you look first?
 
-Clover (Stanford, 2023) is the source of the closed-loop pattern this pipeline uses: generate code,
-check it against a formal contract, feed the failures back. Clover's broader idea is triangulation
-across three artifacts, the code, the formal annotations, and a natural-language docstring,
-cross-checked in every direction so that an error one check would miss shows up in another.
+If the contract says only that Ann now has copy 7, the candidate could satisfy every
+clause. Retrying with a better model might produce a kinder implementation. The next
+regeneration could lose Ben's loan again.
 
-The pipeline takes two things from it and leaves the rest. One of the three artifacts is ground
-truth: the annotations are the spec's `requires` and `ensures`, not something the model wrote, so
-there is nothing to second-guess about them. And the hard gate is the Dafny verification, Clover's
-code-against-annotations check, the one step that gives mathematical certainty rather than an LLM's
-opinion. Beside it runs the diff-checker, which confirms the model returned the contract it was given
-instead of a weakened one.
+## Compare three accounts
 
-Clover's other checks, the docstring-against-annotation and code-against-docstring comparisons, are
-LLM-judged heuristics, and they are not built here. The verification and the diff-check are the
-consistency the pipeline actually enforces. A generated docstring that disagreed with the code would
-be a useful warning, but it is not certainty, so it is not what ships.
+Write down the policy in the librarian's words, the formal contract and a short history
+with the expected result. Have someone read the history without seeing the proposed
+implementation. Ask them who still has copy 8.
 
-## The fallback ladder
+| Observation | Next question |
+| --- | --- |
+| A proof passes, but the history fails on the model | Does the contract protect unrelated loans? |
+| The history passes, but verification fails | Is there another input, or does the prover need a lemma? |
+| The method passes both checks, but the service fails | Did the adapter read and save the right state? |
 
-A CEGIS run has a budget, and budgets run out. When one does without a verified body,
-[`FallbackOrchestrator`](https://github.com/HardMax71/vowfox/blob/main/modules/synth/src/main/scala/specrest/synth/FallbackOrchestrator.scala) does not give up; it walks a plan of strategy-and-model combinations and, only
-if all of them fail, emits something compilable.
+Three accounts copied from the same translation error can agree. Independence matters.
+The original example should come from someone who knows the policy.
+
+## Spend another attempt deliberately
+
+A syntax mistake calls for a local correction. A difficult quantified obligation may
+need a proof hint. A candidate that picked the wrong data representation might benefit
+from planning the update before writing it. A more capable model is another option
+when the cost and disclosure rules allow it.
 
 ```mermaid
 flowchart TD
-  CEGIS["CEGIS loop<br/>up to 8 iterations"] -->|"fail"| L1["L1: retry with a new strategy<br/>ZeroShot, then ChainOfThought, then PlanThenImplement"]
-  L1 -->|"fail"| L3["L3: escalate the model"]
-  L3 -->|"fail"| L4["L4: skeleton with TODOs<br/>compiles, not verified"]
-  L4 --> L5["L5: synthesis report"]
+  U["Unproved obligation"] --> C{"Policy clear?"}
+  C -->|no| H["Ask the spec author"]
+  C -->|yes| R{"Useful retry left?"}
+  R -->|yes| P["Change one thing and recheck"]
+  R -->|no| S["Save failure for review"]
 ```
 
-The plan varies the prompt strategy first (L1), since a fresh framing is the cheapest thing to try,
-then escalates to a stronger model (L3). If no combination verifies, L4 emits a skeleton: the right
-signature and types, with the unmet postconditions and the verifier's errors left as TODO comments,
-so the build still produces something a person can finish. L5 is the report.
+Splitting the operation into smaller methods is tempting. Each helper also needs a
+contract strong enough for its caller. The [decomposition study](/research/compositional_synthesis_findings)
+explains how to test whether that extra work pays off.
 
-## The level that is not there
+## What a stopped run should leave behind
 
-The numbering skips L2 on purpose. The original design had a decomposition level between the retries
-and the model escalation: when a complex operation fails as a whole, ask the model to split it into
-sub-methods, verify each, and compose them. It was never shipped, and that is a decision of record
-([#227](https://github.com/HardMax71/vowfox/issues/227)) rather than an oversight. The
-[compositional synthesis findings](/research/compositional_synthesis_findings) lay out the evidence:
-LLMs hit a verification ceiling around 7% on multi-function Dafny, sampling more candidates does not
-move it, and the dominant failure is exactly the contract-fragility-under-composition a
-decompose-and-recompose strategy produces. For the URL shortener's three synthesized operations, that
-ceiling works out to well under one operation per spec that L2 would rescue. The effort went instead
-to hint-augmentation, the reactive repair hints on the
-[prompts](/research/llm_verifier_synthesis/prompts) page, which lifts the rate on the monolithic case
-the pipeline already handles.
-
-## The report
-
-Every run ends in a report. Each operation is marked verified or fallen through to a
-skeleton, with its iteration count. It is the one place that states plainly which operations a person
-still has to finish.
-
-```text
-Service: UrlShortener
-
-  Shorten ....... VERIFIED      (3 iterations)
-  Resolve ....... VERIFIED      (2 iterations)
-  ListAll ....... VERIFIED      (1 iteration)
-```
-
-An operation that exhausts the ladder shows `SKELETON` instead of `VERIFIED`, which is the signal
-that it compiled but was not proved and needs a hand. The per-operation cost and timing that the
-report also carries are covered on the [cost and security](/research/llm_verifier_synthesis/cost-and-security)
-page.
+Keep the original contract, the failed obligation, the attempts and the cost. Mark a
+placeholder as unfinished even if it builds. A method that stops immediately offers
+no successful loan. The [fallback reference](/synth/compile-and-fallback) describes the
+choices available when generating a project.

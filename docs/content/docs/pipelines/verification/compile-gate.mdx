@@ -1,53 +1,51 @@
 ---
-title: Verify-as-gate
-description: Running verification as a pre-codegen gate in compile, the --ignore-verify escape hatch, and the gate's exit codes.
+title: Verification before generation
+description: Learn which failures stop compilation and how to inspect a proposed project safely.
 ---
 
-## Verify-as-gate in `compile`
+Suppose you already have a generated library service. You remove the membership
+requirement from `Borrow` and compile again. The preservation check fails.
+The compiler stops before writing the new project, so you can still inspect
+the previous output.
 
-`vowfox compile` runs the verification engine as a pre-codegen gate. If any check
-reports a failure, `compile` exits non-zero and writes no files, the output directory stays
-untouched (not even created). For a deployment profile that claims "verified correct", the
-gate is the guarantee that what ships matches what was checked.
-
-The gate shares one code path with `vowfox verify`: same `Consistency.runConsistencyChecks`
-call, same diagnostic reporter, same exit-code mapping (0 / 1 / 2 / 3). A spec that `verify`
-exits `1` on will make `compile` exit `1` before any emit runs. A spec that `verify` clears
-(`exit 0`) compiles normally.
-
-### Escape hatch
-
-When you need to emit code against a spec that doesn't (yet) pass verification (active
-debugging, a known translator-coverage gap, a demo on a counterexample spec), pass
-`--ignore-verify`:
+## Check the contract first
 
 ```bash
-$ vowfox compile --ignore-verify --out /tmp/out fixtures/spec/unsat_invariants.spec
-WARN proceeding without verification (--ignore-verify)
-OK wrote 26 files to /tmp/out
+vowfox check library-loans.spec
+vowfox verify --explain library-loans.spec
+vowfox compile --framework fastapi --db sqlite --out library --dry-run library-loans.spec
 ```
 
-The warning prints on every `--ignore-verify` run; the flag is conspicuous by design, not a
-silent passthrough.
+Each command answers a different question. `check` runs structural lints.
+`verify` looks for contradictions and counterexamples. `compile` validates the
+input for generation, including route and security checks, then runs the
+verification gate before generating files. The gate does not run every lint
+from `check`. Keep both steps in CI.
 
-### Gate defaults and tuning
+The preview shows which files would change. Omit `--dry-run` to write them.
+A passing gate still leaves work for the target compiler, the database and
+[tests against the running server](/pipelines/test-generation).
 
-The gate uses verify's defaults: 30 s per-check timeout, Alloy scope 5, host-CPU parallelism.
-There are no `--timeout` / `--parallel` / `--alloy-scope` flags on `compile` today. If the
-defaults don't fit your spec, run `vowfox verify --timeout X --parallel N <spec>` first
-to confirm green, then `vowfox compile --ignore-verify <spec>`. File an issue if the
-pattern comes up often and the gate deserves its own tuning knobs.
+## When the gate stops
 
-### Exit codes
+A counterexample or an unknown result stops compilation with exit code 1.
+Translation limits, backend problems and trust limits have [distinct exit
+codes](/cli#exit-codes). Run `verify --json-out report.json` on the same input
+to see which checks failed or were skipped.
 
-The gate inherits verify's contract unchanged:
+The gate uses the default verification configuration. `compile` has no overrides
+for timeout, parallelism or Alloy scope. If a separate run succeeds with more
+time, that setting does not carry over to the next compile.
 
-| Code | Meaning                                                                 |
-| ---: | ----------------------------------------------------------------------- |
-|    0 | Gate passed. Codegen ran; files written.                                |
-|    1 | One or more checks reported `unsat` or `unknown`. No files written.     |
-|    2 | Translator coverage gap (Skipped checks with `TranslatorLimitation`).   |
-|    3 | Backend error (Z3 / Alloy crash or setup failure).                      |
+## Inspect output from a failing spec
 
-A spec that exits `2` blocks codegen because the gate cannot prove the spec correct; use
-`--ignore-verify` if you accept the coverage gap.
+To investigate a generator in isolation, choose a separate output directory
+and explicitly bypass verification.
+
+```bash
+vowfox compile --ignore-verify --out scratch library-loans.spec
+```
+
+The compiler warns about the bypass. The resulting files carry no evidence of
+a passing gate. Keep them out of the release path. The flag cannot fix parsing
+errors, invalid routes or failures later in generation.

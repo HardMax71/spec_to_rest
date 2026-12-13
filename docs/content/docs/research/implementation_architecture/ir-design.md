@@ -1,68 +1,48 @@
 ---
-title: "IR design"
-description: "The intermediate representation the compiler is built around"
+title: "One representation of the rule"
+description: "How to keep the parser, solver and code generators talking about the same expression."
 ---
 
-The IR is not a data structure the compiler authors maintain by hand; it is generated. The spec's
-abstract syntax is defined once as a family of datatypes in Isabelle/HOL
-([`core/IR.thy`](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/SpecRest/core/IR.thy)),
-and `Code_Target_Scala` extracts it, together with the verified `translate`, `eval`, and `smt_eval`
-functions, into
-[`SpecRestGenerated.scala`](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/specrest/ir/generated/SpecRestGenerated.scala).
-So the IR the compiler pattern-matches on is the one the [soundness
-proof](/research/translator_soundness/theorem) reasons about, the same datatype, not a hand-written copy that
-could drift away from it. That is the whole design decision; everything else follows from it.
+In `holds[copy] = reader`, is `reader` a parameter, a name in a record or just a
+string? Each downstream tool needs to give the same answer. Reconstructing the meaning
+from source text at every stage would multiply the opportunities to disagree.
 
-## The extracted ADT
+## Keep the expression, carry its location
 
-What comes out is plain Scala 3: sealed hierarchies of `final case class`es, one per syntactic form.
+A useful intermediate representation (IR) has a node for equality with two children.
+The first is an index into `holds` by `copy`. The second refers to `reader`. We also
+want to know where the author wrote each part, so a failed translation can point to
+the offending lookup.
 
-```scala
-sealed abstract class expr
-final case class BinaryOpF(a: bin_op, b: expr, c: expr, d: Option[span_t]) extends expr
-final case class FieldAccessF(a: expr, b: String, c: Option[span_t])       extends expr
-final case class IndexF(a: expr, b: expr, c: Option[span_t])               extends expr
-final case class CallF(a: expr, b: List[expr], c: Option[span_t])          extends expr
-final case class PrimeF(a: expr, b: Option[span_t])                        extends expr
-final case class IdentifierF(a: String, b: Option[span_t])                 extends expr
-final case class IntLitF(a: BigInt, b: Option[span_t])                     extends expr
-// ...around two dozen more variants
+```mermaid
+flowchart TD
+  E["Equality"] --> I["Index"]
+  E --> R["reader"]
+  I --> H["holds"]
+  I --> C["copy"]
 ```
 
-Two things stand out, and both are consequences of extraction rather than choices. The constructor
-names carry an `F` suffix, a leftover from collapsing the old `expr` and `expr_full` types into one.
-And the fields are positional, `a`, `b`, `c`, `d`, because that is how Isabelle's extractor names
-them: a `BinaryOpF`'s operands are `.b` and `.c`, not `.left` and `.right`. The file is generated and
-never hand-edited, so where a field genuinely needs a readable accessor, a named selector is added on
-the Isabelle side and re-extracted. Every node also carries an `Option[span_t]`, its source span, so a
-verifier or lint diagnostic can point back at the exact place in the spec text.
+The tree alone cannot establish that `copy` has the right type or that the map contains
+it. Preserve those questions for checks that know the declarations and surrounding
+conditions. A precise shape makes those checks easier to write.
 
-## Immutable, annotated from outside
+## Keep the proof close to the data
 
-Because the source is Isabelle, the extracted classes are immutable; nothing mutates an IR node in
-place. That rules out the tempting shortcut of having the convention engine stamp an HTTP method onto
-an `OperationDeclFull` directly. Instead the convention and profile decisions live in a
-[separate layer](/research/convention_engine/ruleset) that wraps the IR rather than editing it, which
-keeps the pre-convention IR available for comparison and leaves the verified core untouched.
+One risk in using a proof assistant is that a handwritten copy of the proof's input
+language drifts away from the compiler. An alternative is to define the expression
+constructors with the proof and export them for use by the compiler.
+[The Isabelle definitions](https://github.com/HardMax71/vowfox/blob/main/proofs/isabelle/Vowfox/core/IR.thy)
+show what that looks like. The [translation theorem](/research/translator_soundness/theorem)
+explains exactly what sharing the representation buys us.
 
-## Traversal by exhaustive match
+Generated types can have awkward field names. Keep readable accessors close to the
+definition. Avoid catch-all matches where a new case should force a decision. For
+interchange, [explicit codecs](https://github.com/HardMax71/vowfox/blob/main/modules/ir/src/main/scala/vowfox/ir/Serialize.scala)
+give us a place to test field order and backwards compatibility.
 
-Traversal is a Scala 3 `match` on the sealed type, and because the hierarchy is sealed the compiler
-rejects a match that forgets a case, the guarantee that matters most when there are two dozen
-expression variants to handle.
+## Keep target choices separate
 
-```scala
-def render(e: expr): String = e match
-  case BinaryOpF(op, l, r, _)  => s"(${render(l)} ${symbol(op)} ${render(r)})"
-  case FieldAccessF(obj, f, _) => s"${render(obj)}.$f"
-  case IndexF(rel, k, _)       => s"${render(rel)}[${render(k)}]"
-  case PrimeF(inner, _)        => s"${render(inner)}'"
-  case IdentifierF(name, _)    => name
-  case IntLitF(n, _)           => n.toString
-  // every remaining variant, or it does not compile
-```
-
-Matching also sidesteps the positional-field awkwardness: the operands are bound by position and
-given readable local names, so a traversal reads cleanly even though the fields are `a` and `b`
-underneath. For storage and the parser goldens, the IR serializes to JSON through circe's
-`Mirror`-based derivation.
+An HTTP path belongs to a later decision about how to expose the operation. Attaching
+a single framework's route to the meaning of equality would make it harder to reuse
+the model for another target. Carry the original input alongside the derived choices.
+Then [test the two stages separately](/research/implementation_architecture/compiler-testing).

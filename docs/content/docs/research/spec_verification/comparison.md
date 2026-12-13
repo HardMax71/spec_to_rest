@@ -1,56 +1,44 @@
 ---
-title: "How it compares"
-description: "The verification engine against TLA+, Alloy, and other spec checkers"
+title: "States, traces and programs"
+description: "Match the scope of the verification claim to the evidence a tool can produce."
 ---
 
-The engine settled on two solvers, Z3 and Alloy. That pairing is a choice out of a crowded field of
-spec checkers, and the reasons it left the others out are as telling as the two it kept.
+"Ben can borrow copy 7" can mean at least three things. The rules permit a loan to Ben.
+Starting from today's queue there is a way for him to get it. Or every fair execution
+eventually lends it to him. Each reading needs a different argument.
 
-## Alloy
+## Find a state
 
-Alloy is the natural fit for the relational half of the work, and it is the one picked for it. Its
-sigs and relations mirror the spec's entities, relations, and multiplicities almost one to one, so
-the translation is short, and transitive closure, relational composition, and set operations are
-native rather than encoded. The Kodkod engine compiles all of that to SAT, and the small-scope
-hypothesis, that most bugs surface in small instances, makes bounded search a sound bet. The price is
-that Alloy is weak exactly where Z3 is strong: no real string theory, integers only at a bounded
-bitwidth, and no proof beyond the scope it searched. That division is the reason the engine runs
-both, Alloy for the relational and reachability questions, Z3 for arithmetic, strings, and the
-first-order proofs.
+[Z3](https://microsoft.github.io/z3guide/) has theories for arithmetic, arrays, strings
+and other values. An encoding can use an array for a map and a separate predicate for
+which keys are present. A missing key and a key associated with zero must stay distinct.
 
-## The TLA+ family
+[Alloy](https://alloytools.org/about.html) makes it convenient to describe the relation
+between copies and borrowers directly. A small scope can already expose two borrowers
+for the same copy. For a negative result, record the bounds, including the integer
+bit width. The tools overlap. Both can represent many of the same examples.
 
-TLA+ is the obvious thing to reach for on temporal properties, and three tools check it: TLC
-enumerates the state space explicitly (and has found real bugs in S3, DynamoDB, and EBS at AWS),
-Apalache checks it symbolically through Z3 to dodge state explosion, and Quint wraps TLA+ in a
-friendlier syntax. They are genuinely good at liveness and fairness, which Alloy only approximates.
-The engine still does not use them, because adopting TLA+ means a second specification language, a JVM
-subprocess, and the state-explosion tax, for temporal needs this stage meets with Alloy's bounded
-search. So TLA+ stays the considered-and-declined option rather than a dependency; if the temporal
-demands outgrow bounded checking, this is the family to revisit.
+## Find a history
 
-## Dafny
+Start with Ann's loan and Ben's hold. Enumerate possible returns, cancellations and
+borrows. What rules keep another reader from going first? What if Ann never returns
+the book?
 
-Dafny is a deductive verifier: Z3 underneath, but proving pre- and postconditions for all inputs
-rather than searching a bounded space, and compiling the verified code to several languages. It does
-not verify specs here, that is Z3 and Alloy's job, but it is not absent from the project either. It
-is the backend of the [synthesis loop](/research/llm_verifier_synthesis/cegis-loop), where a
-generated operation body is proved against its contract before it ships. The boundary is worth
-keeping straight: specs are model-checked with Z3 and Alloy; synthesized implementations are
-deductively verified with Dafny.
+[TLC](https://lamport.azurewebsites.net/tla/tools.html) explores states of a configured
+TLA+ model. [Apalache](https://apalache-mc.org/docs/apalache/index.html) offers symbolic
+checking, including bounded searches. [Quint](https://quint-lang.org/docs/lang) is
+another language for writing state machines. [Alloy 6](https://alloytools.org/alloy6.html)
+also supports temporal models and can check unbounded time with finite object scopes.
+Tool support alone leaves the author responsible for the initial condition, transitions
+and fairness assumptions.
 
-## The niche checkers
+## Check a particular program
 
-Two more come up and get ruled out on domain rather than capability. Spin is excellent for concurrent
-protocols expressed in Promela, and NuSMV and nuXmv are built for hardware-like finite-state systems
-and branching-time CTL. Neither maps cleanly onto a REST service's data model, strings, and
-per-operation contracts, so translating a spec into either would be a fight against the tool. They are
-the right instruments for a different problem.
+Once we have a body for `Borrow`, [Dafny](https://dafny.org/dafny/OnlineTutorial/guide)
+can ask whether every admitted call satisfies its contract. Even a proof for every
+call doesn't schedule the next one. A priority policy can keep Ann from jumping the
+queue without making Ben visit the desk.
 
-| Tool                   | Best at                             | Role here                                       |
-| ---------------------- | ----------------------------------- | ----------------------------------------------- |
-| Z3                     | first-order SMT                     | core: preservation, satisfiability, diagnostics |
-| Alloy 6                | relational and bounded reachability | sets, relations, pragmatic temporal             |
-| Dafny                  | unbounded deductive proof           | synthesis backend, not spec verification        |
-| TLC / Apalache / Quint | temporal logic over TLA+            | considered, not adopted                         |
-| Spin, NuSMV / nuXmv    | concurrent protocols, finite-state CTL | wrong domain for REST specs                  |
+For the scope of the generated queries see [verification](/pipelines/verification).
+The [synthesis walkthrough](/research/llm_verifier_synthesis/walkthrough) shows the
+different evidence we can get from a method proof.

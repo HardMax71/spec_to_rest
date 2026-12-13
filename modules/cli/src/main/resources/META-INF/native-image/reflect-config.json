@@ -84,7 +84,7 @@
   "queryAllDeclaredMethods":true
 },
 {
-  "name":"specrest.codegen.Templates$",
+  "name":"vowfox.codegen.Templates$",
   "fields":[{"name":"pythonFastapiPostgres$lzy1"}]
 },
 {

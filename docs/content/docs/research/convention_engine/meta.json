@@ -1,10 +1,10 @@
 {
   "title": "Convention engine",
   "pages": [
+    "comparison",
     "ruleset",
-    "overrides",
     "output-examples",
-    "edge-cases",
-    "comparison"
+    "overrides",
+    "edge-cases"
   ]
 }

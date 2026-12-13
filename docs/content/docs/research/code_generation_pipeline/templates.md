@@ -1,69 +1,40 @@
 ---
-title: "Template architecture"
-description: "How the Handlebars templates and the per-target Scala turn the IR into a project"
+title: "What should a template decide?"
+description: "Keep the decision to expose a loan separate from how a framework spells the route."
 ---
 
-The emitter is Handlebars, not a Python template engine, because codegen lives on the JVM beside the
-parser and the verifier. jknack's Handlebars-Java runs in-process with no sidecar:
-[`Engine`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/Engine.scala)
-compiles a `.hbs` source inline and applies it to a context object, with a couple of custom helpers
-(`snake_case`, `join`) registered next to the library's string helpers.
+To look up a loan, an Express handler reads `/loans/:copy`. FastAPI uses
+`/loans/{copy}`. Both need to know that `copy` identifies a loan and that an empty
+result means the loan wasn't found. Which part of the compiler should decide each fact?
 
-## The template tree
+## Decide once when the meaning is shared
 
-Templates sit under `modules/codegen/src/main/resources/templates/<language>/<framework>/`, one tree per target, each file a `.hbs` named after the output it renders:
+The [convention engine](/research/convention_engine/ruleset) has the context to choose
+the resource, method, parameter and response. Give the renderer that decision in a
+form it can inspect. If each target infers the method from the operation name, a rename
+can turn a read into a write on one platform.
 
-```text
-templates/
-├── python/fastapi/   main.py, config.py, database.py, app/{redaction,pagination}.py,
-│                     schemas/entity.py, routers/entity.py, services/entity.py
-├── go/chi/           cmd/, internal/{models,handlers,auth}, migrations/
-└── ts/express/       src/{index,app,config}.ts, src/{routes,services,schemas}/entity.ts,
-                      src/middleware/{error,validate,auth}.ts
-```
+The framework still owns some real decisions. A path parameter arrives as text in
+Express. The handler needs to convert it before issuing a query. A FastAPI type
+annotation can perform that conversion. An abstract instruction to "emit parameter"
+would hide the error path. Each target needs to decide how conversion failures reach
+the client and test that choice.
 
-There is no JSON manifest. Each target's file list is Scala:
-[`TsTemplates`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/TsTemplates.scala)
-and its Go and Python siblings load every `.hbs` by name into a typed record, so a missing or renamed
-template is a compile error, not a runtime surprise. The `entity`-named templates (`routers/entity`,
-`services/entity`, `schemas/entity`) render once per entity; the rest render once per service.
+## Draw the boundary through one file
 
-## What a template renders against
+Take a router. Its imports depend on the operations in the service. Its registration
+syntax depends on the framework. Its indentation depends on the language. A practical
+division of work is to prepare the list of routes and imports in code, then let a
+[Handlebars template](https://github.com/jknack/handlebars.java) lay out the source.
 
-The context is the IR with the convention engine's decisions folded in: every operation arrives
-carrying its endpoint (method, path, status), and an `OperationContext` precomputes what each file
-needs, the imports, the operations grouped by entity, the auth dependencies, so a template reads them
-directly rather than recomputing. The head of the FastAPI router template:
+That choice has a cost. A typed record helps the code that constructs it. A misspelled
+field in a template or a missing resource can still survive compilation of the generator.
+Render a small project, compare the emitted text and build the result with its native
+tools. Each check can catch an error the others miss.
 
-```handlebars
-{{#each routerImports.stdlibImports}}
-from {{this.module}} import {{join this.names ", "}}
-{{/each}}
-from fastapi import APIRouter{{#if routerImports.needsHttpException}}, HTTPException{{/if}}
-{{#if routerImports.authDeps.length}}
-from app.security import {{join routerImports.authDeps ", "}}
-{{/if}}
-router = APIRouter(tags=["{{snake_case entity.entityName}}"])
-```
+## When a template isn't enough
 
-Those decisions come from the convention engine once and feed every target, so a new convention rule
-changes one place and all three targets inherit it.
-
-## The synthesized kernel
-
-When an operation is synthesized, its verified Dafny body is compiled and dropped in as a kernel
-rather than inlined into a template.
-[`DafnyKernel`](https://github.com/HardMax71/vowfox/blob/main/modules/codegen/src/main/scala/specrest/codegen/DafnyKernel.scala)
-places the translated module, and the templates emit a thin adapter (`dafnyKernel/adapter`, plus a
-copy script on the TypeScript target) that converts between the kernel's types and the service's. How
-the body gets verified and compiled is the
-[synthesis subsection](/research/llm_verifier_synthesis/cegis-loop); here it is just another file the
-service imports.
-
-## Keeping templates honest
-
-Three gates catch template rot. Golden tests render each target for the canonical fixtures and diff
-against checked-in output, so any change that alters a byte gets reviewed. A compilation gate runs the
-generated project through the target's own tools, `ruff` and `mypy`, `go build` and `go vet`, `tsc
---noEmit`. And the conformance suite runs the generated service against its spec. A template that
-emits code which does not lint, compile, or conform fails CI.
+If `Borrow` is implemented by a verified method, the service must construct the input
+state, call the method and persist its result. A well-formed call site can still read
+the wrong copy. The boundary needs its own [behavioral tests](/research/test_generation/strategy).
+Keep this code small enough that a reader can trace an individual field across it.

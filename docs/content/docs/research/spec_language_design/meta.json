@@ -2,11 +2,11 @@
   "title": "Spec language foundations",
   "pages": [
     "survey",
-    "grammar",
-    "semantics",
-    "worked-examples",
+    "comparison",
     "type-system",
-    "developer-experience",
-    "comparison"
+    "semantics",
+    "grammar",
+    "worked-examples",
+    "developer-experience"
   ]
 }

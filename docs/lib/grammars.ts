@@ -30,7 +30,7 @@ export const antlr4Grammar: LanguageRegistration = {
 export const specGrammar: LanguageRegistration = {
   name: "spec",
   scopeName: "source.spec",
-  aliases: ["specrest"],
+  aliases: ["vowfox"],
   patterns: [
     { name: "comment.line.double-slash.spec", match: "//.*$" },
     { name: "comment.block.spec", begin: "/\\*", end: "\\*/" },

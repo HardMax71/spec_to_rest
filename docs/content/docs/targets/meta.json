@@ -1,8 +1,9 @@
 {
   "title": "Deployment Targets",
+  "defaultOpen": false,
   "pages": [
-    "python",
-    "go",
-    "ts"
+    "fastapi",
+    "chi",
+    "express"
   ]
 }

@@ -1,40 +1,55 @@
 ---
-title: "Strategy"
-description: "The three test layers and why there are three"
+title: "From a rule to a test"
+description: "How can a test tell whether Ben really gets the next loan?"
 ---
 
-A spec gives three different things to check, so the generator emits three layers of tests, each
-aimed at a class of defect the others miss. Together they carry conformance from "the API has the
-right shape" to "the API keeps its contract across a run."
+Ann has copy 7. Ben has reserved it. Ann returns it, then tries to borrow it again.
+Both libraries in the [opening example](/research/prior_art_and_rationale) can accept
+the same JSON. Only the priority library should turn her away.
+
+## Give the test an independent expectation
+
+Before sending a request, write down the model state. For this test it is enough to
+remember two facts about copy 7, its current borrower and the holder of its reservation.
+Apply the [reservation rules](/examples/library.spec) to predict the next decision.
+
+| Request | Loan after the request | Hold after the request |
+| --- | --- | --- |
+| Ann borrows | Ann | None |
+| Ben reserves | Ann | Ben |
+| Ann returns | None | Ben |
+| Ann tries again and is refused | None | Ben |
+| Ben borrows | Ben | None |
+
+The fourth row needs special care. A precondition describes when an operation is
+allowed. It doesn't by itself specify the HTTP error or guarantee that a rejected
+request leaves the database alone. To test that stronger API policy, state it explicitly
+and observe the state after the refusal.
+
+## Decide what to observe
 
 ```mermaid
 flowchart TD
-  Spec["Formal specification<br/>entities, state, operations,<br/>requires / ensures, invariants"]
-  Spec --> L1["Layer 1: structural<br/>Schemathesis over the OpenAPI"]
-  Spec --> L2["Layer 2: behavioral<br/>Hypothesis property tests"]
-  Spec --> L3["Layer 3: stateful<br/>Hypothesis state machine"]
-  L1 --> Runner["Conformance runner<br/>compose up, seed, test, report, down"]
-  L2 --> Runner
-  L3 --> Runner
+  A["Known starting state"] --> M["Predict with the model"]
+  A --> S["Send a request to the service"]
+  M --> C["Compare outcomes"]
+  S --> O["Observe response and state"]
+  O --> C
+  C -->|agreement| N["Try the next request"]
+  C -->|difference| R["Shrink and replay"]
 ```
 
-The structural layer comes first because it is the cheapest signal. Schemathesis fuzzes the generated
-OpenAPI surface, throwing malformed and boundary inputs at every endpoint and checking that the
-response is a declared status with a schema-valid body. It proves the API has the right shape, not
-the right values. The behavioral layer takes that on: from each operation's `requires` and `ensures`
-it builds Hypothesis property tests that drive one operation and assert its postcondition, so a single
-call is held to its contract. What that still cannot see is a sequence of calls drifting off the
-invariants, and the stateful layer is the sequence test, a Hypothesis state machine that drives
-operation orderings against a model of the spec's state and checks the global invariants after each
-step. Each layer is aimed at exactly what the one before it cannot reach.
+A response can say "success" after writing the wrong row. Follow it with a lookup.
+A lookup that reads the same faulty cache may hide the bug. A separate state view
+can help, provided we understand what it observes. If we always take the next expected
+state from the server we can absorb yesterday's mistake into today's prediction.
 
-The three layers hold for every target; only the tools change, Schemathesis and Hypothesis on Python,
-Vitest and fast-check on TypeScript, `go test` and rapid on Go. The exact files each layer emits, and
-the conformance runner that stands the service up and runs them, are on the
-[test-generation pipeline](/pipelines/test-generation) page.
+## Make failures repeatable
 
-| Layer                               | Catches                                                                  | Misses                                              |
-| ----------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------- |
-| Structural (Schemathesis)           | wrong status codes, missing endpoints, schema mismatches, uncaught 500s  | correct-shaped but wrong-valued responses; cross-call invariant drift |
-| Behavioral (Hypothesis properties)  | single-operation postcondition failures, precondition bypass             | multi-step invariant drift, state corruption across sequences |
-| Stateful (Hypothesis state machine) | multi-step invariant violations, illegal transitions, ordering-dependent bugs | performance and concurrency issues             |
+Start each history with a known setup and keep the seed, requests and replies. Shrink
+a failing history by removing calls while preserving the failure. If removing Ann's
+first loan makes the reservation invalid, the shorter history no longer explains the
+same problem.
+
+This is a test design. To see which parts can run against a particular generated
+service, consult [test generation](/pipelines/test-generation) and its skip report.

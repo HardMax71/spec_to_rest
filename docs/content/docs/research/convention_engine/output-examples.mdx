@@ -1,0 +1,163 @@
+---
+title: "A loan or a copy?"
+description: "Generate two interfaces for the same returns desk and follow copy 7 through each one."
+---
+
+At closing time the librarian counts 600 copies on the shelves and 400 out on loan.
+How many records should the library have?
+
+For a catalogue of physical books, the answer is 1,000. For a list of active loans,
+it's 400. When Ann brings back copy 7, one count stays the same and the other drops
+to 399. That's enough to change the interface a generator is likely to suggest.
+
+We'll try both designs. The routes and table columns below come from generating
+FastAPI projects for PostgreSQL. They show what a client could call and what the
+database could store. The [reference](/design/convention-engine#library-examples)
+separates those results from the behavior of the generated handlers.
+
+## Keep a record for each active loan
+
+Start with the [loan model](/examples/library-loans.spec). To isolate the effect
+of a return, set reservations aside for a moment. We only need to know who has each
+book that's out.
+
+```spec
+entity Loan {
+  id: CopyId
+  borrower: ReaderId
+}
+```
+
+The copy number doubles as the loan's key. Two active loans for copy 7 would need
+the same key. When Ann returns the book, the library can remove that row. The next
+loan can use 7 again.
+
+<Collapsible title="Read the active loan specification">
+
+```spec file="docs/public/examples/library-loans.spec"
+```
+
+</Collapsible>
+
+The three operations give us three distinct requests without any route overrides.
+
+| Operation | Suggested request | Success |
+| --- | --- | --- |
+| `Borrow` | `POST /loans` | `201` |
+| `Lookup` | `GET /loans/{copy}` | `200` |
+| `ReturnCopy` | `DELETE /loans/{copy}` | `204` |
+
+When the scanner sends `DELETE /loans/7`, which fact disappears? Just the current
+loan. A subsequent `GET /loans/7` can quite reasonably return `404` even though
+the library still owns the book. A reader who wants to know whether the branch
+owns copy 7 needs a different question answered.
+
+The choice of key also costs us the ability to refer to Ann's loan after Ben
+borrows the same copy. If the branch needs to settle a dispute about a return date
+next month, it will need a history or a separate identifier for each loan.
+
+### Try removing a redundant line
+
+The return in this model includes two conditions.
+
+```spec
+loans' = loans - {copy}
+copy not in loans'
+```
+
+Remove the second line and generate the routes again. The first line still removes
+the key and keeps the other loans. Here are the two results for copy 7.
+
+| Conditions on the loans | Request | Success |
+| --- | --- | --- |
+| Both lines | `DELETE /loans/7` | `204` |
+| First line alone | `PATCH /loans/7` | `200` |
+
+The explicit absence of the key is the clue the classifier recognizes. This gives
+us a useful test for future rules. We can write several equivalent contracts and
+see how often a change in wording alone would break a scanner.
+
+## Keep a record for each copy
+
+Now bring Ben's hold back into the picture. The [copy model](/examples/library-copies.spec)
+keeps the borrower and the reader with first claim in separate fields on the same book.
+
+```spec
+entity Copy {
+  id: CopyId
+  borrower: Option[ReaderId]
+  held_for: Option[ReaderId]
+}
+```
+
+In the [original specification](/examples/library.spec), the absence of a loan meant
+that the copy number had no entry in `loans`. Here the copy keeps its entry throughout
+the visit. Its `borrower` field becomes empty.
+
+| What happened to copy 7? | `id` | `borrower` | `held_for` |
+| --- | --- | --- | --- |
+| Ann borrowed it. | 7 | 1 | Empty |
+| Ben reserved it. | 7 | 1 | 2 |
+| Ann returned it. | 7 | Empty | 2 |
+| Ben collected it. | 7 | 2 | Empty |
+
+The lookup now returns a copy record. A scanner can tell a free copy from a missing
+one. It can also see a hold after the borrower field has cleared. That's more
+information than the original borrower lookup returned. A public catalogue might
+only need to say whether the book is available.
+
+<Collapsible title="Read the copy specification, including the routes the branch chose">
+
+```spec file="docs/public/examples/library-copies.spec"
+```
+
+</Collapsible>
+
+### Try the defaults first
+
+Set aside the `conventions` block at the end of the copy specification. All three
+writes begin with an existing copy and leave its number intact.
+
+| Operation | Fields it sets | Suggested request |
+| --- | --- | --- |
+| `Borrow` | `borrower` and `held_for` | `PATCH /copies/{copy}` |
+| `Reserve` | `held_for` | `PATCH /copies/{copy}` |
+| `ReturnCopy` | `borrower` | `PATCH /copies/{copy}` |
+| `Lookup` | None | `GET /copies/{copy}` |
+
+The first two calls even take the same inputs. If the scanner sends the number 2
+for copy 7, is Ben placing a hold or picking up the book? The desk can't choose a
+handler from the path and method. Guessing from the current state could turn an
+attempt to reserve a book into an immediate checkout.
+
+That's a reason to compare all the proposed routes before accepting any of them.
+
+## What does the database know?
+
+The generated migration for `loans` requires a borrower. In `copies` both reader
+columns allow nulls. Here's how the Alembic migration declares the three fields
+on a copy.
+
+```python
+sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=False, nullable=False),
+sa.Column("borrower", sa.Integer(), nullable=True),
+sa.Column("held_for", sa.Integer(), nullable=True),
+```
+
+The copy keeps its existing barcode as its key. A check on `borrower` rules out
+a negative reader number. Could the database rule out a loan to Cy, who has a
+positive number but isn't a member?
+
+For that decision the branch needs a membership list. Even a foreign key to a
+directory of readers would only establish that Cy has a record there. If the
+directory keeps former members, the service still has to ask whether Cy can
+borrow today.
+
+A useful division of work is to check the shape of the request as it arrives,
+consult the current facts when deciding whether to lend, and use database
+constraints for facts that must survive every write. We can test that division
+by trying a malformed number, a well-formed number for a nonmember and two
+concurrent loans of the same copy. Each can fail for a different reason.
+
+The next step is to [give the scanner distinct requests](/research/convention_engine/overrides)
+while keeping the copy model and its rules intact.

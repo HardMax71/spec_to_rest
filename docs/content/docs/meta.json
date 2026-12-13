@@ -7,13 +7,8 @@
     "playground",
     "cli",
     "roadmap",
-    "---Deployment Targets---",
-    "...targets",
-    "---Core---",
-    "design",
-    "pipelines",
-    "synth",
-    "---Research---",
-    "...research"
+    "targets",
+    "core",
+    "research"
   ]
 }

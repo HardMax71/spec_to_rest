@@ -1,8 +1,0 @@
-{
-  "title": "Express",
-  "pages": [
-    "postgres",
-    "sqlite",
-    "mysql"
-  ]
-}

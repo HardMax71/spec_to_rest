@@ -1,4 +1,4 @@
-name: Site
+name: Docs and playground
 
 on:
   pull_request:
@@ -18,12 +18,18 @@ on:
       - "deploy/**"
       - "fly.toml"
       - ".github/workflows/deploy-fly.yml"
-  release:
-    types: [published]
+  workflow_call:
+    inputs:
+      cli_version:
+        type: string
+        required: true
+    secrets:
+      FLY_API_TOKEN:
+        required: false
   workflow_dispatch:
     inputs:
       cli_version:
-        description: "Vowfox release tag to bake into the image (default: latest)"
+        description: "CLI release tag to bake into the image (default: latest)"
         required: false
         default: "latest"
 
@@ -31,7 +37,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: site-${{ github.ref }}
+  group: site-${{ inputs.cli_version || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -75,12 +81,12 @@ jobs:
     needs: validate
     if: |
       github.event_name == 'push' ||
-      github.event_name == 'release' ||
+      inputs.cli_version != '' ||
       github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment:
       name: docs-prod
-      url: https://spec-to-rest-site.fly.dev
+      url: https://vowfox-site.fly.dev
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -92,23 +98,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-          INPUT_VERSION: ${{ github.event.inputs.cli_version }}
+          INPUT_VERSION: ${{ inputs.cli_version }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" = "release" ]; then
-            tag="$RELEASE_TAG"
-          elif [ "$EVENT_NAME" = "workflow_dispatch" ] \
-            && [ -n "$INPUT_VERSION" ] \
-            && [ "$INPUT_VERSION" != "latest" ]; then
-            tag="$INPUT_VERSION"
-          else
+          tag="$INPUT_VERSION"
+          if [[ -z "$tag" || "$tag" = latest ]]; then
             tag=$(gh release view --repo "$REPO" --json tagName --jq .tagName)
           fi
           # Tag-shape check: defence against a malformed release name leaking into --build-arg.
           if ! printf '%s' "$tag" | grep -Eq '^[A-Za-z0-9._/-]+$'; then
             echo "::error::resolved tag $tag has unexpected characters; aborting" >&2
+            exit 1
+          fi
+          assets=$(gh release view "$tag" --repo "$REPO" --json assets --jq '.assets[].name')
+          if ! grep -Fxq 'vowfox-linux-amd64.tar.gz' <<< "$assets"; then
+            if [[ "$EVENT_NAME" = push && -z "$INPUT_VERSION" ]]; then
+              echo "::notice::Waiting for the Vowfox Linux archive. The release workflow will deploy it."
+              exit 0
+            fi
+            echo "::error::Release $tag needs vowfox-linux-amd64.tar.gz"
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -117,12 +126,13 @@ jobs:
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
 
       - name: Deploy to Fly
+        if: steps.ver.outputs.tag != ''
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
           CLI_VERSION: ${{ steps.ver.outputs.tag }}
         run: |
           flyctl deploy \
             --remote-only \
-            --build-arg "SPEC_TO_REST_VERSION=$CLI_VERSION" \
+            --build-arg "VOWFOX_VERSION=$CLI_VERSION" \
             --strategy rolling \
             --wait-timeout 300
