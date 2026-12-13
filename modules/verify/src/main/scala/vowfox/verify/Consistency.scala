@@ -108,7 +108,7 @@ object Consistency:
   // to pick Sound-vs-best-effort: it must see the inlined body too, else a
   // now-verifiable call would still route best-effort. Capped fixpoint; a residual
   // `CallF` (recursive / binder-containing / capture-risky) stays best-effort.
-  private def inlineExpr(
+  private[verify] def inlineExpr(
       fs: List[function_decl],
       ps: List[predicate_decl],
       expr: expr
@@ -125,7 +125,7 @@ object Consistency:
       else loop(inline_calls(fs, ps, e), fuel - 1)
     loop(expr, 16)
 
-  private def inlineService(ir: service_ir): service_ir =
+  private[verify] def inlineService(ir: service_ir): service_ir =
     val fs = svcFunctions(ir)
     val ps = svcPredicates(ir)
     if fs.isEmpty && ps.isEmpty then ir

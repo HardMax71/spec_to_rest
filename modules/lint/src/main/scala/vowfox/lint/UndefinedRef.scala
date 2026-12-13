@@ -30,7 +30,10 @@ object UndefinedRef extends LintPass:
       operEnsures(op).foreach(check(_, opScope))
 
     svcInvariants(ir).foreach(inv => check(invBody(inv), global))
-    svcTemporals(ir).foreach(t => check(temporalArg(tmpBody(t)), global))
+    for t <- svcTemporals(ir) do
+      tmpBody(t) match
+        case TbFairness(_) => ()
+        case b             => check(temporalArg(b), global)
     svcFacts(ir).foreach(f => check(fctBody(f), global))
 
     for e <- svcEntities(ir) do

@@ -32,8 +32,9 @@ Use an invariant for a rule the operation must preserve. A
 about each state the verifier examines, including the state after a call.
 A fact outside the supported language can leave a check incomplete.
 
-The temporal checks search states. [Bounded traces](https://github.com/HardMax71/vowfox/issues/560)
-would let us ask whether a reservation can survive an actual sequence of events.
+[Bounded traces](/pipelines/verification/encoding#bounded-traces) cover calls with
+scalar Boolean and integer values. Following a reservation through a relation
+still needs support for collections.
 The [proof work](https://github.com/HardMax71/vowfox/issues/561) concerns the step
 from expression agreement to complete checks. The [verification report](/pipelines/verification/diagnostics#read-the-report-in-ci)
 distinguishes a completed run from one with skipped or undecided checks.

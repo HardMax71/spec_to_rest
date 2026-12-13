@@ -9,6 +9,8 @@ import vowfox.profile.DatabaseId
 import vowfox.profile.LanguageId
 import vowfox.profile.Registry
 import vowfox.profile.TargetKey
+import vowfox.verify.z3.TraceQuery
+import vowfox.verify.z3.TraceRequest
 
 object Main
     extends CommandIOApp(
@@ -110,6 +112,21 @@ object Main
     Opts.subcommand("check", "Parse and validate a spec file"):
       (specFile, verbose, quiet, colorMode).mapN: (spec, v, q, c) =>
         Check.run(spec, Logger.fromFlags(verbose = v, quiet = q, color = c))
+
+  private val traceCmd: Opts[IO[ExitStatus]] =
+    val initial = Opts.option[String]("initial", "name of the initial state predicate")
+    val steps   = Opts.option[Int]("steps", "maximum number of operations, 0 to 64")
+    val fair    = Opts.options[String]("fair", "require weak fairness for this operation").orEmpty
+    val query =
+      Opts.option[String]("reach", "search for a predicate").map(TraceQuery.Reach.apply) orElse
+        Opts.flag("deadlock", "look for a state with no successor").as(TraceQuery.Deadlock) orElse
+        Opts.option[String]("temporal", "check an always or eventually declaration").map(
+          TraceQuery.Temporal.apply
+        )
+    Opts.subcommand("trace", "Search bounded state transitions with Z3"):
+      (specFile, initial, query, steps, fair, verbose, quiet, colorMode).mapN:
+        (spec, init, q, k, ops, v, silent, c) =>
+          Trace.run(spec, TraceRequest(init, q, k, ops), Logger.fromFlags(v, silent, c))
 
   private val verifyCmd: Opts[IO[ExitStatus]] =
     val timeout = Opts
@@ -530,5 +547,5 @@ object Main
         DiagInit.run()
 
   override def main: Opts[IO[ExitCode]] =
-    (inspectCmd orElse checkCmd orElse verifyCmd orElse compileCmd orElse
+    (inspectCmd orElse checkCmd orElse traceCmd orElse verifyCmd orElse compileCmd orElse
       diffCmd orElse testCmd orElse synthCmd orElse diagInitCmd).map(_.map(_.exit))

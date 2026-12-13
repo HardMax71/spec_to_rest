@@ -82,7 +82,7 @@ other preservation checks to be skipped, even for simple target invariants.
 The [proof guide](/design/isabelle-proofs/session-layout#from-a-rule-to-a-counterexample)
 explains why the other rules matter.
 
-The current temporal queries examine individual states within the Alloy scope.
+The temporal queries in `verify` examine individual states within the Alloy scope.
 
 | Declaration | What the query looks for |
 | --- | --- |
@@ -94,3 +94,60 @@ A possible state with an empty waitlist gives Ben no guarantee that his turn
 will come. That would require reasoning about a sequence of calls. Raising
 `--alloy-scope` from its default of 5 increases the size bound on the search.
 It does not add a time dimension.
+
+## Bounded traces
+
+In [the library desk example](/examples/library-trace.spec), a reader is waiting.
+The desk can serve them or delay service. Seeing that one call to `Serve` clears
+the queue leaves a question open. Could the desk keep making other choices forever?
+
+```bash
+vowfox trace library-trace.spec --initial initial --steps 2 --temporal progress
+```
+
+Look at `trace.actions`. A single `Delay` takes the desk back to its starting
+state. The solver can repeat that choice indefinitely. The JSON marks the
+first state of that loop with `loopStart: 0`.
+
+### What counts as a step
+
+- `--initial` names a predicate with no arguments. The search starts in any
+  state that satisfies the predicate, facts and invariants. It checks depth
+  zero first, then adds a call at a time up to `--steps` (0 through 64).
+- A call is enabled if some inputs, outputs and successor satisfy the declared
+  constraints, preconditions, postconditions and frame conditions. Fields
+  outside the write set keep their values. Facts and invariants must hold in
+  every state. Run `verify` separately to look for invariant-breaking calls.
+- Each step chooses one enabled call. A call may leave the state unchanged.
+  The search never inserts a free pause between calls. At a deadlock, time
+  can continue with the last state repeated forever.
+
+| Option | Shortest result sought | Example |
+| --- | --- | --- |
+| `--reach served` | A state satisfying the named zero-argument predicate | `Serve` clears the queue. |
+| `--deadlock` | A reachable state with no enabled call | After `Serve` both calls require a waiting reader. |
+| `--temporal staysOpen` | A violation of `always(waiting)` | The state after `Serve` violates the property. |
+| `--temporal progress` | An infinite execution avoiding the goal of `eventually` | Repeating `Delay` leaves the reader waiting. |
+
+For `eventually`, the search must find either a repeated state or a deadlock.
+A finite prefix that ends with the reader still waiting is inconclusive.
+Adding `--fair Serve` rules out the delay loop. Weak fairness requires a call
+that stays enabled throughout a loop to occur on that loop. A call disabled
+even once per loop may be postponed forever. Repeat `--fair` for several
+operations. A declaration such as `temporal schedule: fairness(Serve)`
+adds the same assumption to every `eventually` search in this service.
+
+### Read the result
+
+The Z3 search covers scalar Boolean and mathematical integer values. It rejects
+collections and auxiliary functions. The report names the backend, scope,
+step bound, fairness assumptions and `bounded-best-effort` trust level. Values
+in `states`, `inputs` and `outputs` are solver strings. State zero precedes the
+first action. At a deadlock ending an infinite execution, `loopStart` points
+to the final state.
+
+A reachability witness exits 0. A counterexample to the other checks exits 1.
+With `no-match-within-bound`, reachability exits 1 and the other checks exit 0.
+That result only covers the chosen bound. An empty initial set gives
+`no-initial-state` and exits 1. An unsupported translation or an undecided
+solver query fails the command.

@@ -233,9 +233,11 @@ With [synthesis](/synth/compile-and-fallback), the generated handler checks
 the current row before calling the verified method. Without an implementation
 the route remains a stub. A direct CRUD update cannot enforce a transition.
 
-`temporal` introduces a named temporal expression. Read the
-[encoding guide](/pipelines/verification/encoding) before interpreting `always` or
-`eventually` as statements about an execution.
+`temporal` introduces a named temporal expression. Temporal queries in `verify`
+check individual states. Use [`trace`](/pipelines/verification/encoding#bounded-traces)
+to check `always` or `eventually` along executions from an initial predicate.
+In a trace, `fairness(Serve)` assumes weak fairness for the operation `Serve`
+when checking `eventually`.
 
 ## Structural lints
 
