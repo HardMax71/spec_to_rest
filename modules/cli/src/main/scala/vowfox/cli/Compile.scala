@@ -171,7 +171,7 @@ object Compile:
             log.data(Plan.render(plans, log.palette))
             log.success(
               s"dry-run: ${t.total} files planned for ${opts.outDir} " +
-                s"(create=${t.create} update=${t.update} unchanged=${t.unchanged} preserve=${t.preserved})"
+                s"(create=${t.create} update=${t.update} unchanged=${t.unchanged} preserve=${t.preserved} delete=${t.deleted})"
             )
             ExitStatus.Ok
           else
@@ -187,6 +187,9 @@ object Compile:
                   StandardOpenOption.CREATE,
                   StandardOpenOption.TRUNCATE_EXISTING
                 )
+            Plan.staleChecks(files, outRoot).foreach: stale =>
+              Files.deleteIfExists(outRoot.resolve(stale.path))
+              log.info(s"removed obsolete ${stale.path}")
             log.success(s"wrote ${files.length} files to ${opts.outDir}")
             ExitStatus.Ok
         }.handleErrorWith:

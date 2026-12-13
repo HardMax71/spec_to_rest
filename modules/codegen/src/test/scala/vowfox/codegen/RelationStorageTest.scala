@@ -100,9 +100,22 @@ class RelationStorageTest extends CatsEffectSuite:
             val policy     = if required then "RESTRICT" else "CASCADE"
             val keys       = if many then "(source_id, target_id)" else "(source_id)"
             val normalized = migration.replace("\"", "").replace("[", "(").replace("]", ")")
-            assert(normalized.contains("idx_rel_picks_membership"), migration)
-            assert(normalized.contains(keys), migration)
-            assert(normalized.contains(policy), migration)
+            val membership = normalized.linesIterator.find(_.contains("idx_rel_picks_membership"))
+            val foreignKey = normalized.linesIterator.find(_.contains("fk_rel_picks_target_id"))
+            assert(
+              membership.exists(line =>
+                line.contains(keys) &&
+                  (line.contains("UNIQUE INDEX") || line.contains("unique=True"))
+              ),
+              migration
+            )
+            assert(
+              foreignKey.exists(line =>
+                line.contains("target_id") &&
+                  (line.contains(s"ON DELETE $policy") || line.contains(s"ondelete=$policy"))
+              ),
+              migration
+            )
             assertEquals(files.contains(RelationStorage.checksPath), required)
 
   test("narrowing set to one replaces the unique key and foreign key without dropping data"):

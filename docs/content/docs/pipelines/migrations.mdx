@@ -100,9 +100,9 @@ require both rows to exist. Enable foreign keys on every SQLite connection.
 | `some` | Reader and book together | No | Blocked |
 | `set` | Reader and book together | Yes | Removes the link |
 
-Deleting the reader removes their links. With `some`, even a book with a
-replacement stays protected until you remove its links. For `one`, change
-the target of the existing row when replacing a book.
+Deleting the reader removes their links. With `some`, you must unlink a
+referenced book before deleting it, even if the reader already has another
+book. For `one`, change the target of the existing row when replacing a book.
 
 ### Before committing
 
