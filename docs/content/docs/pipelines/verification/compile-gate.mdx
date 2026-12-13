@@ -18,7 +18,9 @@ vowfox compile --framework fastapi --db sqlite --out library --dry-run library-l
 
 All three commands validate names, conventions, routes and security declarations
 and run the [structural lints](/spec-language#structural-lints). A warning lets
-the command continue. An error stops it before any solver runs or files change.
+the command continue. An error stops it before a solver runs or generated
+project files change. If you request a JSON report, `verify` still writes
+the [diagnostics](/pipelines/verification/diagnostics#read-the-report-in-ci).
 
 Use `check` for a quick answer while editing. `verify` goes on to look for
 contradictions and counterexamples. `compile` runs those checks before generating

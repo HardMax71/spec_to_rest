@@ -153,8 +153,8 @@ backend, particularly format predicates in [Dafny](/synth/realizability).
 
 A `transition` names an entity and an enum-valued field, then lists changes such as
 `Available -> OnLoan via Borrow`. An optional `when` introduces a guard.
-It can use service names, the current entity's fields, `self` and the inputs
-of the operation named by `via`. For example, `when amount = total` compares
+A guard can use state fields, enum values, declared predicates and functions,
+the current entity's fields, `self` and the inputs of the operation named by `via`. For example, `when amount = total` compares
 the payment input with the order's total. Operation outputs and parameters
 from other operations are out of scope. Resolving those names does not yet
 guarantee [guard enforcement](/roadmap#verification-capabilities).

@@ -13,7 +13,7 @@ makes between the two commands.
 ```mermaid
 flowchart TD
   A["Parse source"] --> B["Build service model"]
-  B --> C["Check names, lints and conventions"]
+  B --> C["Run lints and validate conventions, routes and security"]
   C --> D{"Verification passes?"}
   D -->|no| E["Report diagnostics"]
   D -->|yes| F["Resolve conventions and target"]

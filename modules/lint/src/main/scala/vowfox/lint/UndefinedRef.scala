@@ -63,9 +63,6 @@ object UndefinedRef extends LintPass:
     for p <- svcPredicates(ir) do
       check(prdBody(p), global ++ prdParams(p).map(prmName))
 
-    val inputsByOperation = svcOperations(ir).map: op =>
-      operName(op) -> operInputs(op).map(prmName)
-    .toMap
     for tr <- svcTransitions(ir) do
       val entFieldNames = svcEntities(ir)
         .filter(e => entName(e) == trnEntity(tr))
@@ -74,7 +71,9 @@ object UndefinedRef extends LintPass:
         .getOrElse(Set.empty)
       val trScope = global ++ entFieldNames + "self"
       for rule <- trnRules(tr) do
-        val inputs = inputsByOperation.get(trlVia(rule))
+        val inputs = svcOperations(ir).find(op => operName(op) == trlVia(rule)).map(op =>
+          operInputs(op).map(prmName)
+        )
         if inputs.isEmpty then
           emit(List(trlVia(rule) -> trlSpan(rule)))
         trlGuard(rule).foreach(check(_, trScope ++ inputs.getOrElse(Nil)))

@@ -182,10 +182,11 @@ class CliSmokeTest extends CatsEffectSuite:
     "fixtures/lint/l02_undefined_ref_bad.spec",
     "fixtures/spec/convention_errors.spec"
   ).foreach: spec =>
-    test(s"check, verify, dumps and compile reject $spec before solver or file output"):
+    test(s"check, verify, dumps, diff and compile reject $spec before solver or file output"):
       tempOutPath.use: out =>
         val verify  = VerifyOptions(30_000L, false, None)
         val compile = CompileOptions("python-fastapi-postgres", out.toString)
+        val diff    = DiffOptions(compile.target, compile.outDir)
         for
           _ <- Check.run(spec, log).assertEquals(ExitStatus.Violations)
           _ <- Verify.run(spec, verify.copy(dumpVc = Some(out.toString)), log)
@@ -198,6 +199,9 @@ class CliSmokeTest extends CatsEffectSuite:
           _ <- Compile.run(spec, compile.copy(ignoreVerify = true), log).assertEquals(
                  ExitStatus.Violations
                )
+          _ <- Diff.run(spec, diff, log).assertEquals(ExitStatus.Violations)
+          _ <-
+            Diff.run(spec, diff.copy(ignoreVerify = true), log).assertEquals(ExitStatus.Violations)
           _ <- IO.blocking(java.nio.file.Files.exists(out)).assertEquals(false)
         yield ()
 
