@@ -403,7 +403,10 @@ class CompileSynthesisTest extends CatsEffectSuite:
       needed = vowfox.convention.Classify.classifyOperations(ir).filterNot(c =>
                  direct(classificationOperationName(c))
                )
-      cache <- cats.effect.Ref.of[IO, Map[String, FileAssembly.MethodPart]](existing)
+      cache <- cats.effect.Ref.of[IO, Map[String, FileAssembly.MethodPart]](existing.updated(
+                 "ListAll",
+                 part
+               ))
       offline <-
         Compile.prepareBodies(needed, None, cache.get)((_, _) => fail("offline provider call"))
       _ = assertEquals(offline.toOption, Some(existing))
@@ -417,3 +420,4 @@ class CompileSynthesisTest extends CatsEffectSuite:
     yield
       assertEquals(populated.toOption.flatMap(_.get("Resolve")), Some(part))
       assertEquals(again.toOption, populated.toOption)
+      assertEquals(again.toOption.flatMap(_.get("ListAll")), None)

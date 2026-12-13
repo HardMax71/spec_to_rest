@@ -124,9 +124,11 @@ The model may have stayed the same.
 
 ## Missing bodies and skeletons
 
-When loading bodies, a cache miss stops compilation for operations that
-need a body and have a supported translation. Direct handlers can still run. Operations the translator cannot represent can still be left
-as stubs. Read the warnings.
+Direct handlers ignore the cache. If a translatable operation needs a
+body and the cache has none, compilation stops before writing any files,
+including direct handlers. Use `--synthesis-partial` to emit the rest.
+Operations outside the translator's scope can still become stubs. Read
+the implementation report before deploying.
 
 | Option | Consequence |
 | --- | --- |

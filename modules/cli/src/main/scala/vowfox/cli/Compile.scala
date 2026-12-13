@@ -261,21 +261,19 @@ object Compile:
         case Right(dafny) =>
           val skipped = dafny.skipped.toMap
           val direct  = Implementation.direct(service)
-          val liftableOps =
-            synthOps.filterNot(c => skipped.contains(classificationOperationName(c)))
-          val needed = liftableOps.filterNot(c => direct(classificationOperationName(c)))
+          val needed = synthOps.filterNot: c =>
+            val name = classificationOperationName(c)
+            direct(name) || skipped.contains(name)
           val root =
             opts.synthesisCacheDir.map(Paths.get(_)).getOrElse(Cache.defaultRoot(Paths.get("")))
           val headers = dafny.methods.map(m => m.name -> m).toMap
           def lookup: IO[Map[String, FileAssembly.MethodPart]] =
-            IO.defer(loadBodies(liftableOps, headers, root, opts))
+            IO.defer(loadBodies(needed, headers, root, opts))
           prepareBodies(needed, opts.generation, lookup)((missing, limits) =>
             Synth.generateMissing(specFile, missing, dafny, opts, limits, log)
           ).flatMap:
             case Left(code) => IO.pure(Left(code))
-            case Right(loaded) =>
-              val bodies =
-                loaded.filterNot((n, b) => direct(n) && b.outcome == CacheOutcome.Skeleton)
+            case Right(bodies) =>
               val absent = needed.map(classificationOperationName).toSet -- bodies.keySet
               val plan = KernelPlan(
                 unavailable =
@@ -288,7 +286,7 @@ object Compile:
                 val deferred = bodies.keys.map(_ -> "assembly blocked by missing bodies").toMap
                 IO.pure(Right(plan.copy(unavailable = plan.unavailable ++ deferred)))
               else if bodies.isEmpty then IO.pure(Right(plan))
-              else assembleKernel(specFile, opts, log, plan, bodies, liftableOps, dafny)
+              else assembleKernel(specFile, opts, log, plan, bodies, needed, dafny)
 
   private[cli] def prepareBodies(
       needed: List[operation_classification],
@@ -296,14 +294,16 @@ object Compile:
       lookup: IO[Map[String, FileAssembly.MethodPart]]
   )(generate: (List[operation_classification], GenerationLimits) => IO[ExitStatus])
       : IO[Either[ExitStatus, Map[String, FileAssembly.MethodPart]]] =
-    lookup.flatMap: cached =>
+    val allowed  = needed.map(classificationOperationName).toSet
+    val selected = lookup.map(_.filter((name, _) => allowed(name)))
+    selected.flatMap: cached =>
       val missing = needed.filterNot(c =>
         cached.get(classificationOperationName(c)).exists(_.outcome == CacheOutcome.Verified)
       )
       generation match
         case Some(limits) if missing.nonEmpty =>
           generate(missing, limits).flatMap:
-            case ExitStatus.Ok | ExitStatus.Violations => lookup.map(Right(_))
+            case ExitStatus.Ok | ExitStatus.Violations => selected.map(Right(_))
             case code                                  => IO.pure(Left(code))
         case _ => IO.pure(Right(cached))
 
