@@ -43,9 +43,13 @@ object TsBehavioral:
     )
     c.setup.checks.foreach(v => line(s"expect($v).toBeTruthy();"))
     line(s"const response = await ${TsRender.requestCall(spec.pop, identity)};")
+    def record(outcome: String): String =
+      s"recordSample(${TsLit.str(spec.name)}, ${TsLit.str(outcome)});"
     if spec.nonTrivialRequires then
+      line(s"if (response.status >= 400 && response.status < 500) ${record("filtered")}")
       if random then line("fc.pre(response.status < 400 || response.status >= 500);")
       else line("if (response.status >= 400 && response.status < 500) return;")
+    line("try {")
     c.status match
       case ExpectedStatus.Success =>
         line(s"expect(response.status).toBe(${spec.pop.endpoint.successStatus});")
@@ -58,6 +62,8 @@ object TsBehavioral:
       "const postState = stateSnapshot(await (await client.get(\"/admin/state\")).json()) as any;"
     )
     line(s"if (!(${spec.assertion})) { throw new Error(${TsLit.str(spec.docstring)}); }")
+    line(s"} catch (error) { ${record("failed")} throw error; }")
+    line(record("executed"))
     if random then sb.append("    }),\n    { numRuns: NUM_RUNS },\n  );\n")
     sb.append("});\n")
     GeneratedTest(spec.name, sb.toString)
@@ -93,6 +99,7 @@ object TsBehavioral:
     TsRender.predicatesImport(ir, bodies).foreach(sb.append)
     TsRender.strategiesImport(ir, bodies).foreach(sb.append)
     sb.append("\n")
+    sb.append(SampleEvents.ts)
     sb.append(TsRender.NumRunsPreamble)
     sb.append(bodies)
     sb.toString

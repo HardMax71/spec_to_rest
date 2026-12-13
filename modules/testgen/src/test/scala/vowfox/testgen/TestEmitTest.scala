@@ -5,25 +5,29 @@ import munit.CatsEffectSuite
 
 class TestEmitTest extends CatsEffectSuite:
 
-  test("TestEmit output is byte-identical across every fastapi dialect"):
+  test(
+    "Apart from the target in the manifest, TestEmit output is byte-identical across every fastapi dialect"
+  ):
     for
       pg <- SynthFixture.load("url_shortener", "python-fastapi-postgres")
       sl <- SynthFixture.load("url_shortener", "python-fastapi-sqlite")
       my <- SynthFixture.load("url_shortener", "python-fastapi-mysql")
     yield
-      val ref = TestEmit.emit(pg).map(f => f.path -> f.content).toMap
+      val ref = TestEmit.emit(pg).filterNot(_.path == ClauseManifest.path).map(f =>
+        f.path -> f.content
+      ).toMap
       assertEquals(
-        TestEmit.emit(sl).map(f => f.path -> f.content).toMap,
+        TestEmit.emit(sl).filterNot(_.path == ClauseManifest.path).map(f => f.path -> f.content).toMap,
         ref,
         "sqlite testgen output diverges from postgres"
       )
       assertEquals(
-        TestEmit.emit(my).map(f => f.path -> f.content).toMap,
+        TestEmit.emit(my).filterNot(_.path == ClauseManifest.path).map(f => f.path -> f.content).toMap,
         ref,
         "mysql testgen output diverges from postgres"
       )
 
-  test("emit produces 12 files at the locked paths"):
+  test("emit produces 13 files at the locked paths"):
     SynthFixture.load("url_shortener").map: profiled =>
       val files = TestEmit.emit(profiled)
       val paths = files.map(_.path).toSet
@@ -41,6 +45,7 @@ class TestEmitTest extends CatsEffectSuite:
           "tests/test_structural_url_shortener.py",
           "tests/run_conformance.py",
           "tests/_testgen_skips.json",
+          ClauseManifest.path,
           "pytest.ini"
         )
       )

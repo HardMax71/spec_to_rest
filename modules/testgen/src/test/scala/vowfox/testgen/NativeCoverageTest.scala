@@ -125,10 +125,14 @@ class NativeCoverageTest extends CatsEffectSuite:
           .redirectOutput(log.toFile)
         val _       = proc.environment().put("VOWFOX_TEST_BASE_URL", url)
         val _       = proc.environment().put("VOWFOX_TEST_PROFILE", "smoke")
+        val events  = Files.createTempFile(dir, "sample", ".events")
+        val _       = proc.environment().put("VOWFOX_COVERAGE_EVENTS", events.toString)
         val process = proc.start()
         try
           assert(process.waitFor(75, TimeUnit.SECONDS), "native conformance runner timed out")
-          val text = Files.readString(log)
+          val text    = Files.readString(log)
+          val outcome = if faulty then "failed" else "executed"
+          assert(Files.readString(events).contains(s"$selected\t$outcome\n"), text)
           if faulty then
             assert(process.exitValue() != 0, text)
             assert(text.contains("transition[READY_to_HELD]"), text)

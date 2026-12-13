@@ -22,8 +22,10 @@ object GoBehavioral:
     def line(s: String): Unit =
       sb.append(s"$pad$s\n")
       ()
+    def record(outcome: String): String =
+      s"recordSample(${GoLit.str(spec.name)}, ${GoLit.str(outcome)})"
     def check(condition: String, reason: String): Unit =
-      line(s"if !($condition) { $t.Fatal(${GoLit.str(reason)}) }")
+      line(s"if !($condition) { ${record("failed")}; $t.Fatal(${GoLit.str(reason)}) }")
     sb.append(s"func ${spec.name}(t *testing.T) {\n\tensureAdmin(t)\n")
     if random then sb.append("\trapid.Check(t, func(rt *rapid.T) {\n")
     check("client.post(\"/admin/reset\").Status() == 204", "reset failed")
@@ -52,12 +54,15 @@ object GoBehavioral:
       case ExpectedStatus.Conflict   => "response.Status() == 409"
       case ExpectedStatus.MissingKey => "response.Status() >= 400 && response.Status() < 500"
     if spec.nonTrivialRequires then
-      line("if response.Status() >= 400 && response.Status() < 500 { return }")
+      line(
+        s"if response.Status() >= 400 && response.Status() < 500 { ${record("filtered")}; return }"
+      )
     check(expected, s"unexpected status for ${spec.name}")
     line("responseData := response.JSON()")
     line("postState := adminState()")
     line("_, _, _ = preState, postState, responseData")
-    line(s"if !_truthy(${spec.assertion}) { $t.Fatal(${GoLit.str(spec.docstring)}) }")
+    check(s"_truthy(${spec.assertion})", spec.docstring)
+    line(record("executed"))
     if random then sb.append("\t})\n")
     sb.append("}\n")
     GeneratedTest(spec.name, sb.toString)
@@ -84,4 +89,4 @@ object GoBehavioral:
 
   def renderModule(ir: ServiceIRFull, tests: List[GeneratedTest]): String =
     if tests.isEmpty then behavioralSkipPlaceholder(ir)
-    else GoRender.module(tests.map(_.body).mkString("\n"))
+    else GoRender.module(SampleEvents.go + tests.map(_.body).mkString("\n"))

@@ -608,7 +608,9 @@ class BackendTest extends CatsEffectSuite:
         "preState := adminState()",
         "postState := adminState()",
         "responseData := response.JSON()",
-        "if !_truthy("
+        "if !(_truthy(",
+        """recordSample("Test_no_input_ensures_0", "failed")""",
+        """recordSample("Test_no_input_ensures_0", "executed")"""
       )
       assert(!body.contains("rapid.Check"), body)
 

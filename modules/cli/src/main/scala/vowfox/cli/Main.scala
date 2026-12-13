@@ -527,14 +527,19 @@ object Main
         "override the interpreter that invokes the conformance runner (default: auto-picked from the runner extension — python3 for .py, node for .mjs, bash for .sh)"
       )
       .orNone
+    val coverage = (
+      Opts.option[String]("coverage", "write sampled clause results as JSON").orNone,
+      Opts.options[String]("require-clause", "fail unless this clause ID executes (repeatable)").orEmpty,
+      Opts.flag("fail-on-gaps", "require every behavioral clause in the test model").orFalse
+    ).mapN(CoverageOptions.apply)
     Opts.subcommand(
       "test",
       "Run the emitted conformance runner against a running service. Detects the runner that compile emitted (tests/run_conformance.py | .mjs | .sh) and dispatches to the matching interpreter — works uniformly for python-fastapi, ts-express, and go-chi targets."
     ):
-      (outDir, profile, serverUrl, runnerBin, verbose, quiet, colorMode).mapN:
-        (o, p, s, rb, v, q, c) =>
+      (outDir, profile, serverUrl, runnerBin, coverage, verbose, quiet, colorMode).mapN:
+        (o, p, s, rb, cov, v, q, c) =>
           TestCmd.run(
-            TestOptions(outDir = o, profile = p, serverUrl = s, runnerBin = rb),
+            TestOptions(outDir = o, profile = p, serverUrl = s, runnerBin = rb, coverage = cov),
             Logger.fromFlags(verbose = v, quiet = q, color = c)
           )
 
