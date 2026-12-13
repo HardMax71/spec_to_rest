@@ -199,7 +199,7 @@ object Main
   private val compileCmd: Opts[IO[ExitStatus]] =
     val outDir = Opts.option[String]("out", "output directory", short = "o")
     val ignoreVerify = Opts
-      .flag("ignore-verify", "skip verification gate (emit unverified code with a warning)")
+      .flag("ignore-verify", "skip solver checks only (structural validation still runs)")
       .orFalse
     val withTests = emitTestsOpt(
       "skip emitting the native conformance suite (behavioral/stateful/structural test files + the gated test-admin router). Tests are emitted by default."
@@ -492,7 +492,7 @@ object Main
     val outDir =
       Opts.option[String]("out", "existing output directory to compare against", short = "o")
     val ignoreVerify = Opts
-      .flag("ignore-verify", "skip verification (compare regardless of spec verification)")
+      .flag("ignore-verify", "skip solver checks only (structural validation still runs)")
       .orFalse
     val withTests = emitTestsOpt(
       "exclude test files from drift detection (test files are included by default)"

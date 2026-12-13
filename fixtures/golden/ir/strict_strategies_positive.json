@@ -25,12 +25,12 @@
         "kind" : "Call",
         "callee" : {
           "kind" : "Identifier",
-          "name" : "custom_pred",
+          "name" : "fitsCode",
           "span" : {
             "startLine" : 2,
             "startCol" : 33,
             "endLine" : 2,
-            "endCol" : 44
+            "endCol" : 41
           }
         },
         "args" : [
@@ -39,7 +39,17 @@
             "name" : "value",
             "span" : {
               "startLine" : 2,
-              "startCol" : 45,
+              "startCol" : 42,
+              "endLine" : 2,
+              "endCol" : 47
+            }
+          },
+          {
+            "kind" : "IntLit",
+            "value" : 8,
+            "span" : {
+              "startLine" : 2,
+              "startCol" : 49,
               "endLine" : 2,
               "endCol" : 50
             }
@@ -233,6 +243,170 @@
   "predicates" : [
     {
       "kind" : "Predicate",
+      "name" : "fitsCode",
+      "params" : [
+        {
+          "kind" : "Param",
+          "name" : "code",
+          "typeExpr" : {
+            "kind" : "NamedType",
+            "name" : "String",
+            "span" : {
+              "startLine" : 23,
+              "startCol" : 27,
+              "endLine" : 23,
+              "endCol" : 33
+            }
+          },
+          "span" : {
+            "startLine" : 23,
+            "startCol" : 21,
+            "endLine" : 23,
+            "endCol" : 33
+          }
+        },
+        {
+          "kind" : "Param",
+          "name" : "limit",
+          "typeExpr" : {
+            "kind" : "NamedType",
+            "name" : "Int",
+            "span" : {
+              "startLine" : 23,
+              "startCol" : 42,
+              "endLine" : 23,
+              "endCol" : 45
+            }
+          },
+          "span" : {
+            "startLine" : 23,
+            "startCol" : 35,
+            "endLine" : 23,
+            "endCol" : 45
+          }
+        }
+      ],
+      "body" : {
+        "kind" : "BinaryOp",
+        "op" : "and",
+        "left" : {
+          "kind" : "BinaryOp",
+          "op" : ">=",
+          "left" : {
+            "kind" : "Call",
+            "callee" : {
+              "kind" : "Identifier",
+              "name" : "len",
+              "span" : {
+                "startLine" : 23,
+                "startCol" : 49,
+                "endLine" : 23,
+                "endCol" : 52
+              }
+            },
+            "args" : [
+              {
+                "kind" : "Identifier",
+                "name" : "code",
+                "span" : {
+                  "startLine" : 23,
+                  "startCol" : 53,
+                  "endLine" : 23,
+                  "endCol" : 57
+                }
+              }
+            ],
+            "span" : {
+              "startLine" : 23,
+              "startCol" : 49,
+              "endLine" : 23,
+              "endCol" : 58
+            }
+          },
+          "right" : {
+            "kind" : "IntLit",
+            "value" : 3,
+            "span" : {
+              "startLine" : 23,
+              "startCol" : 62,
+              "endLine" : 23,
+              "endCol" : 63
+            }
+          },
+          "span" : {
+            "startLine" : 23,
+            "startCol" : 49,
+            "endLine" : 23,
+            "endCol" : 63
+          }
+        },
+        "right" : {
+          "kind" : "BinaryOp",
+          "op" : "<=",
+          "left" : {
+            "kind" : "Call",
+            "callee" : {
+              "kind" : "Identifier",
+              "name" : "len",
+              "span" : {
+                "startLine" : 23,
+                "startCol" : 68,
+                "endLine" : 23,
+                "endCol" : 71
+              }
+            },
+            "args" : [
+              {
+                "kind" : "Identifier",
+                "name" : "code",
+                "span" : {
+                  "startLine" : 23,
+                  "startCol" : 72,
+                  "endLine" : 23,
+                  "endCol" : 76
+                }
+              }
+            ],
+            "span" : {
+              "startLine" : 23,
+              "startCol" : 68,
+              "endLine" : 23,
+              "endCol" : 77
+            }
+          },
+          "right" : {
+            "kind" : "Identifier",
+            "name" : "limit",
+            "span" : {
+              "startLine" : 23,
+              "startCol" : 81,
+              "endLine" : 23,
+              "endCol" : 86
+            }
+          },
+          "span" : {
+            "startLine" : 23,
+            "startCol" : 68,
+            "endLine" : 23,
+            "endCol" : 86
+          }
+        },
+        "span" : {
+          "startLine" : 23,
+          "startCol" : 49,
+          "endLine" : 23,
+          "endCol" : 86
+        }
+      },
+      "span" : {
+        "startLine" : 23,
+        "startCol" : 2,
+        "endLine" : 23,
+        "endCol" : 86
+      }
+    },
+    {
+      "kind" : "Predicate",
       "name" : "isValidURI",
       "params" : [
         {
@@ -366,7 +540,7 @@
   "span" : {
     "startLine" : 1,
     "startCol" : 0,
-    "endLine" : 22,
+    "endLine" : 24,
     "endCol" : 1
   }
 }

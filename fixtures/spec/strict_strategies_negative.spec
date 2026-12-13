@@ -1,5 +1,5 @@
 service StrictStrategiesNeg {
-  type CustomCode = String where custom_pred(value)
+  type CustomCode = String where fitsCode(value, 8)
 
   state {
     counter: Int
@@ -15,4 +15,6 @@ service StrictStrategiesNeg {
 
   invariant counterNonNegative:
     counter >= 0
+
+  predicate fitsCode(code: String, limit: Int) = len(code) >= 3 and len(code) <= limit
 }

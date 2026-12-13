@@ -195,6 +195,7 @@ object EmitGo:
         .filter(_.targetEntity.contains(entity.entityName))
         .map(op => enrichOperation(op, entity, profiled.entities, typeLookup, kernelCtx))
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
+      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
       buildEntityCtx(module, profiled, entity, entityOps)
 
     val needsTime    = entities.exists(_.needsTime)

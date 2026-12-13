@@ -1,6 +1,7 @@
 package vowfox.dafny
 
 import vowfox.ir.Builtins
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
 
 import scala.collection.immutable.ListMap
@@ -75,8 +76,9 @@ final private case class Ctx(
 
 object Generator:
 
-  def generate(ir: ServiceIRFull): Either[DafnyError, DafnyOutput] =
+  def generate(source: ServiceIRFull): Either[DafnyError, DafnyOutput] =
     boundary[Either[DafnyError, DafnyOutput]]:
+      val ir = TransitionContracts.lower(source).fold(e => failDafny(e.message, e.span), identity)
       val stateFields = svcState(ir) match
         case Some(sd) =>
           stdFields(sd).map(sf => stfName(sf) -> stfType(sf)).to(ListMap)

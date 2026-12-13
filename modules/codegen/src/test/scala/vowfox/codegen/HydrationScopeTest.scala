@@ -146,3 +146,19 @@ class HydrationScopeTest extends CatsEffectSuite:
           val got = HydrationScope.analyze(op, ir)(field)
           assertEquals(normalize(got), normalize(expected), s"$opName/$field")
         }
+
+  test("load all owners before looking up inventory through their line items"):
+    SpecFixtures.loadProfiled("ecommerce").map: profiled =>
+      val plan =
+        vowfox.codegen.python.StateBridge.plan(profiled).toOption.getOrElse(fail("missing plan"))
+      val schedule = HydrationScope.bridgeSchedule(profiled.ir, plan, Set("orders"))
+      val lookup = schedule.steps.indexWhere {
+        case (
+              "inventory",
+              HydrationScope.StepShape.Dependent("orders", "items", "product_sku"),
+              _
+            ) => true
+        case _ => false
+      }
+      assert(schedule.lastOwnerIdx.exists(_ < lookup), schedule.toString)
+      assertEquals(schedule.lastOwnerIdx, schedule.lastStepIdx.get("orders"))

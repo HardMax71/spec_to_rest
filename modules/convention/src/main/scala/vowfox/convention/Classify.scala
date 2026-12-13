@@ -29,7 +29,8 @@ object Classify:
     buildOperationClassification(
       operName(op),
       targetEntity,
-      strategy,
+      // CRUD templates cannot implement an edge, even if the ensures look like a field update.
+      if signalsIsTransition(signals) then LlmSynthesis() else strategy,
       decideKindAndMethod(signals, entityFieldCount)
     )
 

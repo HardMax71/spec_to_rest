@@ -6,16 +6,10 @@ import vowfox.lint.testutil.SpecFixtures
 
 class LintIntegrationTest extends CatsEffectSuite:
 
-  // Specs expected to be lint-clean. ecommerce/edge_cases excluded:
-  //   ecommerce — `let X in clauseA \n clauseB` parses as let-body=clauseA; clauseB
-  //               loses the binding, surfacing as L02 'undefined removed'. Real
-  //               authoring bug latent in the spec; the verifier is silent because
-  //               unbound names get an uninterpreted Z3 constant.
-  //   edge_cases — declares `entity Child extends Base` but never references Child
-  //                anywhere downstream; correctly caught by L05.
   private val fixtures = List(
     "auth_service",
     "broken_decrement",
+    "ecommerce",
     "powerset_demo",
     "safe_counter",
     "set_comp_demo",

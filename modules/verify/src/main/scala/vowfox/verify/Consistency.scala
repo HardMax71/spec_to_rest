@@ -145,7 +145,18 @@ object Consistency:
       config: VerificationConfig,
       dump: Option[DumpSink] = None
   ): IO[ConsistencyReport] =
-    val ir    = inlineService(ir0)
+    TransitionContracts.lower(ir0) match
+      // Invalid transition bindings are input errors. The CLI reports them with
+      // source locations before it calls this API. Direct callers must fail too.
+      case Left(e)        => IO.raiseError(new IllegalArgumentException(e.message))
+      case Right(lowered) => checkContracts(lowered, config, dump)
+
+  private def checkContracts(
+      source: ServiceIRFull,
+      config: VerificationConfig,
+      dump: Option[DumpSink]
+  ): IO[ConsistencyReport] =
+    val ir    = inlineService(source)
     val plans = planChecks(ir)
     val enums = Trust.enumNames(ir)
     val results: IO[List[CheckResult]] =

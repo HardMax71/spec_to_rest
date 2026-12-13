@@ -11,14 +11,26 @@ object JsonReport:
   private val printer: Printer = Printer.spaces2.copy(dropNullValues = false)
 
   def toJson(specFile: String, report: ConsistencyReport, totalMs: Double): Json =
+    reportJson(specFile, report.outcome, report.complete, totalMs, report.checks)
+
+  def invalidInput(specFile: String): Json =
+    reportJson(specFile, VerificationOutcome.Violation, false, 0.0, Nil)
+
+  private def reportJson(
+      specFile: String,
+      outcome: VerificationOutcome,
+      complete: Boolean,
+      totalMs: Double,
+      checks: List[CheckResult]
+  ): Json =
     Json.obj(
       "schemaVersion" -> Json.fromInt(SchemaVersion),
       "specFile"      -> Json.fromString(specFile),
-      "ok"            -> Json.fromBoolean(report.ok),
-      "complete"      -> Json.fromBoolean(report.complete),
-      "outcome"       -> Json.fromString(report.outcome.token),
+      "ok"            -> Json.fromBoolean(outcome == VerificationOutcome.Passed),
+      "complete"      -> Json.fromBoolean(complete),
+      "outcome"       -> Json.fromString(outcome.token),
       "totalMs"       -> Json.fromDoubleOrNull(totalMs),
-      "checks"        -> Json.arr(report.checks.map(checkJson)*)
+      "checks"        -> Json.arr(checks.map(checkJson)*)
     )
 
   def render(json: Json): String = printer.print(json) + "\n"
@@ -51,7 +63,7 @@ object JsonReport:
       "narrative"      -> optString(d.narrative)
     )
 
-  private def spanJson(s: span_t): Json = s match
+  private[vowfox] def spanJson(s: span_t): Json = s match
     case SpanT(a, b, c, d) =>
       Json.obj(
         "startLine" -> Json.fromBigInt(a),

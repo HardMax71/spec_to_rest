@@ -187,6 +187,7 @@ object EmitTs:
           enrichOperation(op, entity, profiled.entities, typeLookup, db.nativeAttrs, kernelCtx)
         )
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
+      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
       val maintained = triggerMaintainedByTable.getOrElse(entity.tableName, Set.empty)
       buildEntityCtx(
         packageName,

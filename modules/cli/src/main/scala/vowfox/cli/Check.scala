@@ -1,9 +1,9 @@
 package vowfox.cli
 
 import cats.effect.IO
-import vowfox.convention.ConventionDiagnostic
 import vowfox.convention.DiagnosticLevel as ConvDiagLevel
 import vowfox.convention.Validate
+import vowfox.ir.TransitionContracts
 import vowfox.ir.VerifyError
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.lint.Lint
@@ -19,71 +19,93 @@ import java.nio.file.Paths
 object Check:
 
   def run(specFile: String, log: Logger): IO[ExitStatus] =
-    readSource(specFile, log).flatMap:
-      case Left(code) => IO.pure(code)
-      case Right(source) =>
-        val t0 = System.nanoTime()
-        Parse.parseSpec(source).flatMap { parsedE =>
-          val parseMs = (System.nanoTime() - t0) / 1_000_000.0
-          IO.delay(log.verbose(f"Parsed in ${parseMs}%.0fms")) >> (parsedE match
-            case Left(VerifyError.Parse(errors)) =>
-              IO.delay {
-                errors.foreach: e =>
-                  log.error(s"$specFile:${e.line}:${e.column}: ${e.message}")
-              }.as(ExitStatus.Violations)
-            case Right(parsed) =>
-              val t1 = System.nanoTime()
-              Builder.buildIR(parsed.tree).flatMap:
-                case Left(err) =>
-                  IO.delay(log.error(renderBuildError(specFile, err))).as(ExitStatus.Violations)
-                case Right(ir) =>
-                  IO.delay {
-                    val buildMs = (System.nanoTime() - t1) / 1_000_000.0
-                    log.verbose(f"Built IR in ${buildMs}%.0fms")
+    withValidatedIR(specFile, log): (ir, _) =>
+      IO.delay {
+        log.success(
+          s"$specFile: valid (${svcOperations(ir).length} operations, ${svcEntities(ir).length} entities, ${svcInvariants(ir).length} invariants)"
+        )
+      }.as(ExitStatus.Ok)
 
-                    val convDiags =
-                      Validate.validateConventions(svcConventions(ir), ir) ++
-                        Validate.validateRoutes(ir) ++
-                        Validate.validateSecurity(ir)
-                    val lintDiags = Lint.run(ir)
-
-                    val convErrors   = convDiags.filter(_.level == ConvDiagLevel.Error)
-                    val convWarnings = convDiags.filter(_.level == ConvDiagLevel.Warning)
-                    val lintErrors   = lintDiags.filter(_.level == LintLevel.Error)
-                    val lintWarnings = lintDiags.filter(_.level == LintLevel.Warning)
-
-                    convWarnings.foreach(d => log.warn(renderConv(specFile, d)))
-                    lintWarnings.foreach(d => log.warn(renderLint(specFile, d)))
-                    convErrors.foreach(d => log.error(renderConv(specFile, d)))
-                    lintErrors.foreach(d => log.error(renderLint(specFile, d)))
-
-                    if convErrors.nonEmpty || lintErrors.nonEmpty then ExitStatus.Violations
-                    else
-                      log.success(
-                        s"$specFile: valid (${svcOperations(ir).length} operations, ${svcEntities(ir).length} entities, ${svcInvariants(ir).length} invariants)"
-                      )
-                      ExitStatus.Ok
-                  }
-          )
-        }
+  private[cli] def withValidatedIR(
+      specFile: String,
+      log: Logger,
+      invalid: List[LintDiagnostic] => IO[ExitStatus] = _ => IO.pure(ExitStatus.Violations)
+  )(k: (ServiceIRFull, List[LintDiagnostic]) => IO[ExitStatus]): IO[ExitStatus] =
+    load(specFile, log).flatMap:
+      case Left(errors) => report(specFile, log, errors) *> invalid(errors)
+      case Right(ir) =>
+        val conventions =
+          Validate.validateConventions(svcConventions(ir), ir) ++
+            Validate.validateRoutes(ir) ++ Validate.validateSecurity(ir)
+        val diagnostics = conventions.map { d =>
+          val level = d.level match
+            case ConvDiagLevel.Error   => LintLevel.Error
+            case ConvDiagLevel.Warning => LintLevel.Warning
+          LintDiagnostic("convention", level, d.message, d.span)
+        } ++ Lint.run(ir)
+        report(specFile, log, diagnostics) *> (
+          if diagnostics.exists(_.level == LintLevel.Error) then invalid(diagnostics)
+          else
+            TransitionContracts.lower(ir) match
+              case Right(lowered) => k(lowered, diagnostics)
+              case Left(e) =>
+                val error = LintDiagnostic("transition", LintLevel.Error, e.message, e.span)
+                report(specFile, log, List(error)) *> invalid(diagnostics :+ error)
+        )
 
   private[cli] def withParsedIR(specFile: String, log: Logger)(
       k: ServiceIRFull => IO[ExitStatus]
   ): IO[ExitStatus] =
-    readSource(specFile, log).flatMap:
-      case Left(code) => IO.pure(code)
+    load(specFile, log).flatMap:
+      case Left(errors) => report(specFile, log, errors).as(ExitStatus.Violations)
+      case Right(ir)    => k(ir)
+
+  private def report(specFile: String, log: Logger, diagnostics: List[LintDiagnostic]): IO[Unit] =
+    IO.delay:
+      diagnostics.foreach: d =>
+        val loc = d.span.collect { case SpanT(line, col, _, _) =>
+          s"$specFile:$line:$col: "
+        }.getOrElse("")
+        val message = s"${d.message} [${d.code}]"
+        d.level match
+          case LintLevel.Warning => log.warn(s"${loc}warning: $message")
+          case LintLevel.Error   => log.error(s"$loc$message")
+
+  private def load(
+      specFile: String,
+      log: Logger
+  ): IO[Either[List[LintDiagnostic], ServiceIRFull]] =
+    readSource(specFile).flatMap:
+      case Left(message) =>
+        IO.pure(Left(List(LintDiagnostic("read", LintLevel.Error, message, None))))
       case Right(source) =>
-        Parse.parseSpec(source).flatMap:
-          case Left(VerifyError.Parse(errors)) =>
-            IO.delay {
-              errors.foreach: e =>
-                log.error(s"$specFile:${e.line}:${e.column}: ${e.message}")
-            }.as(ExitStatus.Violations)
-          case Right(parsed) =>
-            Builder.buildIR(parsed.tree).flatMap:
-              case Left(err) =>
-                IO.delay(log.error(renderBuildError(specFile, err))).as(ExitStatus.Violations)
-              case Right(ir) => k(ir)
+        val start = System.nanoTime()
+        Parse.parseSpec(source).flatMap: parsed =>
+          log.verbose(f"Parsed in ${(System.nanoTime() - start) / 1_000_000.0}%.0fms")
+          parsed match
+            case Left(VerifyError.Parse(errors)) =>
+              IO.pure(Left(errors.map { e =>
+                val at = SpanT(e.line, e.column, e.line, e.column)
+                LintDiagnostic("parse", LintLevel.Error, e.message, Some(at))
+              }))
+            case Right(spec) =>
+              val build = System.nanoTime()
+              Builder.buildIR(spec.tree).map: built =>
+                log.verbose(f"Built IR in ${(System.nanoTime() - build) / 1_000_000.0}%.0fms")
+                built.left.map: e =>
+                  List(LintDiagnostic(
+                    "build",
+                    LintLevel.Error,
+                    s"Build error: ${e.message}",
+                    e.span
+                  ))
+
+  private def readSource(specFile: String): IO[Either[String, String]] =
+    IO.blocking(Files.readString(Paths.get(specFile)))
+      .map(src => Right(src): Either[String, String])
+      .handleError:
+        case _: NoSuchFileException => Left(s"File not found: $specFile")
+        case e                      => Left(s"Cannot read $specFile: ${e.getMessage}")
 
   private[cli] def testDowngradeNotice(target: String, downgrade: Boolean, log: Logger): IO[Unit] =
     if downgrade then
@@ -94,41 +116,3 @@ object Check:
         )
       )
     else IO.unit
-
-  private[cli] def renderConv(specFile: String, d: ConventionDiagnostic): String =
-    val loc =
-      d.span.collect { case SpanT(line, col, _, _) =>
-        s"$specFile:$line:$col: "
-      }.getOrElse("")
-    d.level match
-      case ConvDiagLevel.Warning => s"${loc}warning: ${d.message}"
-      case ConvDiagLevel.Error   => s"${loc}${d.message}"
-
-  private def renderLint(specFile: String, d: LintDiagnostic): String =
-    val loc =
-      d.span.collect { case SpanT(line, col, _, _) =>
-        s"$specFile:$line:$col: "
-      }.getOrElse("")
-    d.level match
-      case LintLevel.Warning => s"${loc}warning: ${d.message} [${d.code}]"
-      case LintLevel.Error   => s"${loc}${d.message} [${d.code}]"
-
-  private[cli] def readSource(specFile: String, log: Logger): IO[Either[ExitStatus, String]] =
-    IO.blocking(Files.readString(Paths.get(specFile)))
-      .map(src => Right(src): Either[ExitStatus, String])
-      .handleErrorWith:
-        case _: NoSuchFileException =>
-          IO.delay(log.error(s"File not found: $specFile"))
-            .as(Left(ExitStatus.Violations))
-        case e: java.nio.file.FileSystemException =>
-          IO.delay(log.error(s"Cannot read $specFile: ${e.getMessage}"))
-            .as(Left(ExitStatus.Violations))
-        case e: RuntimeException =>
-          IO.delay(log.error(s"Cannot read $specFile: ${e.getMessage}"))
-            .as(Left(ExitStatus.Violations))
-
-  private[cli] def renderBuildError(specFile: String, e: VerifyError.Build): String =
-    e.span match
-      case Some(SpanT(line, col, _, _)) =>
-        s"$specFile:$line:$col: Build error: ${e.message}"
-      case _ => s"$specFile: Build error: ${e.message}"

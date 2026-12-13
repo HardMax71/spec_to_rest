@@ -13,7 +13,7 @@ makes between the two commands.
 ```mermaid
 flowchart TD
   A["Parse source"] --> B["Build service model"]
-  B --> C["Validate routes and security"]
+  B --> C["Run lints and validate conventions, routes and security"]
   C --> D{"Verification passes?"}
   D -->|no| E["Report diagnostics"]
   D -->|yes| F["Resolve conventions and target"]
@@ -22,9 +22,8 @@ flowchart TD
   G --> I["Preview or write files"]
 ```
 
-This is the default compile path. `--ignore-verify` bypasses the verifier. Run
-`check` separately for structural lints. `compile --with-synthesis` consumes cached
-work. It doesn't request a new implementation from a provider.
+This is the default compile path. `--ignore-verify` skips solver checks after
+structural validation. `compile --with-synthesis` consumes cached work. It doesn't request a new implementation from a provider.
 
 ## Source and service model
 

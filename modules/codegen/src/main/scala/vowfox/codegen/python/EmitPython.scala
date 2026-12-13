@@ -237,6 +237,7 @@ object EmitPython:
         .filter(_.targetEntity.contains(entity.entityName))
         .map(op => enrichOperation(op, entity, profiled.entities, typeLookup, kernelCtx))
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
+      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
 
       val imports        = collectEntityImports(entity, dialect)
       val routerImports  = collectRouterImports(entity, entityOps)

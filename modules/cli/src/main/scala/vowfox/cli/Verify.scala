@@ -2,11 +2,11 @@ package vowfox.cli
 
 import cats.effect.IO
 import cats.effect.Resource
+import io.circe.Json
 import vowfox.cli.ExitStatus.given
-import vowfox.ir.VerifyError
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.parser.Builder
-import vowfox.parser.Parse
+import vowfox.lint.LintDiagnostic
+import vowfox.lint.LintLevel
 import vowfox.verify.*
 import vowfox.verify.Diagnostic.formatDiagnostic
 import vowfox.verify.alloy.Render as AlloyRender
@@ -54,46 +54,18 @@ object Verify:
         )
       }.as(ExitStatus.Violations)
     else
-      Check.readSource(specFile, log).flatMap:
-        case Left(code) => IO.pure(code)
-        case Right(source) =>
-          val tParse0 = System.nanoTime()
-          Parse.parseSpec(source).flatMap { parsedE =>
-            IO.delay(log.verbose(f"Parsed in ${(System.nanoTime() - tParse0) / 1_000_000.0}%.0fms"))
-              .flatMap: _ =>
-                parsedE match
-                  case Left(VerifyError.Parse(errors)) =>
-                    IO.delay {
-                      errors.foreach: e =>
-                        log.error(s"$specFile:${e.line}:${e.column}: ${e.message}")
-                    }.as(ExitStatus.Violations)
-                  case Right(parsed) =>
-                    val tBuild0 = System.nanoTime()
-                    Builder.buildIR(parsed.tree).flatMap:
-                      case Left(err) =>
-                        IO.delay(log.error(Check.renderBuildError(specFile, err)))
-                          .as(ExitStatus.Violations)
-                      case Right(ir) =>
-                        IO.delay(
-                          log.verbose(
-                            f"Built IR in ${(System.nanoTime() - tBuild0) / 1_000_000.0}%.0fms"
-                          )
-                        ) >> runWithIR(specFile, ir, opts, log, stdout)
-          }
+      def invalid(diagnostics: List[LintDiagnostic]): IO[ExitStatus] =
+        if wantsJson then
+          writeJson(JsonReport.invalidInput(specFile), diagnostics, opts, log, stdout)
+            .as(ExitStatus.Violations)
+        else IO.pure(ExitStatus.Violations)
 
-  private def runWithIR(
-      specFile: String,
-      ir: service_ir,
-      opts: VerifyOptions,
-      log: Logger,
-      stdout: PrintStream
-  ): IO[ExitStatus] =
-    if opts.dumpSmt || opts.dumpSmtOut.isDefined then
-      dumpSmtFlow(specFile, ir, opts, log, stdout)
-    else if opts.dumpAlloy || opts.dumpAlloyOut.isDefined then
-      dumpAlloyFlow(specFile, ir, opts, log, stdout)
-    else
-      verifyFlow(specFile, ir, opts, log, stdout)
+      Check.withValidatedIR(specFile, log, invalid): (ir, warnings) =>
+        if opts.dumpSmt || opts.dumpSmtOut.isDefined then
+          dumpSmtFlow(specFile, ir, opts, log, stdout)
+        else if opts.dumpAlloy || opts.dumpAlloyOut.isDefined then
+          dumpAlloyFlow(specFile, ir, opts, log, stdout)
+        else verifyFlow(specFile, ir, warnings, opts, log, stdout)
 
   private def dumpSmtFlow(
       specFile: String,
@@ -166,6 +138,7 @@ object Verify:
   private def verifyFlow(
       specFile: String,
       ir: service_ir,
+      warnings: List[LintDiagnostic],
       opts: VerifyOptions,
       log: Logger,
       stdout: PrintStream
@@ -202,28 +175,45 @@ object Verify:
                 case None => IO.unit
               writeIndex >> {
                 if opts.json || opts.jsonOut.isDefined then
-                  emitJson(specFile, report, totalMs, opts, log, stdout)
+                  writeJson(
+                    JsonReport.toJson(specFile, report, totalMs),
+                    warnings,
+                    opts,
+                    log,
+                    stdout
+                  )
+                    .as(ExitStatus.forVerification(report.outcome))
                 else reportConsistency(specFile, report, totalMs, log)
               }
             }
           }
 
-  private def emitJson(
-      specFile: String,
-      report: ConsistencyReport,
-      totalMs: Double,
+  private def writeJson(
+      report: Json,
+      diagnostics: List[LintDiagnostic],
       opts: VerifyOptions,
       log: Logger,
       stdout: PrintStream
-  ): IO[ExitStatus] =
-    val rendered = JsonReport.render(JsonReport.toJson(specFile, report, totalMs))
-    val write = opts.jsonOut match
+  ): IO[Unit] =
+    val entries = diagnostics.map: d =>
+      val level = d.level match
+        case LintLevel.Error   => "error"
+        case LintLevel.Warning => "warning"
+      Json.obj(
+        "level"       -> Json.fromString(level),
+        "code"        -> Json.fromString(d.code),
+        "message"     -> Json.fromString(d.message),
+        "primarySpan" -> d.span.fold(Json.Null)(JsonReport.spanJson)
+      )
+    val json = if entries.isEmpty then report
+    else report.mapObject(_.add("validationDiagnostics", Json.arr(entries*)))
+    val rendered = JsonReport.render(json)
+    opts.jsonOut match
       case Some(path) =>
         IO.blocking(Files.writeString(Paths.get(path), rendered)).void >>
           IO.delay(log.success(s"Wrote JSON report to $path"))
       case None =>
         IO.blocking { stdout.print(rendered); stdout.flush() }
-    write.as(ExitStatus.forVerification(report.outcome))
 
   def runGate(
       specFile: String,

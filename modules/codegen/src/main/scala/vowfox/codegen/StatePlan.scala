@@ -33,6 +33,30 @@ object StatePlan:
       relations.filter(_.isEntityRow).distinctBy(_.entity.entityName)
     def hasState: Boolean = relations.nonEmpty || scalars.nonEmpty || configuredBaseUrl
 
+  // Persist every nested field on an entity. Hydration of a projected
+  // relation, however, only needs the field that supplies its value.
+  final private[codegen] class NestedRows(service: ProfiledService, plan: Plan):
+    private def fields(
+        entity: ProfiledEntity,
+        fs: List[ProfiledField]
+    ): List[(ProfiledField, ProfiledEntity)] =
+      fs.flatMap: f =>
+        KernelTypes.fieldKind(service.ir, entity.entityName, f.fieldName).collect:
+          case KernelTypes.Kind.EntitySetOf(name) => name
+        .flatMap(name => EmitShared.nestedEntity(service, name)).map(f -> _)
+
+    def nestedFieldsOf(entity: ProfiledEntity): List[(ProfiledField, ProfiledEntity)] =
+      fields(entity, entity.fields)
+
+    def nestedRefs(r: RelationPlan): List[(ProfiledField, ProfiledEntity)] =
+      fields(r.entity, r.valueField.fold(r.entity.fields)(List(_)))
+
+    val nestedByName: Map[String, ProfiledEntity] =
+      plan.relations.flatMap(r => nestedFieldsOf(r.entity)).map((_, e) => e.entityName -> e).toMap
+    val nestedEntities: List[ProfiledEntity] = nestedByName.values.toList.sortBy(_.entityName)
+    val ownerRels: Set[String] =
+      plan.relations.filter(r => nestedRefs(r).nonEmpty).map(_.stateField).toSet
+
   def analyze(
       profiled: ProfiledService,
       fieldSupported: ProfiledField => Boolean,
