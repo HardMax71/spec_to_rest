@@ -75,7 +75,7 @@ final class CegisLoop(
               val history = CegisHistory(List(record))
               errors match
                 case error :: _ =>
-                  abort(AbortReason.CachedBodyRejected(name, error.diagnostic), history)
+                  abort(AbortReason.CachedBodyRejected(name, run.diagnostic(error)), history)
                 case Nil =>
                   tracker.record(CallRecord(name, entry.model, usage, 0.0, cached = true))
                     .as(CegisOutcome.Verified(entry.body, source, 0, history))

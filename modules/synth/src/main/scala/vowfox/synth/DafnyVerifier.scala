@@ -45,6 +45,12 @@ final case class VerifierRun(
       required.toList.sorted.filterNot(verifiedFor).map: name =>
         VerifierError("verification_failure", s"missing correctness result for '$name'")
 
+  def diagnostic(error: VerifierError): String =
+    // A failed batch lists the obligations it checked, even those that held.
+    methods.find(m => m.errors.size > 1 && m.errors.contains(error)) match
+      case Some(m) => s"${m.name}: ${m.outcome} (Dafny reported ${m.errors.size} possible causes)"
+      case None    => error.diagnostic
+
   def errorsFor(name: String): List[VerifierError] =
     scopesFor(name).flatMap(_.errors)
 

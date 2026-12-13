@@ -115,8 +115,8 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("--allow-skeletons + skeletons cache populated → compile succeeds with warning"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_)  => IO.unit
-      case Right(_) => runAllowSkeletonsHappyPath()
+      case Left(reason) => IO(assume(false, reason))
+      case Right(_)     => runAllowSkeletonsHappyPath()
 
   private def seedSkeletonCache(skeletonsRoot: Path): IO[Unit] =
     for
@@ -188,8 +188,8 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("--with-synthesis for go-chi translates + emits a kernel-routed Go project"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_)  => IO.unit
-      case Right(_) => runGoSynthesisHappyPath()
+      case Left(reason) => IO(assume(false, reason))
+      case Right(_)     => runGoSynthesisHappyPath()
 
   private def runGoSynthesisHappyPath(): IO[Unit] =
     withTempDir: dir =>
@@ -225,8 +225,8 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("--with-synthesis for ts-express translates + emits a kernel-routed TS project"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_)  => IO.unit
-      case Right(_) => runTsSynthesisHappyPath()
+      case Left(reason) => IO(assume(false, reason))
+      case Right(_)     => runTsSynthesisHappyPath()
 
   private def runTsSynthesisHappyPath(): IO[Unit] =
     withTempDir: dir =>
@@ -262,7 +262,7 @@ class CompileSynthesisTest extends CatsEffectSuite:
 
   test("compile rechecks an accepted body against the current invariant before writing"):
     DafnyCli.resolveBinary(None).flatMap:
-      case Left(_) => IO.unit
+      case Left(reason) => IO(assume(false, reason))
       case Right(binary) =>
         withTempDir: dir =>
           val spec    = Paths.get("docs/public/examples/library-loans.spec")

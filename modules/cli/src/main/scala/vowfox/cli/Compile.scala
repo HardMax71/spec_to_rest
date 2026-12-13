@@ -468,7 +468,7 @@ object Compile:
                   case Nil => translate
                   case error :: _ =>
                     IO.delay(log.error(
-                      s"$specFile: cached synthesis failed verification (${required.toList.sorted.mkString(", ")}): ${error.diagnostic}. Rerun synthesis with a fresh cache."
+                      s"$specFile: cached synthesis failed verification (${required.toList.sorted.mkString(", ")}): ${run.diagnostic(error)}. Rerun synthesis with a fresh cache."
                     )).as(Left(ExitStatus.Violations))
 
   // The Dafny kernel's target language follows the compile target's language

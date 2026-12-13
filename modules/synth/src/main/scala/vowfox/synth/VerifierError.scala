@@ -10,4 +10,5 @@ final case class VerifierError(
 ) derives CanEqual:
   def diagnostic: String =
     val location = line.fold("")(l => s" at Dafny line $l")
-    s"$category$location: ${relatedClause.getOrElse(message)}"
+    val clause   = relatedClause.fold("")(c => s" (clause: $c)")
+    s"$category$location: $message$clause"

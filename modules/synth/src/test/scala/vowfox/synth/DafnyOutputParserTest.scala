@@ -50,6 +50,18 @@ class DafnyOutputParserTest extends CatsEffectSuite:
     assertEquals(e.column, Some(10))
     assertEquals(e.relatedClause, Some("ensures st.count == old(st.count) + 1"))
 
+    assert(e.diagnostic.contains(e.message))
+    assert(e.diagnostic.contains("ensures st.count == old(st.count) + 1"))
+
+  test("a failed batch does not single out its first assertion"):
+    val first      = VerifierError("assertion_failure", "assertion might not hold", Some(7))
+    val second     = VerifierError("postcondition_violation", "ensures clause might not hold", Some(3))
+    val failed     = checked.copy(outcome = "Errors", errors = List(first, second))
+    val run        = VerifierRun(List(failed), "", "", 4, 0L)
+    val diagnostic = run.diagnostic(first)
+    assert(diagnostic.contains(failed.name))
+    assert(!diagnostic.contains("line 7"))
+
   test("classifies via assertion description"):
     val descriptions = List(
       "a precondition for this call could not be proved" -> "precondition_violation",
