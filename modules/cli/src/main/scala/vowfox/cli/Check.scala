@@ -1,15 +1,12 @@
 package vowfox.cli
 
 import cats.effect.IO
-import vowfox.convention.DiagnosticLevel as ConvDiagLevel
-import vowfox.convention.Validate
 import vowfox.dafny.DafnyError
 import vowfox.ir.SourceFiles
-import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
-import vowfox.lint.Lint
 import vowfox.lint.LintDiagnostic
 import vowfox.lint.LintLevel
+import vowfox.lint.Validation
 import vowfox.parser.SpecLoader
 
 object Check:
@@ -60,24 +57,10 @@ object Check:
     load(specFile, log).flatMap:
       case (Left(errors), files) => report(specFile, log, errors, files) *> invalid(errors, files)
       case (Right(ir), files) =>
-        val conventions =
-          Validate.validateConventions(svcConventions(ir), ir) ++
-            Validate.validateRoutes(ir) ++ Validate.validateSecurity(ir)
-        val diagnostics = conventions.map { d =>
-          val level = d.level match
-            case ConvDiagLevel.Error   => LintLevel.Error
-            case ConvDiagLevel.Warning => LintLevel.Warning
-          LintDiagnostic("convention", level, d.message, d.span)
-        } ++ Lint.run(ir)
-        report(specFile, log, diagnostics, files) *> (
-          if diagnostics.exists(_.level == LintLevel.Error) then invalid(diagnostics, files)
-          else
-            TransitionContracts.lower(ir) match
-              case Right(lowered) => k(lowered, diagnostics, files)
-              case Left(e) =>
-                val error = LintDiagnostic("transition", LintLevel.Error, e.message, e.span)
-                report(specFile, log, List(error), files) *> invalid(diagnostics :+ error, files)
-        )
+        Validation.check(ir) match
+          case Left(errors) => report(specFile, log, errors, files) *> invalid(errors, files)
+          case Right((lowered, diagnostics)) =>
+            report(specFile, log, diagnostics, files) *> k(lowered, diagnostics, files)
 
   private[cli] def withParsedIR(specFile: String, log: Logger)(
       k: (ServiceIRFull, SourceFiles) => IO[ExitStatus]
