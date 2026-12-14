@@ -43,7 +43,7 @@ class NativeCoverageTest extends CatsEffectSuite:
         assertEquals(tests.count(_.contains("guard_")), 2)
         if target != "python-fastapi" then
           assert(tests.exists(_.contains("negative_illegal_status_")), tests.toString)
-          val rejection = if target == "go-chi" then "422 { rt.Skip() }" else "status !== 422"
+          val rejection = if target == "go-chi" then "rt.Skip()" else "status === 422"
           assert(out.tests.exists(_.body.contains(rejection)))
           assertEquals(out.skips, Nil)
         assert(!out.skips.exists(_.kind.endsWith("_pending")), out.skips.toString)
@@ -156,7 +156,8 @@ class NativeCoverageTest extends CatsEffectSuite:
   private def probe(dir: Path, target: String, faulty: Boolean): IO[Unit] =
     service(faulty).use: url =>
       IO.blocking:
-        val selected = "reserve_transition_ready_to_held|redirect_response"
+        val transition = "reserve_transition_ready_to_held"
+        val selected   = s"$transition|redirect_response"
         val command = if target == "go-chi" then
           List(
             "go",
@@ -175,10 +176,14 @@ class NativeCoverageTest extends CatsEffectSuite:
           .redirectOutput(log.toFile)
         val _       = proc.environment().put("VOWFOX_TEST_BASE_URL", url)
         val _       = proc.environment().put("VOWFOX_TEST_PROFILE", "smoke")
+        val events  = Files.createTempFile(dir, "sample", ".events")
+        val _       = proc.environment().put("VOWFOX_COVERAGE_EVENTS", events.toString)
         val process = proc.start()
         try
           assert(process.waitFor(75, TimeUnit.SECONDS), "native conformance runner timed out")
-          val text = Files.readString(log)
+          val text    = Files.readString(log)
+          val outcome = if faulty then "failed" else "executed"
+          assert(Files.readString(events).contains(s"$transition\t$outcome\n"), text)
           if faulty then
             assert(process.exitValue() != 0, text)
             assert(text.contains("transition[READY_to_HELD]"), text)
