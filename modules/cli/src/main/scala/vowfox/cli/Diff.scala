@@ -34,9 +34,10 @@ object Diff:
       val gate =
         if opts.ignoreVerify then IO.pure(ExitStatus.Ok)
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sources)
-      gate.flatMap:
-        case ok if ok == ExitStatus.Ok && vowfox.ir.RelationClosure.firstUse(ir).isDefined =>
-          Check.generationError(specFile, log)
+      gate.flatMap {
+        case ExitStatus.Ok => Check.generationGate(ir, opts.target, specFile, log)
+        case failed        => IO.pure(failed)
+      }.flatMap:
         case ok if ok == ExitStatus.Ok =>
           IO.blocking {
             val profiled = Annotate.buildProfiledService(ir, opts.target)

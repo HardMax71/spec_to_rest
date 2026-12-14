@@ -40,6 +40,7 @@ object Annotate:
       )
     }
 
+    val keyed = vowfox.convention.Idempotency.operations(ir)
     val operations = svcOperations(ir).map { op =>
       val classification = classificationMap(operName(op))
       val endpoint       = endpointMap(operName(op))
@@ -50,7 +51,7 @@ object Annotate:
         endpoint,
         profile,
         ctx
-      )
+      ).copy(idempotencyKey = keyed(operName(op)))
     }
 
     ProfiledService(ir, profile, endpoints, schema, entities, operations)
@@ -65,12 +66,12 @@ object Annotate:
       profiled.copy(operations =
         profiled.operations.map: op =>
           bindings.get(op.operationName) match
-            case Some(callable) =>
+            case Some(callable) if !op.idempotencyKey =>
               op.copy(
                 dafnyMethod = Some(callable),
                 dafnyCandidates = candidates.getOrElse(op.operationName, Nil)
               )
-            case None => op
+            case _ => op
       )
 
   private def profileEntity(
