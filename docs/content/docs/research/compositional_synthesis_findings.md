@@ -102,6 +102,14 @@ budget at the first qualifying failure. Save the failed candidate and
 diagnostic together. Count excluded failures by reason, including timeouts
 and missing records. Start each arm from that same checkpoint.
 
+For a new experiment, use `synth verify --save-first-attempt <directory>`
+to record the first candidate that reaches the verifier on attempt one,
+its diagnostics and the remaining budget for that loop. A cache hit,
+malformed reply, timeout or successful first attempt supplies no failed
+program for the comparison. Keep the spec, tool versions, prompt and actual
+model revision alongside the private record. The CLI records the requested
+model name, which can point to different revisions over time.
+
 1. Continue the existing repair loop with category hints on one method.
 2. In the other arm, propose named helpers with contracts, verify each
    implementation, then check the caller against the untouched parent

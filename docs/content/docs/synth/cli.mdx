@@ -94,6 +94,25 @@ on model runs, so a successful run with that option will not supply an
 entry for a later compile. Check the [exit code](/cli#exit-codes) and retain
 the error details when a run ends early.
 
+## Preserve the first failure
+
+When comparing two repair strategies, start each one with the same rejected
+candidate. Add `--save-first-attempt <directory>` to a `synth verify` command
+to preserve that starting point. Recording is off by default.
+
+Each completed run writes `checkpoint.json` in a fresh subdirectory. A
+first attempt that the verifier rejects also saves the exact program in
+`failed.dfy`. A verifier timeout is excluded. For a rejection the JSON
+includes the requested model, prompt strategy, parsed diagnostics,
+token use, estimated cost and remaining limits for that verification loop.
+With fallback enabled, the checkpoint describes the first attempted strategy.
+It never substitutes a later failure. The record distinguishes cache hits,
+malformed replies and attempts with no recorded verifier rejection.
+
+Keep the directory private. The program and diagnostics can contain details
+of your service. Saving a checkpoint adds no requests and leaves retry
+behavior unchanged.
+
 ## Review proof patterns offline
 
 Suppose a loan-counting method failed until you added a line revealing
