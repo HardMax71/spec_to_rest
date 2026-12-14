@@ -1,0 +1,8 @@
+history {
+  @start at 0 Desk.Start(job = @Book, planned = 12)
+  @first at 1 Press.Count(job = @Book, left = 8)
+  @second at 2 Press.Count(job = @Book, left = 5)
+  @smaller at 3 amend by Desk to 10
+  @recount at 4 correct @first by Press to 2
+  @void at 5 reverse @second by Press
+}

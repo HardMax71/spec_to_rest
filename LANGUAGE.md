@@ -190,15 +190,46 @@ The opening event supplies `order` and `total`. Both pending states store the or
 | `Depot.Stopped` confirms 5 while stopping | Enter `Crediting`. End the shipping duty and open `Restore` for exactly 5 in the same decision. |
 | `Ledger.Credited` confirms 5 for this order | Enter `Restored`. Clear the credit duty and retain the evidence. |
 
-Every report and receipt must match the fields named in `keep`. With `partial`, each also carries the balance field. Only a progress report can lower it. The other receipts must match it exactly. A final receipt closes the duty, so there is no progress report for zero. If a partner sends increments, the host must deduplicate them and maintain an authoritative balance before supplying these events.
+Every report and receipt must match the fields named in `keep`. With `partial`, each also carries the balance field. Among ordinary events, only a progress report can lower a pending balance. The other receipts must match it exactly. A final receipt closes the duty, so there is no progress report for zero. If a partner sends increments, the host must deduplicate them and maintain an authoritative balance before supplying these events.
 
 A cancellation request is an ordinary transition to `Stopping`. The depot can still complete the order there. `cancel in Stopping` accepts confirmation only in that state. Omit `in Stopping` to allow confirmation in every pending state. Omit `compensate` to record a release with no further duty. You can use cancellation independently of partial fulfillment.
 
-Use a separate source event for each evidence role. Name the fulfillment state with `into` or use the two deadline outcomes. A partial report preserves the due time and any escalation. Cancellation and compensation states also retain the original terms, including any balance, total and due time. Give each outcome a distinct state outside the issue and pending states. Later transitions must preserve that state and its protected fields, except when the matching compensation receipt closes the credit duty.
+Use a separate source event for each evidence role. Name the fulfillment state with `into` or use the two deadline outcomes. A partial report preserves the due time and any escalation. Cancellation and compensation states retain the terms in effect at confirmation, including the balance, total and due time. Give each outcome a distinct state outside the issue and pending states. Later transitions must preserve that state and its protected fields, except when the matching compensation receipt closes the credit duty.
 
 `compensate` supports one follow-up duty for the same terms and units. The compiler checks the transfer and the receipt. An `expect` rule in the example separately requires `emit Accounts.Restore(order, units)` on confirmation. The host must persist the state and requests together and deliver them safely. A request by itself never proves the ledger applied a credit.
 
 `V131` reports invalid lifecycle declarations. `V210` shows an input that violates one. Try replacing `left < units` with `left <= units` in a progress handler to see a duplicate report.
+
+### Amendments, corrections and reversals
+
+A [journal](JOURNAL.md) ties changes to the reports that justified them. Declare at most one journal after the commitments and before the examples. Choose a commitment with `partial`, a key type for entry IDs and a declared source for each operation. The quantity range must start at one. Use separate quantity fields for other commitments.
+
+```text
+journal Produce by EntryId {
+  amend by Desk
+  correct by Press
+  reverse by Press
+}
+```
+
+Only a pending duty can change. `amend` replaces the total and preserves the amount already fulfilled. `correct` replaces the credit from one accepted progress report. `reverse` withdraws its current credit permanently. The balance must stay positive and no greater than the total. These operations preserve the pending state, other fields and previous entries. They request no work. Use the normal receipt to settle the duty.
+
+A named `history` starts with an empty journal. Each post begins with a unique entry ID or a retry of an earlier ID, followed by `at` and the expected revision. A successful post increments the revision by one. A rejection leaves the journal unchanged. Every post in a named history needs an expected answer.
+
+```text
+history Recheck {
+  @start at 0 Desk.Start(job = @Book, planned = 12)
+    -> Printing(job = @Book, planned = 12, left = 12)
+  @first at 1 Press.Count(job = @Book, left = 8)
+    -> Printing(job = @Book, planned = 12, left = 8)
+  @fix at 2 correct @first by Press to 2
+    -> Printing(job = @Book, planned = 12, left = 10)
+}
+```
+
+Try this with [the printing process](examples/printing/v2.vow). An [external journal trace](examples/printing/recount.trace) uses `history { ... }` without a name. Answers are optional there. The output shows each post, result, revision and pending duties. A plain event trace can exercise the handlers alone, but it cannot reconstruct a journal from a saved balance.
+
+`V132` reports invalid journal declarations or unknown sources. `V133` reports a revision outside the nonnegative signed 64-bit range. See the [recount guide](JOURNAL.md#choose-who-can-change-the-record) for rejections during replay.
 
 ## Named examples and event histories
 
@@ -233,7 +264,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 
 | Command | Behavior |
 | --- | --- |
-| `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, expectations and default coverage without enumerating inputs. |
+| `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, journal policy, expectations and default coverage without enumerating inputs. |
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
 | `vow run file.vow [events.trace]` | Verify the process, then show its named examples or simulate an external history in memory. |
@@ -244,7 +275,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
 
-Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
+Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples and journal histories share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 
 Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken commitment, failed expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
 
@@ -282,6 +313,8 @@ For a deadline, preserve the boundary, clock event and reading, trusted receipt 
 
 The [order upgrade](examples/orders/upgrade.migration) renames the state awaiting credit and reorders its fields. It must preserve the order, original total and current balance separately. The comparison also protects the progress source, cancellation eligibility and authority, compensation name and evidence, and which states record each outcome.
 
+A journal upgrade must preserve its commitment, ID type, source names and identities, and authority for each operation. Keep every event on its original source. Map each adjustable quantity exactly once in pending states. A second copy could fall out of date after a correction. The compiler blocks dropping a journal or adding one to an existing duty with no receipt history. See [how to upgrade a live case](JOURNAL.md#upgrade-a-live-case).
+
 ### Adding a choice
 
 [Version 1](examples/notices/v1.vow) supports `Email` and `Letter`. [Version 2](examples/notices/v2.vow) adds `App` and records a format. The [migration](examples/notices/upgrade.migration) preserves the channel and supplies `Full` for both saved states and queued requests.
@@ -295,7 +328,7 @@ Reordering members preserves their meaning. Adding a member changes the public s
 
 ### Using a converter
 
-Run [the library example](README.md#upgrade-cases-already-in-progress). Compile the converter with the new decision module. The converter contains `Previous`, a set of typed constructors for the old data. You can decode a saved loan without linking the old decision code.
+Run [the library example](README.md#upgrade-cases-already-in-progress). Compile the converter with the new decision module. The converter contains `Previous`, a set of typed constructors for the old data. You can decode a saved loan without linking the old decision code. For a journaled process, `Previous` also includes the old decision so it can replay accepted inputs.
 
 ```scala
 import vow.generated.Library.Loans.LoanMigrationV1ToV2 as Upgrade
@@ -372,4 +405,4 @@ def outstanding(saved: Credit.State): List[Credit.Commitment] =
 
 Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Events and requests join the port and alternative with an underscore.
 
-Persist the next state and outgoing requests together. Deduplicate inputs and use stable delivery identities. An `emit` represents an intention. Only a trusted receipt can establish external completion. Keep pending work and the policy version that issued it available during upgrades. The generated module performs no storage, network access, authorization or retry scheduling.
+Persist the next state and outgoing requests together. Deduplicate inputs and use stable delivery identities. An `emit` represents an intention. Only a trusted receipt can establish external completion. Keep pending work and the policy version that issued it available during upgrades. The generated module performs no storage, network access, sender authentication or retry scheduling. For a journaled case, [append every event through the journal](JOURNAL.md#use-the-generated-code) to preserve receipt identities.

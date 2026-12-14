@@ -40,7 +40,15 @@ object Source:
       expectation: Boolean
   )
   final case class Entry(input: Pattern, expected: Option[Action])
-  final case class Trace(initial: Option[Pattern], entries: List[Entry])
+  final case class Journal(duty: Name, key: Name, amender: Name, corrector: Name, reverser: Name)
+  enum Command:
+    case Receive(event: Pattern)
+    case Amend(actor: Name, amount: Name)
+    case Correct(actor: Name, target: Name, amount: Name)
+    case Reverse(actor: Name, target: Name)
+
+  final case class Post(id: Name, revision: Name, command: Command, expected: Option[Action])
+  final case class Trace(initial: Option[Pattern], entries: List[Entry], posts: List[Post] = Nil)
   final case class Block(state: Pattern, handlers: List[Handler])
   enum Group(val label: String) derives CanEqual:
     case State   extends Group("state")
@@ -106,5 +114,6 @@ object Source:
       examples: List[(Name, Trace)],
       digest: String,
       imports: List[Import],
-      commitments: List[Commitment]
+      commitments: List[Commitment],
+      journal: Option[Journal]
   )

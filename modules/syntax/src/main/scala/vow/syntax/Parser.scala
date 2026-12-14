@@ -32,12 +32,31 @@ object Parser:
       declarations(tree.header(), tree.declaration().asScala.toList, digest(text))
 
   def events(text: String): Either[List[Problem], Source.Trace] =
-    decode(text, eventsOnly = true)(_.events())(tree => trace(tree.trace()))
+    decode(text, eventsOnly = true)(_.events())(tree =>
+      trace(tree.trace(), tree.posting().asScala.toList)
+    )
 
-  private def trace(tree: VowParser.TraceContext): Source.Trace =
-    val entries = tree.entry().asScala.toList.map: step =>
-      Source.Entry(effect(step.effect()), Option(step.result()).map(result))
-    Source.Trace(Option(tree.value()).map(value), entries)
+  private def trace(
+      tree: VowParser.TraceContext,
+      posts: List[VowParser.PostingContext]
+  ): Source.Trace =
+    if posts.isEmpty then
+      val entries = tree.entry().asScala.toList.map: step =>
+        Source.Entry(effect(step.effect()), Option(step.result()).map(result))
+      Source.Trace(Option(tree.value()).map(value), entries)
+    else
+      val entries = posts.map: step =>
+        val command = Option(step.effect()) match
+          case Some(input) => Source.Command.Receive(effect(input))
+          case None =>
+            val actor = name(step.actor)
+            Option(step.target) match
+              case None => Source.Command.Amend(actor, name(step.amount))
+              case Some(receipt) => Option(step.amount) match
+                  case Some(amount) => Source.Command.Correct(actor, name(receipt), name(amount))
+                  case None         => Source.Command.Reverse(actor, name(receipt))
+        Source.Post(name(step.id), name(step.revision), command, Option(step.result()).map(result))
+      Source.Trace(None, Nil, entries)
 
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>
@@ -150,10 +169,21 @@ object Parser:
       Source.Handler(incoming(p.incoming()), Nil, move(p.move()), None, false),
       blocks,
       name(p.fallback),
-      tree.example().asScala.toList.map(e => name(e.NAME().getSymbol) -> trace(e.trace())),
+      tree.example().asScala.toList.map(e =>
+        name(e.NAME().getSymbol) -> trace(e.trace(), e.posting().asScala.toList)
+      ),
       hash,
       content.imports,
-      tree.commitment().asScala.toList.map(commitment)
+      tree.commitment().asScala.toList.map(commitment),
+      Option(tree.journal()).map(j =>
+        Source.Journal(
+          name(j.duty),
+          name(j.key),
+          name(j.amender),
+          name(j.corrector),
+          name(j.reverser)
+        )
+      )
     )
 
   private def commitment(c: VowParser.CommitmentContext): Source.Commitment =

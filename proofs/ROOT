@@ -3,3 +3,4 @@ session Vow = HOL +
   theories
     Representatives
     Decision_Coverage
+    Journal

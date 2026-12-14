@@ -96,9 +96,11 @@ class TargetTest extends CatsEffectSuite:
       assert(checked.proved, checked.unresolved)
       nativeCompiler.foreach: vow =>
         val _ = run(List(vow, "check", file.toString), standalone = true)
-        if checked.runs.nonEmpty then
+        if checked.runs.nonEmpty || checked.journals.nonEmpty then
           val result = run(List(vow, "run", file.toString), standalone = true)
-          checked.runs.foreach(r => assert(result.contains(r.label), result))
+          (checked.runs.map(_.label) ++ checked.journals.map(_.label)).foreach(label =>
+            assert(result.contains(label), result)
+          )
       Fixture(file, checked)
 
     val result = cases.groupBy(_.identity).toList.sortBy(_._1).map: (key, versions) =>
@@ -259,6 +261,20 @@ class TargetTest extends CatsEffectSuite:
               "Commitment.Send(saved.id)"
             ),
             List("commitments on Some(Both(", "expected List(Send(", "Save(", "got List(Send(")
+          )
+
+  test("the emitted checks detect a correction that credits the wrong quantity"):
+    Samples.scratch.use: folder =>
+      Samples.read("examples/printing/v1.vow").flatMap: input =>
+        IO.blocking:
+          checkCorruption(
+            folder,
+            input,
+            "Print.Jobs",
+            "PrintRun",
+            "Recount step 6",
+            _.replace("left.toLong + prior - amount", "left.toLong + prior - amount + 1"),
+            List("Recount step 6", "expected Commit", "got Commit")
           )
 
   test("migration checks catch a corrupted field in a request that no decision emits"):

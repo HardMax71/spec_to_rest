@@ -44,4 +44,18 @@ Run `sbt scalafixAll scalafmtAll scalafmtSbt` after editing Scala code. Concrete
 
 A change to the grammar needs a positive example and a failing one with a useful location. When changing a decision rule, test an existing case, the same event on a fresh case and a counterexample to the intended outcome. If a change can distinguish values that the verifier currently groups together, update the verifier and the [proof assumptions](VERIFICATION.md) before allowing the new syntax.
 
+[JournalRules.scala](modules/kernel/src/main/scala/vow/JournalRules.scala) supplies the adjustment rules to both the simulator and generated decisions. The kernel build embeds the same source in the compiler. Edit that file directly and run the native checks after changes. Keep it self-contained and use only portable Scala.
+
+## Check the documentation
+
+Run [Amiss](https://github.com/HardMax71/amiss/releases) against staged changes from the repository root. The following command uses the v0.36.0 CLI in a SHA-1 checkout.
+
+```sh
+amiss check --repo . --object-format sha1 --base "$(git rev-parse HEAD)" --index --profile enforce
+```
+
+Read each flagged paragraph alongside the change it references. Also run the documented commands in the extracted bundle. A valid link cannot tell you whether the example still gives the stated result.
+
+## Earlier releases
+
 The earlier REST generator is available in Git history at `ee3dfcf8`. Its proofs, fixtures and deployment contracts apply to the previous language. Keep its assumptions out of the edition 1 kernel.

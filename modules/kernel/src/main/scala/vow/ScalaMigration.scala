@@ -27,7 +27,7 @@ private[vow] object ScalaMigration:
       ) ++ members.map(member => s"      case $from.$member => Some($to.$member)")
     val pkg = "vow.generated." + next.module.text
     val declarations = ScalaTarget.declarations(old, "Previous").map(line =>
-      if line.isEmpty then line else "  " + line
+      if line.isEmpty then line else "  " + line.replace("\n", "\n  ")
     )
     val lines = List(
       s"package $pkg",
@@ -58,7 +58,8 @@ private[vow] object ScalaMigration:
       choices.keySet
     ) ++
       method("event", "Event", old.schema.inputs, mapping.inputs, names, choices.keySet) ++
-      method("request", "Request", old.schema.requests, mapping.requests, names, choices.keySet)
+      method("request", "Request", old.schema.requests, mapping.requests, names, choices.keySet) ++
+      old.journal.toList.flatMap(ScalaJournal.migration(_, names, old.schema.requests.nonEmpty))
     ScalaTarget.Module(name + ".scala", lines.mkString("", "\n", "\n"))
 
   private def method(

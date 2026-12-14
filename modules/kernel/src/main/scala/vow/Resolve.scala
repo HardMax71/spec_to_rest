@@ -26,30 +26,38 @@ object Resolve:
         scope.schema(id, states) -> scope.sources
       )
     val resolved = compiled.andThen: (layout, sources) =>
-      val resolver = new Resolver(layout)
-      val first    = resolver.handler(None, file.start)
-      val later    = file.blocks.traverse(resolver.block)
-      val examples =
-        file.examples.traverse((name, trace) => Scenario.resolve(layout, Some(name), trace))
-      val commitments = Commitment.resolve(file.commitments, layout)
+      val resolver           = new Resolver(layout)
+      val first              = resolver.handler(None, file.start)
+      val later              = file.blocks.traverse(resolver.block)
+      val (journals, traces) = file.examples.partition(_._2.posts.nonEmpty)
+      val examples           = traces.traverse((name, trace) => Scenario.resolve(layout, Some(name), trace))
+      val commitments = Commitment.resolve(file.commitments, layout).andThen: duties =>
+        file.journal.traverse(JournalPolicy.resolve(_, layout, duties)).andThen: policy =>
+          journals.traverse((name, trace) =>
+            Ledger.resolve(layout, policy, Some(name), trace.posts)
+          )
+            .map(histories => (duties, policy, histories))
       (first, later, unique(file.examples.map(_._1)), examples, commitments).mapN:
         (start, rest, _, cases, duties) =>
           (layout, start :: rest.flatten, cases, sources, duties)
-    (version, resolved).mapN { case (v, (layout, rules, scenarios, sources, duties)) =>
-      new Plan(
-        file.module,
-        v,
-        file.process.text,
-        layout,
-        rules,
-        sources,
-        file.fallback.text,
-        file.fallback.at,
-        scenarios,
-        digest,
-        Modules.pins(modules),
-        duties
-      )
+    (version, resolved).mapN {
+      case (v, (layout, rules, scenarios, sources, (duties, journal, histories))) =>
+        new Plan(
+          file.module,
+          v,
+          file.process.text,
+          layout,
+          rules,
+          sources,
+          file.fallback.text,
+          file.fallback.at,
+          scenarios,
+          digest,
+          Modules.pins(modules),
+          duties,
+          journal,
+          histories
+        )
     }.toEither.leftMap(_.toChain.toList)
 
   private[vow] def header(edition: Name, version: Name): Checked[Int] =

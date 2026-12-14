@@ -1,6 +1,6 @@
 grammar Vow;
 
-unit: header declaration* process commitment* example* EOF;
+unit: header declaration* process commitment* journal? example* EOF;
 library: header declaration+ EOF;
 header: 'edition' edition=NAT 'module' path 'version' revision=NAT inclusion*;
 inclusion: 'import' path 'version' revision=NAT '{' selection (',' selection)* '}';
@@ -23,8 +23,18 @@ deadline: 'deadline' due=local boundary=('inclusive'|'exclusive') '{'
           'timely' timely=NAME
           'late' late=NAME '}';
 eventName: NAME '.' NAME;
-example: 'expect' NAME '{' trace '}';
-events: trace EOF;
+journal: 'journal' duty=NAME 'by' key=NAME '{'
+         'amend' 'by' amender=NAME
+         'correct' 'by' corrector=NAME
+         'reverse' 'by' reverser=NAME '}';
+example: 'expect' NAME '{' trace '}'
+       | 'history' NAME '{' posting+ '}';
+events: (trace | 'history' '{' posting+ '}') EOF;
+posting: id=SYMBOL 'at' revision=NAT (effect
+       | 'amend' 'by' actor=NAME 'to' amount=NAT
+       | 'correct' target=SYMBOL 'by' actor=NAME 'to' amount=NAT
+       | 'reverse' target=SYMBOL 'by' actor=NAME)
+       ('->' result)?;
 trace: ('in' value)? entry+;
 entry: effect ('->' result)?;
 migration: 'edition' edition=NAT 'module' path 'version' previous=NAT '->' current=NAT
@@ -42,7 +52,8 @@ variant: NAME ('(' field (',' field)* ')')?;
 local: LOCAL | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
      | 'overdue' | 'receipt' | 'timely' | 'late'
-     | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate';
+     | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
+     | 'journal' | 'history' | 'amend' | 'correct' | 'reverse' | 'to';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'
          'state' variant ('|' variant)*

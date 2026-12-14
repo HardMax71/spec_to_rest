@@ -16,7 +16,7 @@ Expectations constrain the actual result even when a handler is missing and the 
 
 ## Why the input space is finite
 
-Edition 1 only compares fields with one another or with constants of the same type. A move can copy a field or supply a constant. These restrictions make it possible to reason about all local comparisons with a finite set of representatives.
+Edition 1 handler guards compare fields with one another or with constants of the same type. A move can copy a field or supply a constant. These restrictions make it possible to reason about all local comparisons with a finite set of representatives.
 
 Suppose two fields have the same type, an amount between 1 and 50000. The only constant in the program is 100. Keep 100. From each interval on either side take the first two available values. Now 1 and 2 can stand for any two distinct amounts below 100 in either order. The pair (1, 1) represents equality below 100. Values 101 and 102 do the same above 100. A representative is a witness for an input pattern. It is not a frequency estimate.
 
@@ -50,9 +50,23 @@ The [lifecycle checker](modules/kernel/src/main/scala/vow/Lifecycle.scala) check
 
 For example, the reports 8, 8, 10 and 5 on an order of 12 leave 5 outstanding. The [Isabelle lemma](proofs/Decision_Coverage.thy) `reported_balance` proves that, given the local minimum rule, the result after any finite sequence of matching reports is the minimum of the initial balance and all reports. With a positive starting balance and positive updates, a report alone cannot complete the order.
 
-A final receipt must match the outstanding balance. An authorized cancellation instead transfers that exact balance to the release record. If the declaration names compensation, this same record opens the replacement duty. The `compensate_remainder` lemma assumes that transfer rule and proves the credit equals the unfulfilled quantity after any such sequence. The quantity already fulfilled plus that credit equals the original amount. The checker requires a matching compensation receipt to close the new duty. It enumerates the eligible cancellation and compensation routes even when a handler is missing.
+A final receipt must match the outstanding balance. An authorized cancellation instead transfers that exact balance to the release record. If the declaration names compensation, this same record opens the replacement duty. The `compensate_remainder` lemma assumes that transfer rule and proves the credit equals the unfulfilled quantity after any such sequence. With ordinary progress reports alone, the quantity already fulfilled plus that credit equals the original amount. The checker requires a matching compensation receipt to close the new duty. It enumerates the eligible cancellation and compensation routes even when a handler is missing.
 
 The [tests](modules/driver/src/test/scala/vow/driver/LifecycleTest.scala) cover duplicate reports, work during cancellation, stale confirmations, premature closure and altered settlement evidence. The guarantees apply to a case starting with a valid issue and using each committed state in order. The host must authenticate the balance reports, serialize changes and protect saved records. This check cannot prove the accuracy of a warehouse count, enforce allocation across cases or infer a correction from an increased balance.
+
+### Checking corrections
+
+The [journal](JOURNAL.md) needs the current credit for each earlier progress report. Two books with the same balance can give different answers to the same correction. The finite comparison of handlers cannot establish the result of every possible history.
+
+[JournalRules](modules/kernel/src/main/scala/vow/JournalRules.scala) keeps accepted entries in order and indexes credits by report ID. While the duty is pending, the balance plus the sum of those credits equals the current total.
+
+- A progress report credits the decrease in the balance.
+- An amendment changes the balance by the change in the total.
+- A correction adds back the previous credit and subtracts the replacement. A reversal sets the replacement to zero. Both refer to the current credit for that receipt, even after earlier corrections.
+
+The implementation uses 64-bit intermediate calculations on bounded 32-bit quantities. Adjustments must leave a positive balance within the new total. The [Isabelle proof](proofs/Journal.thy) establishes the balance equation for the abstract sequence of updates and proves that a reversal restores exactly the selected credit. It assumes the selected index identifies the intended report. It does not verify the Scala index, the sender or persistence.
+
+The [journal tests](modules/driver/src/test/scala/vow/driver/JournalTest.scala) cover conflicting IDs, rejected posts, integer limits, changes during cancellation and two histories with equal balances. The compiler checks the declared sources and replays the exact inputs of named histories. These checks cover no unrecorded actions at the press or depot.
 
 ### What the clock can establish
 
@@ -75,6 +89,8 @@ The generated tests exercise each recorded step from its expected prior state. T
 The [test generator](modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the decision on each representative input. It writes these answers into a separate Scala file. For a state and event pair without a handler or expectation, the only possible answer is the declared default. The suite exercises one valid input for each such pair, including events on a new case.
 
 For processes with commitments, the generated suites also compare the outstanding duties read by `pending` on each saved input against those computed by the reference evaluator. Migration replays run the same check on converted states.
+
+For a named history, the [generated checks](modules/kernel/src/main/scala/vow/JournalChecks.scala) compare the decision and revision after each post, restore the accepted posts and compare the entries and credit index. Migration suites also check each translated post and the upgraded book. The simulator and generated decision share the journal rules. A mistake in those shared rules can affect both, so independently written expected outcomes matter.
 
 The suite checks the source hash before running a case, including when a developer reused a version number. Migration suites also check the source hashes for both versions and the mapping. A converter refuses to use a target decision from a different source revision.
 
@@ -112,13 +128,15 @@ The same comparison checks the clock source, exact boundary, timestamp fields an
 
 For a partially fulfilled order, the comparison traces the original quantity and remaining balance independently through every open, fulfilled, released and compensated state. It checks each evidence source, the cancellation state restriction and the compensation identity. Renaming a saved state is safe when all these roles and the decisions survive. Swapping the two quantities in a closed record fails even when that record rejects every future event.
 
+For a journal, the comparison also checks the ID type, duty, source identities and adjustment authorities. Each adjustable field in a pending state must map to exactly one field. The converter replays the supplied book and checks every translated state and request list. The [printing example](examples/printing/PrintDemo.scala) corrects a report after upgrading. A host must still preserve the original event log and delivery records.
+
 `PRESERVED` requires equal results on both paths and preservation of the commitments. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
 
 For choices, each old member must still exist by name. The generated converter matches each old Scala case explicitly. The [choice tests](modules/driver/src/test/scala/vow/driver/ChoiceTest.scala) cover reordering, widening, removed members, invalid defaults and old decisions that change after widening.
 
 The search includes old inputs newly handled by the candidate, even if they previously fell through to the default. It partitions the old ranges at constants from the mapping too. For instance, an added field initialized to 52 can make a new guard distinguish an old value of 52 even if neither program contains that literal. When both sides use the same default, the result follows directly without enumerating the route.
 
-The guarantee applies to sequences of old events starting in any translated old state. New events, newly admitted values and cases reached through those operations require their own expectations. The compiler does not inspect stored bytes, change a database or check how a downstream service interprets a request. The [migration tests](modules/driver/src/test/scala/vow/driver/MigrationTest.scala) exercise these checks. [LoanDemo](examples/loans/LoanDemo.scala) tests the generated converter on concrete records.
+The handler guarantee applies to sequences of old events starting in any translated old state. For journal commands, verification covers the adjustment rules described above, named histories and the checks during conversion of a specific book. New events, newly admitted values and cases reached through those operations require their own expectations. The compiler does not inspect stored bytes, change a database or check how a downstream service interprets a request. The [migration tests](modules/driver/src/test/scala/vow/driver/MigrationTest.scala) exercise these checks. [LoanDemo](examples/loans/LoanDemo.scala) tests the generated converter on concrete records.
 
 ## Evidence and limits
 

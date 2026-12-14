@@ -57,7 +57,33 @@ private[vow] object CommitmentChange:
         case state if duty.deadline.exists(_.status(states(state).shape).isDefined) =>
           s"Existing ${state.name} would acquire a settlement without a receipt."
       Finding(name, violation)
-    lost ++ added
+    val journal = (old.journal, next.journal) match
+      case (None, None) => Nil
+      case (Some(a), Some(b)) =>
+        val reattributed = old.schema.inputs.find: event =>
+          val mapped = translated(event, _.inputs).shape
+          event.name.takeWhile(_ != '.') != mapped.name.takeWhile(_ != '.')
+        val change =
+          if a.duty != b.duty || a.key != b.key || a.amender != b.amender ||
+            a.corrector != b.corrector || a.reverser != b.reverser ||
+            !a.ports.forall((port, owner) => b.ports.get(port).contains(owner))
+          then Some("The journal identity or authority changed.")
+          else if reattributed.nonEmpty then
+            reattributed.map(event => s"Keep the original journal source for ${event.name}.")
+          else
+            a.pending.collectFirst:
+              case state
+                  if List(a.total, a.left).exists(field =>
+                    states(state).args.count(_ == Atom.Slot(state.fields.indexOf(field))) != 1
+                  ) =>
+                s"Keep exactly one copy of each adjustable quantity in ${state.name}."
+        change.toList.map(reason => Finding(a.duty, Some(reason)))
+      case (Some(a), None) => List(Finding(a.duty, Some("The journal was removed.")))
+      case (None, Some(b)) =>
+        if previous(b.duty) then
+          List(Finding(b.duty, Some("Existing cases have no receipt journal.")))
+        else Nil
+    lost ++ added ++ journal
 
   private def lifecycleChange(
       old: Lifecycle,

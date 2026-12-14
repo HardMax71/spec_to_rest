@@ -108,6 +108,16 @@ A customer orders 12 units and receives four. The shop asks the depot to stop. T
 
 In [the order process](examples/orders/v2.vow), the depot reports the quantity left to ship. Watch `Ship` fall from 12 to 8 to 5. The old confirmation for 8 fails. Confirmation for 5 replaces `Ship` with `Restore`, and only a matching ledger receipt clears it. The second example shows what happens when the final shipment beats cancellation. [How partial fulfillment works](LANGUAGE.md#partial-fulfillment-and-cancellation)
 
+## Correct a receipt
+
+A press reports four copies printed, then three more. The desk reduces the order from twelve to ten. The first count turns out to be two, and the press withdraws the second report. How many copies are still due?
+
+```sh
+./vow run examples/printing/v2.vow examples/printing/recount.trace
+```
+
+Eight copies remain. The [journal](JOURNAL.md) records each accepted report under its own ID, so a recount can change one report while preserving the original evidence. Run the same command without the trace file to try stale updates, retries and a reversal after the job closes.
+
 ## Share definitions across processes
 
 A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vowlib) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vowlib).
@@ -175,6 +185,7 @@ The examples below pair a process with a small Scala caller. The compiler genera
 | --- | --- | --- |
 | [Library](examples/loans/v2.vow) | [LoanDemo](examples/loans/LoanDemo.scala) | A return in the old format still restocks the right copy. |
 | [Manufacturing](examples/manufacturing.vow) | [OrderDemo](examples/OrderDemo.scala) | A release must identify the approved drawing. |
+| [Printing](examples/printing/v2.vow) | [PrintDemo](examples/printing/PrintDemo.scala) | A recount after an upgrade still identifies the original receipt. |
 | [Freight](examples/freight/v2.vow) | [QuoteDemo](examples/freight/QuoteDemo.scala) | A late reply must match the pending revision. |
 | [Returns](examples/refunds.vow) | [RefundDemo](examples/RefundDemo.scala) | A refund exactly at the limit goes to review. |
 

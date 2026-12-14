@@ -36,7 +36,7 @@ jobs:
       - run: sbt coverage test coverageAggregate
       - run: >-
           tar -czf target/vow-linux-x86_64.tar.gz -C target vow -C ..
-          README.md LANGUAGE.md VERIFICATION.md CONTRIBUTING.md LICENSE examples proofs
+          README.md JOURNAL.md LANGUAGE.md VERIFICATION.md CONTRIBUTING.md LICENSE examples proofs
           modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt}
           .jvmopts .scalafmt.conf .scalafix.conf
         shell: bash

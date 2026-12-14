@@ -118,7 +118,7 @@ object Compare:
       )
       val label =
         migration.map(_ => s"${old.module.text}.${old.process} v${old.version} -> v${next.version}")
-      val regressions = previous.runs.flatMap: run =>
+      val replayChanges = previous.runs.flatMap: run =>
         run.decisions.iterator.zipWithIndex.flatMap { case (step, index) =>
           val mapped   = migration.fold(step.cell)(_.cell(step.cell))
           val expected = migration.fold(step.outcome)(_.outcome(step.outcome))
@@ -131,7 +131,11 @@ object Compare:
               "  After:  " + actual.render(next.schema, run.keys)
             ).mkString("\n")
         }.nextOption()
-      val examples = reviewExamples(old, next)
+      val historyChanges = old.histories.flatMap: history =>
+        val input = migration.fold(history)(history.translate)
+        input.replay(next).left.toOption.map(p => s"BROKEN EXPECTATION | ${p.message} ${p.hint}")
+      val regressions = replayChanges ++ historyChanges
+      val examples    = reviewExamples(old, next)
       val duties =
         if old.commitments.isEmpty && next.commitments.isEmpty then Nil
         else CommitmentChange.check(old, next, migration)
@@ -150,10 +154,13 @@ object Compare:
 
   private def reviewExamples(old: Plan, next: Plan): List[String] =
     def examples(plan: Plan) =
-      plan.scenarios.flatMap: scenario =>
+      val ordinary = plan.scenarios.flatMap: scenario =>
         val data = scenario.steps.map(step => step.input -> step.expected)
-        scenario.name.map(n => n.text -> (scenario.initial, scenario.keys, data))
-      .toMap
+        scenario.name.map(n => n.text -> Left((scenario.initial, scenario.keys, data)))
+      val journals = plan.histories.map: history =>
+        val data = history.steps.map(step => step.input -> step.expected)
+        history.label -> Right(history.keys -> data)
+      (ordinary ++ journals).toMap
     val before = examples(old)
     val after  = examples(next)
     (before.keySet ++ after.keySet).toList.sorted.flatMap: name =>

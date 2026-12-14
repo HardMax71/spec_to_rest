@@ -46,4 +46,7 @@ object Inspect:
       declarations("sink", schema.requests) ++ List(
         "",
         "State / event"
-      ) ++ lines ++ unused ++ footer ++ plan.commitments.map(_.describe) ++ examples).mkString("\n")
+      ) ++ lines ++ unused ++ footer ++ plan.commitments.map(_.describe) ++ plan.journal.map(
+        _.describe
+      ) ++ examples ++
+      plan.histories.map(h => s"history ${h.label} | ${h.steps.size} steps")).mkString("\n")

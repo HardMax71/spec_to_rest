@@ -11,7 +11,8 @@ private[vow] object ScalaMigrationChecks:
   ): Either[Problem, ScalaTarget.Module] =
     val inputs = Compare.inputs(mapping.old, mapping.next, Some(mapping))
     val replays =
-      compared + inputs.defaults + mapping.previous.runs.map(_.decisions.size.toLong).sum
+      compared + inputs.defaults + mapping.previous.runs.map(_.decisions.size.toLong)
+        .sum + JournalChecks.count(mapping.previous)
     val keys      = 2
     val remaining = budget.toLong - replays - keys
     def limit: Problem =
@@ -130,4 +131,13 @@ private[vow] object ScalaMigrationChecks:
            |    val actual = D.decide(saved, event)
            |    if actual != expected then
            |      sys.error(s"$label$$example | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
-      suite.render(name, s"$total migration", examples, helpers, imports, guard)
+      suite.render(
+        name,
+        s"$total migration",
+        examples,
+        helpers,
+        mapping.previous,
+        Some(mapping),
+        imports,
+        guard
+      )

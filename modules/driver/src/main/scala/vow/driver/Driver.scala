@@ -97,6 +97,10 @@ object Driver:
               Some(count(p.rules.count(_.expectation), "expectation")),
               Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
               Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
+              Option.when(p.histories.nonEmpty)(
+                s"${p.histories.size} journal " + (if p.histories.size == 1 then "history"
+                                                   else "histories")
+              ),
               Some(count(checked.examined, "representative input"))
             ).flatten.mkString(" | ")
             Response(

@@ -61,18 +61,20 @@ object Scenario:
         s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties"
       (label :: lines).mkString("\n")
 
-  private[vow] def resolve(
-      schema: Schema,
-      name: Option[Name],
-      trace: Source.Trace
-  ): Checked[Scenario] =
-    val resolver = new Resolve.Resolver(schema)
-    val keys     = mutable.LinkedHashMap.empty[String, Int]
+  final private[vow] class Reader(schema: Schema):
+    val resolver     = new Resolve.Resolver(schema)
+    private val keys = mutable.LinkedHashMap.empty[String, Int]
+
+    def key(id: String): Int =
+      keys.getOrElseUpdate(id, keys.size)
+
+    def labels: Vector[String] =
+      keys.keysIterator.toVector
 
     def value(arg: Name, field: Field): Checked[Scalar] =
       val kind = field.kind
       if arg.text.startsWith("@") && schema.domains(kind) == Domain.Key then
-        Scalar.Key(keys.getOrElseUpdate(arg.text, keys.size)).validNec
+        Scalar.Key(key(arg.text)).validNec
       else if arg.text.headOption.exists(_.isDigit) && arg.text.endsWith("ms") then
         if schema.domains(kind) != Domain.Instant then
           arg.error("V129", s"A timestamp cannot provide a $kind value.").invalidNec
@@ -112,9 +114,15 @@ object Scenario:
           )
             .mapN(Outcome.Commit.apply)
 
-    val initial = trace.initial.traverse(record(_, schema.states, "state"))
+  private[vow] def resolve(
+      schema: Schema,
+      name: Option[Name],
+      trace: Source.Trace
+  ): Checked[Scenario] =
+    val reader  = new Reader(schema)
+    val initial = trace.initial.traverse(reader.record(_, schema.states, "state"))
     val steps = trace.entries.traverse: entry =>
-      val input = record(entry.input, schema.inputs, "source event")
+      val input = reader.record(entry.input, schema.inputs, "source event")
       val required = Validated.condNec(
         name.isEmpty || entry.expected.isDefined,
         (),
@@ -124,27 +132,34 @@ object Scenario:
           "Add '-> State(...)' with any requests, or '-> reject Reason'."
         )
       )
-      (input, entry.expected.traverse(result), required).mapN((event, expected, _) =>
+      (input, entry.expected.traverse(reader.result), required).mapN((event, expected, _) =>
         Step(entry.input.name, event, expected)
       )
     (initial, steps).mapN((start, entries) =>
-      Scenario(name, start, entries, keys.keysIterator.toVector)
+      Scenario(name, start, entries, reader.labels)
     )
 
   private[vow] def verify(
       plan: Plan,
       cases: List[Scenario],
+      histories: List[Ledger.History],
       budget: Int
-  ): Either[List[Problem], List[Run]] =
-    val count = cases.foldLeft(0L)(_ + _.steps.size)
+  ): Either[List[Problem], (List[Run], List[Ledger.Run])] =
+    val count = cases.foldLeft(0L)(_ + _.steps.size) + histories.foldLeft(0L)(_ + _.steps.size)
     if count > budget then
-      val at = cases.headOption.flatMap(_.steps.headOption).fold(plan.module)(_.at)
+      val at = cases.headOption.flatMap(_.steps.headOption).map(_.at)
+        .orElse(histories.headOption.flatMap(_.steps.headOption).map(_.at)).getOrElse(plan.module)
       Left(List(at.error(
         "V207",
         s"Examples need $count steps.",
         s"Set --budget to at least $count."
       )))
-    else cases.traverse(_.replay(plan).toValidatedNec).toEither.leftMap(_.toChain.toList)
+    else
+      (
+        cases.traverse(_.replay(plan).toValidatedNec),
+        histories.traverse(_.replay(plan).toValidatedNec)
+      )
+        .tupled.toEither.leftMap(_.toChain.toList)
 
   def run(
       checked: Verify.Checked,
@@ -153,19 +168,24 @@ object Scenario:
   ): Either[List[Problem], String] =
     val plan = checked.plan
     val runs = trace match
-      case None if checked.runs.isEmpty =>
+      case None if checked.runs.isEmpty && checked.journals.isEmpty =>
         Left(List(plan.module.error(
           "V209",
           "This process has no named examples.",
           "Add an 'expect Name { ... }' example after the process or pass a trace file."
         )))
-      case None => Right(checked.runs)
+      case None => Right(checked.runs -> checked.journals)
+      case Some(input) if input.posts.nonEmpty =>
+        Ledger.resolve(plan.schema, plan.journal, None, input.posts).toEither.leftMap(
+          _.toChain.toList
+        )
+          .flatMap(history => verify(plan, Nil, List(history), budget))
       case Some(input) =>
         resolve(plan.schema, None, input).toEither.leftMap(_.toChain.toList)
-          .flatMap(example => verify(plan, List(example), budget))
+          .flatMap(example => verify(plan, List(example), Nil, budget))
     if !checked.proved then Left(checked.unresolved)
     else
-      runs.map: completed =>
+      runs.map: (completed, journals) =>
         val header =
           s"SIMULATED | ${plan.module.text}.${plan.process} v${plan.version} | no requests sent"
-        (header :: completed.map(_.render(plan))).mkString("\n")
+        (header :: (completed.map(_.render(plan)) ++ journals.map(_.render(plan)))).mkString("\n")

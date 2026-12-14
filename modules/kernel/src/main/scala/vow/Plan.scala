@@ -103,7 +103,9 @@ final class Plan private[vow] (
     private[vow] val scenarios: List[Scenario],
     val digest: String,
     val dependencies: List[Modules.Pin],
-    private[vow] val commitments: List[Commitment]
+    private[vow] val commitments: List[Commitment],
+    private[vow] val journal: Option[JournalPolicy],
+    private[vow] val histories: List[Ledger.History]
 ):
   private val byRoute = rules.groupBy(_.route)
 

@@ -68,7 +68,21 @@ val common = noTestWarts ++ Seq(
 
 lazy val kernel = (project in file("modules/kernel"))
   .settings(common)
-  .settings(libraryDependencies += "org.typelevel" %% "cats-core" % "2.13.0")
+  .settings(
+    libraryDependencies += "org.typelevel" %% "cats-core" % "2.13.0",
+    Compile / sourceGenerators += Def.task {
+      val source = (Compile / scalaSource).value / "vow" / "JournalRules.scala"
+      val output = (Compile / sourceManaged).value / "vow" / "JournalSource.scala"
+      val rules  = IO.read(source).stripPrefix("package vow").trim.replace("\r\n", "\n")
+      val quotes = "\"" * 3
+      IO.write(
+        output,
+        "package vow\nprivate[vow] object JournalSource {\n  val code = " +
+          quotes + rules + quotes + "\n}\n"
+      )
+      Seq(output)
+    }.taskValue
+  )
 
 lazy val syntax = (project in file("modules/syntax"))
   .dependsOn(kernel)
