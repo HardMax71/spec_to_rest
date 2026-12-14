@@ -1,5 +1,52 @@
 # Changelog
 
+## [4.1.0](https://github.com/HardMax71/vowfox/compare/v4.0.0...v4.1.0) (2026-12-14)
+
+
+### Features
+
+* **compile:** report actual handlers and fill missing bodies on request ([#608](https://github.com/HardMax71/vowfox/issues/608)) ([0420358](https://github.com/HardMax71/vowfox/commit/04203587eb532919e8ce9129f0a424bfab0889e0))
+* **convention:** derive nested child creation routes from parent updates ([#601](https://github.com/HardMax71/vowfox/issues/601)) ([bfdf169](https://github.com/HardMax71/vowfox/commit/bfdf16912b03e4016770b0031719d650b2d39be2))
+* **convention:** distinguish missing rows from other failed guards ([#616](https://github.com/HardMax71/vowfox/issues/616)) ([bea471c](https://github.com/HardMax71/vowfox/commit/bea471ceaa2e67d6386ec9ba0e9dcdc0d49b086d))
+* **fastapi:** accept bounded multipart file inputs ([#613](https://github.com/HardMax71/vowfox/issues/613)) ([5bd8b72](https://github.com/HardMax71/vowfox/commit/5bd8b72d660799b4d361833366ee7b494bac52e1))
+* **fastapi:** deliver signed events after a create commits ([#615](https://github.com/HardMax71/vowfox/issues/615)) ([ee3dfcf](https://github.com/HardMax71/vowfox/commit/ee3dfcf8a49e53cfb9246fbcbdad53bf9e759696))
+* **fastapi:** queue creates and poll committed results ([#614](https://github.com/HardMax71/vowfox/issues/614)) ([da3fc05](https://github.com/HardMax71/vowfox/commit/da3fc058c5277385fce5ee6f92e92a96680d0664))
+* **fastapi:** replay keyed writes atomically ([#612](https://github.com/HardMax71/vowfox/issues/612)) ([1d1300e](https://github.com/HardMax71/vowfox/commit/1d1300ebbea7daff675363c40ddc82bb2e847cb1))
+* **lsp:** check unsaved spec imports and navigate declarations ([#611](https://github.com/HardMax71/vowfox/issues/611)) ([e383602](https://github.com/HardMax71/vowfox/commit/e383602e9fd28768a84f0f4842ecb5dff0f3f02c))
+* **parser:** resolve shared spec imports and preserve source locations ([#592](https://github.com/HardMax71/vowfox/issues/592)) ([cd934f4](https://github.com/HardMax71/vowfox/commit/cd934f4fbb24b207b5658bf1e2063bff01c83d22))
+* **proofs:** extract the Z3 preservation plan and solver verdicts ([#596](https://github.com/HardMax71/vowfox/issues/596)) ([68c35d7](https://github.com/HardMax71/vowfox/commit/68c35d71baa51f8059c5f31ac88a8cff6ac05f08))
+* **synth:** discover proof patterns in local repair histories ([#609](https://github.com/HardMax71/vowfox/issues/609)) ([3c1e11a](https://github.com/HardMax71/vowfox/commit/3c1e11a97f2cb50b3dcd8f0abaaaec919e36c349))
+* **synth:** preserve first failures for paired evaluation ([#618](https://github.com/HardMax71/vowfox/issues/618)) ([5d68cdb](https://github.com/HardMax71/vowfox/commit/5d68cdb808c951586d553e4d8064a70e65e2d7b6))
+* **synth:** try a local proof step at a failed obligation ([#610](https://github.com/HardMax71/vowfox/issues/610)) ([2956e3d](https://github.com/HardMax71/vowfox/commit/2956e3d5ed0f988200b6c854b4733e42e1735789))
+* **testgen:** check stored transitions and reuse keys in native suites ([#603](https://github.com/HardMax71/vowfox/issues/603)) ([ceb5f94](https://github.com/HardMax71/vowfox/commit/ceb5f94b6a3db37ef2c1a50f6ee111b47b5c9020))
+* **testgen:** compare overlapping requests with both serial orders ([#606](https://github.com/HardMax71/vowfox/issues/606)) ([7421bac](https://github.com/HardMax71/vowfox/commit/7421bac5c918374d20f7b0b0a8e143bc03dbe317))
+* **testgen:** construct state fixtures and isolate guard failures ([#602](https://github.com/HardMax71/vowfox/issues/602)) ([a4acb2f](https://github.com/HardMax71/vowfox/commit/a4acb2f791e6251ade89969ff2885e5454bd0cec))
+* **testgen:** report executed clauses and gate required behavioral checks ([#604](https://github.com/HardMax71/vowfox/issues/604)) ([6b0d579](https://github.com/HardMax71/vowfox/commit/6b0d5791acab8f1b0f4c929f3f5cb117bc65e7bd))
+* **verify:** check transitive closure over state relations ([#598](https://github.com/HardMax71/vowfox/issues/598)) ([89cf0c3](https://github.com/HardMax71/vowfox/commit/89cf0c388b98afd57ad83c9f8432834de1ee6e9b))
+* **verify:** search bounded execution traces with weak fairness ([#595](https://github.com/HardMax71/vowfox/issues/595)) ([240ba23](https://github.com/HardMax71/vowfox/commit/240ba234063d63bf5140dbde771daaedf5a4ff71))
+
+
+### Bug Fixes
+
+* **cli:** validate specs and enforce transition and string contracts ([#587](https://github.com/HardMax71/vowfox/issues/587)) ([8df7e27](https://github.com/HardMax71/vowfox/commit/8df7e27a4547e114bcca482be6495006c3b85b55))
+* **constraints:** carry bounds through aliases and optional fields ([#597](https://github.com/HardMax71/vowfox/issues/597)) ([99f12a6](https://github.com/HardMax71/vowfox/commit/99f12a63af20f38c5e85c4356e6062dc5f4437fb))
+* **fastapi:** validate integer requests and align HTTP error schemas ([#605](https://github.com/HardMax71/vowfox/issues/605)) ([36651f3](https://github.com/HardMax71/vowfox/commit/36651f32079e45fb856d4c936f39f10c2f53e958))
+* **lint:** type-check expressions and contracts before translation ([#594](https://github.com/HardMax71/vowfox/issues/594)) ([1311cc2](https://github.com/HardMax71/vowfox/commit/1311cc21f9c0d122833c0c8f559ac81bd96e4bad))
+* **schema:** preserve relation multiplicity across storage and verification ([#599](https://github.com/HardMax71/vowfox/issues/599)) ([5b5b743](https://github.com/HardMax71/vowfox/commit/5b5b74359dd5a444a074817c55b5815a2dc221c9))
+* **synth:** reserve request budgets before provider calls ([#586](https://github.com/HardMax71/vowfox/issues/586)) ([4f11c99](https://github.com/HardMax71/vowfox/commit/4f11c999369f7f8eaf65954294f6446b00fa5f62))
+* **time:** sample one epoch per operation and support deterministic tests ([#600](https://github.com/HardMax71/vowfox/issues/600)) ([89ccbca](https://github.com/HardMax71/vowfox/commit/89ccbca842b723b1639014341a2131445a3c2732))
+* **verify:** enforce service facts and check for legal results ([#585](https://github.com/HardMax71/vowfox/issues/585)) ([9dd0fd5](https://github.com/HardMax71/vowfox/commit/9dd0fd57a63b674038b7589c49bb042fe166a32d))
+
+
+### Code Refactoring
+
+* enforce zero one-line Scala definitions and similar blocks ([#593](https://github.com/HardMax71/vowfox/issues/593)) ([42a2a73](https://github.com/HardMax71/vowfox/commit/42a2a73d47c1bda914ae7b41c308cf6ad7a6b878))
+
+
+### Documentation
+
+* **research:** compare inline and split proofs on a recorded fallback ([#607](https://github.com/HardMax71/vowfox/issues/607)) ([a38791b](https://github.com/HardMax71/vowfox/commit/a38791be5198f5cf2dbb01c5a6036648277311e0))
+
 ## [4.0.0](https://github.com/HardMax71/vowfox/compare/v3.2.0...v4.0.0) (2026-12-13)
 
 ### Breaking changes
