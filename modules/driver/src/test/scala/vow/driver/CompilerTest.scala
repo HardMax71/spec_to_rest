@@ -78,6 +78,39 @@ class CompilerTest extends CatsEffectSuite:
         part =>
           assert(diff.render.contains(part), diff.render)
 
+  test("inspect resolves the contract before costly or failing checks"):
+    Samples.scratch.use: folder =>
+      val path = folder.resolve("pending.vow")
+      for
+        source <- Samples.read(Samples.first)
+        _ <- IO.blocking(Files.writeString(
+               path,
+               source.replace("source Clock = Timeout", "source Clock = Timeout | Later")
+             ))
+        description <- Main.execute(List("inspect", path.toString))
+        check       <- Main.execute(List("check", path.toString))
+        _ <-
+          IO.blocking(Files.writeString(path, source.replace("places: Places", "places: Unknown")))
+        invalid <- Main.execute(List("inspect", path.toString))
+      yield
+        assertEquals(description.status, 0)
+        List(
+          "TYPED",
+          "process Quote by Job",
+          "type Places = Int[1..2]",
+          "source Clock.Later",
+          "No handler for Clock.Later",
+          "Review / Desk.Approve",
+          "otherwise reject NotApplicable",
+          "have not been verified",
+          "SHA-256 "
+        ).foreach: part =>
+          assert(description.ascii.contains(part), description.ascii)
+        assertEquals(check.status, 1)
+        assert(check.ascii.contains("V201"))
+        assertEquals(invalid.status, 1)
+        assert(invalid.ascii.contains("V104"))
+
   test("syntax errors still block experimental builds"):
     Samples.scratch.use: folder =>
       val path = folder.resolve("bad.vow")

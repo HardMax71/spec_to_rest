@@ -4,7 +4,9 @@ import cats.effect.IO
 import cats.effect.Resource
 import cats.syntax.all.*
 import vow.Compare
+import vow.Inspect
 import vow.Migration
+import vow.Plan
 import vow.Problem
 import vow.Resolve
 import vow.ScalaChecks
@@ -37,11 +39,17 @@ object Driver:
         List(reason, s"  $code", s"  $marker^", p.hint).filter(_.nonEmpty).mkString("\n")
       Response(status, details.mkString("\n\n"))
 
+    def typed: Either[Response, Plan] =
+      Parser.parse(text).flatMap(Resolve.apply).leftMap(failure)
+
     def checked(budget: Int): Either[Response, Verify.Checked] =
-      Parser.parse(text).flatMap(Resolve.apply).flatMap(Verify(_, budget)).leftMap(failure)
+      typed.flatMap(plan => Verify(plan, budget).leftMap(failure))
 
   private def read(path: String): IO[Input] =
     IO.blocking(Input(path, Files.readString(Path.of(path), StandardCharsets.UTF_8)))
+
+  def inspect(path: String): IO[Response] =
+    read(path).map(_.typed.fold(identity, plan => Response(0, Inspect(plan))))
 
   def check(path: String, budget: Int): IO[Response] =
     read(path).map: input =>

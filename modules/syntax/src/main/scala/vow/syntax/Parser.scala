@@ -13,12 +13,19 @@ import vow.Source
 import vow.syntax.generated.VowLexer
 import vow.syntax.generated.VowParser
 
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+import java.util.HexFormat
 import scala.jdk.CollectionConverters.*
 import scala.language.unsafeNulls
 
 object Parser:
+  private def digest(text: String): String =
+    val bytes = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))
+    HexFormat.of().formatHex(bytes)
+
   def parse(text: String): Either[List[Problem], Source.File] =
-    decode(text)(_.unit())(read)
+    decode(text)(_.unit())(read(_, digest(text)))
 
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>
@@ -36,7 +43,8 @@ object Parser:
         name(tree.previous),
         name(tree.current),
         name(tree.name),
-        mappings
+        mappings,
+        digest(text)
       )
 
   private def decode[A, B](text: String)(parseTree: VowParser => A)(build: A => B)
@@ -73,7 +81,7 @@ object Parser:
   private def name(token: Token): Name =
     Name(token.getText, Position(token.getLine, token.getCharPositionInLine + 1))
 
-  private def read(tree: VowParser.UnitContext): Source.File =
+  private def read(tree: VowParser.UnitContext, hash: String): Source.File =
     val p = tree.process()
     val (ports, domains) =
       tree.declaration().asScala.toList.partition(d => Option(d.direction).isDefined)
@@ -98,7 +106,8 @@ object Parser:
       p.variant().asScala.toList.map(variant),
       Source.Handler(incoming(p.incoming()), Nil, move(p.move()), None, false),
       blocks,
-      name(p.fallback)
+      name(p.fallback),
+      hash
     )
 
   private def variant(v: VowParser.VariantContext): Source.Variant =

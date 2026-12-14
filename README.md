@@ -13,10 +13,13 @@ A carrier confirms a two-place reservation a day late. This morning the desk beg
 From the Linux x86-64 bundle, run the following in the extracted directory. From a source checkout, [build the compiler](CONTRIBUTING.md) and substitute `./target/vow` for `./vow`.
 
 ```sh
+./vow inspect examples/freight/v2.vow
 ./vow check examples/freight/v2.vow
 ./vow diff examples/freight/v1.vow examples/freight/v2.vow
 ./vow build examples/freight/v2.vow --out out
 ```
+
+`inspect` shows field types, the events each state handles and the source lines to review. It resolves names and types without running the full verification. `check` then checks the rules and expectations.
 
 [Version 1](examples/freight/v1.vow) lets a clerk approve two places. [Version 2](examples/freight/v2.vow) changes one guard. The comparison supplies an example a developer can replay.
 

@@ -1,0 +1,42 @@
+package vow
+
+object Inspect:
+  def apply(plan: Plan): String =
+    val schema = plan.schema
+    val types = schema.domains.toList.sortBy(_._1).map:
+      case (kind, Domain.Key)           => s"key $kind"
+      case (kind, Domain.Range(lo, hi)) => s"type $kind = Int[$lo..$hi]"
+    def declarations(group: String, shapes: List[Shape]): List[String] =
+      shapes.map: shape =>
+        val fields = shape.fields.map(field => s"${field.name}: ${field.kind}")
+        val args   = if fields.isEmpty then "" else fields.mkString("(", ", ", ")")
+        s"$group ${shape.name}$args"
+
+    val handlers  = plan.rules.filterNot(_.expectation)
+    val routes    = handlers.map(_.route).distinct
+    val automatic = (schema.states.size.toLong + 1) * schema.inputs.size - routes.size
+    val lines = plan.rules.groupBy(_.route).toList.sortBy(_._1.label).map: (route, rules) =>
+      val refs = rules.map: rule =>
+        val role =
+          if rule.expectation then "expect" else if rule.tests.isEmpty then "on" else "when"
+        s"$role line ${rule.at.line}"
+      s"  ${route.label} | ${refs.mkString(", ")}"
+    val used   = handlers.map(_.route.input).toSet
+    val unused = schema.inputs.filterNot(used).map(s => s"  No handler for ${s.name}")
+    val header = List(
+      s"TYPED | ${plan.module.text} v${plan.version} | process ${plan.process} by ${schema.key}",
+      s"SHA-256 ${plan.digest}",
+      "Rules and expectations have not been verified. Run vow check.",
+      ""
+    )
+    val footer = List(
+      s"otherwise reject ${plan.fallback} | line ${plan.fallbackAt.line} | $automatic pairs without a handler"
+    )
+    (header ++ types ++ declarations("state", schema.states) ++ declarations(
+      "source",
+      schema.inputs
+    ) ++
+      declarations("sink", schema.requests) ++ List(
+        "",
+        "State / event"
+      ) ++ lines ++ unused ++ footer).mkString("\n")

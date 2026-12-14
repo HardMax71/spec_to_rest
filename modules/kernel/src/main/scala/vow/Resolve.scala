@@ -30,7 +30,17 @@ object Resolve:
       val sources = file.ports.filter(_.input).flatMap(p =>
         p.variants.map(s => (p.name.text + "." + s.name.text) -> s.name)
       ).toMap
-      new Plan(file.module, v, file.process.text, layout, rules, sources, file.fallback.text)
+      new Plan(
+        file.module,
+        v,
+        file.process.text,
+        layout,
+        rules,
+        sources,
+        file.fallback.text,
+        file.fallback.at,
+        file.digest
+      )
     }.toEither.leftMap(_.toChain.toList)
 
   private[vow] def unique(names: List[Name]): Checked[Unit] =

@@ -49,6 +49,7 @@ An `expect` clause uses the same patterns and guard syntax. For **every** matchi
 
 | Command | Behavior |
 | --- | --- |
+| `vow inspect file.vow` | Resolve types and show fields, handlers, expectations and default coverage without enumerating inputs. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify expectations. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
@@ -57,7 +58,7 @@ An `expect` clause uses the same patterns and guard syntax. For **every** matchi
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
 
-Every command accepts `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. The budget counts cases, not seconds.
+Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. The budget counts cases, not seconds.
 
 Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
 
@@ -101,7 +102,7 @@ val active =
   yield loan
 ```
 
-Use `key`, `state`, `event` and `request` to convert values. There is no `request` method if the old process has no sinks. Each returns an `Option`. Stop on `None` and keep the original record. In particular, never pass a failed state conversion to `decide` as a fresh case. Check the stored version against `fromVersion` before decoding. The converter checks the target decision's version and verification label. Build both files together from the same revision since a version number alone cannot detect an edited file.
+Use `key`, `state`, `event` and `request` to convert values. There is no `request` method if the old process has no sinks. Each returns an `Option`. Stop on `None` and keep the original record. In particular, never pass a failed state conversion to `decide` as a fresh case. Check the stored version against `fromVersion` before decoding. The converter checks the target decision's version, verification label and source hash. Build both files together from the same revision. A comment or line ending change also produces a new hash.
 
 The converter performs no I/O. The host must preserve case identity, pending request IDs, order and delivery status, and commit the converted data and version together. Translating an old request does not authorize sending it again.
 
@@ -113,6 +114,8 @@ Each checked build writes two files. Compile the test file with the code it exer
 | --- | --- | --- |
 | [Build the refund decision](README.md#check-the-compiled-decision) | `RefundDecision.scala` | `RefundDecisionChecks.scala` |
 | [Generate the loan converter](README.md#upgrade-cases-already-in-progress) | `LoanMigrationV1ToV2.scala` | `LoanMigrationV1ToV2Checks.scala` |
+
+Each decision exposes its source file's SHA-256 digest in `sourceHash`. Compare it with the output of `vow inspect`. A converter exposes `fromHash`, `toHash` and `mappingHash` for the two programs and the migration file. These hashes cover the UTF-8 input including whitespace. They detect stale combinations of generated files. They cannot authenticate the compiler, the generated code or the executable.
 
 The migration suite also needs the new `LoanDecision.scala`. It checks both version numbers, verifies the converted records and replays old decisions. All suites check the target decision's version and verification label. A mismatch fails the run. Use a separate output directory per version.
 

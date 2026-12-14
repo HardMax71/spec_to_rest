@@ -92,7 +92,10 @@ private[vow] object ScalaMigrationChecks:
                        |  import U.Previous as P""".stripMargin
       val guard = s"""
                      |    if U.fromVersion != ${old.version} || U.toVersion != ${next.version} then
-                     |      sys.error("Expected a converter for $label")""".stripMargin
+                     |      sys.error("Expected a converter for $label")
+                     |    if U.fromHash != "${old.digest}" || U.toHash != D.sourceHash ||
+                     |        U.mappingHash != "${mapping.digest}" then
+                     |      sys.error("Migration sources changed for $label. Regenerate the converter and tests.")""".stripMargin
       val helpers =
         s"""  private def expect[A, B](kind: String, convert: A => Option[B])(input: A, expected: B): Unit =
            |    val actual = convert(input)

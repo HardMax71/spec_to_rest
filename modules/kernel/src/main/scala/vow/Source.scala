@@ -36,7 +36,8 @@ object Source:
       previous: Name,
       current: Name,
       process: Name,
-      mappings: List[Mapping]
+      mappings: List[Mapping],
+      digest: String
   )
 
   final case class File(
@@ -50,5 +51,6 @@ object Source:
       states: List[Variant],
       start: Handler,
       blocks: List[Block],
-      fallback: Name
+      fallback: Name,
+      digest: String
   )

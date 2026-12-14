@@ -16,7 +16,8 @@ object ScalaChecks:
         s"Set --budget to at least $total or simplify the process."
       )))
     else
-      val suite = new Suite(plan, s"${plan.module.text}.${plan.process} v${plan.version}")
+      val label = s"${plan.module.text}.${plan.process} v${plan.version}"
+      val suite = new Suite(plan, label)
       val examples = inputs.testCases.map: cell =>
         val data = suite.current
         s"    expect(${data.state(cell)}, ${data.record("Event", cell.input)}, ${suite.expected(cell.decide(plan))})"
@@ -24,11 +25,10 @@ object ScalaChecks:
         s"""  private def expect(previous: Option[D.State], input: D.Event, expected: D.Decision): Unit =
            |    val actual = D.decide(previous, input)
            |    if actual != expected then
-           |      sys.error(s"${suite
-            .label} | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
+           |      sys.error(s"$label | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
       Right(suite.render(suite.decision, s"$total decision", examples, helper))
 
-  final private[vow] class Suite(plan: Plan, val label: String):
+  final private[vow] class Suite(plan: Plan, label: String):
     val decision       = plan.process + "Decision"
     private val values = mutable.LinkedHashMap.empty[String, String]
 
@@ -93,7 +93,9 @@ object ScalaChecks:
                       |
                       |  def verify(): Unit =
                       |    if D.version != ${plan.version} || D.verification != "CHECKED" then
-                      |      sys.error("Expected a checked build of $label")$guard
+                      |      sys.error("Expected a checked build of $label")
+                      |    if D.sourceHash != "${plan.digest}" then
+                      |      sys.error("Decision source changed for $label. Rebuild the module and its tests.")$guard
                       |$calls
                       |
                       |$helpers

@@ -250,6 +250,41 @@ class TargetTest extends CatsEffectSuite:
         ).foreach: part =>
           assert(failure.contains(part), failure)
 
+  test("a same-version edit invalidates old checks and blocks the old converter"):
+    Samples.scratch.use: folder =>
+      Samples.read(resources.resolve("ordered.vow").toString).flatMap: input =>
+        IO.blocking:
+          val next = input.replace("version 1", "version 2")
+          val spec = Files.writeString(
+            folder.resolve("pair.migration"),
+            "edition 1 module Test.Order version 1 -> 2 process Pair {}"
+          )
+          val fixture = latest(List(input, next), folder, List(spec)).head
+          val files   = generate(fixture)
+          val edited = Samples.check(next + "\n// new revision").fold(
+            errors => fail(errors.mkString(", ")),
+            identity
+          )
+          val changed = ScalaTarget.build(edited, Verify.DefaultBudget).fold(
+            errors => fail(errors.mkString(", ")),
+            identity
+          )
+          val _ = Files.writeString(Path.of(files.head), changed.code.source)
+          val probe = Files.writeString(
+            folder.resolve("Mismatch.scala"),
+            """import vow.generated.Test.Order.PairMigrationV1ToV2 as U
+            |object Mismatch:
+            |  def main(args: Array[String]): Unit =
+            |    assert(U.state(U.Previous.State.Closed).isEmpty)
+            |    assert(U.event(U.Previous.Event.Command_Finish).isEmpty)
+            |""".stripMargin
+          )
+          compile(probe.toString :: files, folder)
+          assertEquals(onJvm(folder, "Mismatch"), "")
+          List("PairDecisionChecks", "PairMigrationV1ToV2Checks").foreach: suite =>
+            val failure = onJvm(folder, s"vow.generated.Test.Order.$suite", expectFailure = true)
+            assert(failure.contains("Decision source changed"), failure)
+
   test("compile checked decisions and run the test applications"):
     Samples.scratch.use: folder =>
       Samples.corpus.flatMap: corpus =>

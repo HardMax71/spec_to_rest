@@ -70,7 +70,8 @@ object ScalaTarget:
         "",
         s"object $name:",
         s"  val verification: String = \"$status\"",
-        s"  val version: Int = ${plan.version}"
+        s"  val version: Int = ${plan.version}",
+        s"  val sourceHash: String = \"${plan.digest}\""
       ) ++ declarations ++ List(
         "",
         "  enum Decision derives CanEqual:",

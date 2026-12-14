@@ -93,7 +93,7 @@ object Migration:
         group(Group.State, from.states, to.states),
         group(Group.Input, from.inputs, to.inputs),
         group(Group.Request, from.requests, to.requests)
-      ).mapN(new Migration(old, next, _, _, _))
+      ).mapN(new Migration(old, next, spec.digest, _, _, _))
 
     private def group(
         role: Group,
@@ -155,6 +155,7 @@ object Migration:
 final class Migration private (
     private[vow] val old: Plan,
     private[vow] val next: Plan,
+    private[vow] val digest: String,
     private[vow] val states: Map[Shape, Construct],
     private[vow] val inputs: Map[Shape, Construct],
     private[vow] val requests: Map[Shape, Construct]

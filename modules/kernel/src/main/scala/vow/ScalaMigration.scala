@@ -24,12 +24,15 @@ private[vow] object ScalaMigration:
       "",
       s"  val fromVersion: Int = ${old.version}",
       s"  val toVersion: Int = ${next.version}",
+      s"  val fromHash: String = \"${old.digest}\"",
+      s"  val toHash: String = \"${next.digest}\"",
+      s"  val mappingHash: String = \"${mapping.digest}\"",
       "",
       "  object Previous:"
     ) ++ declarations ++ List(
       "",
       "  private def compatible: Boolean =",
-      """    Current.version == toVersion && Current.verification == "CHECKED"""",
+      """    Current.version == toVersion && Current.sourceHash == toHash && Current.verification == "CHECKED"""",
       "",
       s"  def key(value: Previous.$priorKey): Option[Current.${names.typeName(key)}] =",
       s"    if compatible then Current.${names.typeName(key)}(value) else None"

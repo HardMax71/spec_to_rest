@@ -30,6 +30,8 @@ Arithmetic, string operations, implicit clocks or external lookups would invalid
 
 The [test generator](modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the decision on each representative input. It writes these answers into a separate Scala file. For a state and event pair without a handler or expectation, the only possible answer is the declared default. The suite exercises one valid input for each such pair, including events on a new case.
 
+The suite checks the source hash before running a case, including when a developer reused a version number. Migration suites also check the source hashes for both versions and the mapping. A converter refuses to use a target decision from a different source revision.
+
 The test calls the public constructors and checks that they preserve the sampled values. It then calls the compiled `decide` function and compares the entire result, including the next state, the order and arguments of every outgoing request, and the rejection reason. A regression test deliberately swaps two requests in generated code and verifies that the suite reports the mismatch.
 
 The [migration test generator](modules/kernel/src/main/scala/vow/ScalaMigrationChecks.scala) records expected values with the reference evaluator before the converter is compiled. It exercises the converter in two ways.
