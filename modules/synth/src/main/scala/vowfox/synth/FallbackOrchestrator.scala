@@ -19,7 +19,8 @@ final case class AttemptRecord(
     cegisOutcome: CegisOutcome,
     costUsd: Double,
     inputTokens: Long,
-    outputTokens: Long
+    outputTokens: Long,
+    firstInPlan: Boolean = true
 ) derives CanEqual
 
 sealed trait FallbackOutcome derives CanEqual:
@@ -102,8 +103,16 @@ final class FallbackOrchestrator(
             runPlan(req, rest, history, Some(reason.message))
           case _ =>
             val (cost, ins, outs) = outcomeCost(outcome)
-            val rec               = AttemptRecord(strat, model, outcome, cost, ins, outs)
-            val next              = rec :: history
+            val rec = AttemptRecord(
+              strat,
+              model,
+              outcome,
+              cost,
+              ins,
+              outs,
+              firstInPlan = lastReason.isEmpty
+            )
+            val next = rec :: history
             outcome match
               case v: CegisOutcome.Verified =>
                 IO.pure(verifiedOutcome(rec, v, next.reverse))

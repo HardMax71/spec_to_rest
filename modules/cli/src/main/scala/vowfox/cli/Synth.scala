@@ -61,7 +61,8 @@ final case class SynthVerifyOptions(
     maxOutputTokens: Long,
     fallback: Boolean = false,
     escalateTo: List[String] = Nil,
-    withHints: Option[Boolean] = None
+    withHints: Option[Boolean] = None,
+    saveFirstAttempt: Option[String] = None
 ):
   def hintsEnabled: Boolean =
     withHints.getOrElse(fallback)
@@ -349,7 +350,13 @@ object Synth:
   ): IO[ExitStatus] =
     withDafnyHeader(specFile, ir, files, opts.operation, log, "no LLM synthesis required")(
       (c, header, text) =>
-        executeCegis(specFile, c, header, text, opts, log, out, err)
+        RepairCheckpoint.prepare(opts.saveFirstAttempt).attempt.flatMap:
+          case Left(_) =>
+            IO.delay(log.error("Cannot create the requested repair checkpoint directory")).as(
+              ExitStatus.Backend
+            )
+          case Right(checkpoint) =>
+            executeCegis(specFile, c, header, text, opts, log, out, err, checkpoint)
     )
 
   private def executeCegis(
@@ -360,7 +367,8 @@ object Synth:
       opts: SynthVerifyOptions,
       log: Logger,
       out: PrintStream,
-      err: PrintStream
+      err: PrintStream,
+      checkpoint: Option[java.nio.file.Path]
   ): IO[ExitStatus] =
     DafnyCli.resolveBinary(opts.dafnyBin).flatMap:
       case Left(msg) =>
@@ -404,9 +412,17 @@ object Synth:
                 opts.hintsEnabled
               )
               orch.run(req).flatMap: outcome =>
+                val first = RepairCheckpoint.initial(outcome, opts.dafnyTimeoutSec)
                 emitFallbackOutcome(outcome, classificationOperationName(c), out, err) *>
                   tracker.summary.flatMap: s =>
-                    emitSummary(s, err).as(ExitStatus.forFallbackOutcome(outcome))
+                    emitSummary(s, err) *> RepairCheckpoint.finish(
+                      checkpoint,
+                      opts,
+                      budget,
+                      first,
+                      ExitStatus.forFallbackOutcome(outcome),
+                      log
+                    )
             else
               val loop =
                 new CegisLoop(
@@ -419,9 +435,18 @@ object Synth:
                   opts.hintsEnabled
                 )
               loop.run(req).flatMap: outcome =>
+                val first =
+                  RepairCheckpoint.initial(req.model, req.strategy, outcome, opts.dafnyTimeoutSec)
                 emitOutcome(outcome, classificationOperationName(c), out, err) *> tracker.summary
                   .flatMap: s =>
-                    emitSummary(s, err).as(ExitStatus.forCegisOutcome(outcome))
+                    emitSummary(s, err) *> RepairCheckpoint.finish(
+                      checkpoint,
+                      opts,
+                      budget,
+                      first,
+                      ExitStatus.forCegisOutcome(outcome),
+                      log
+                    )
 
   private def verifiedCacheResource(opts: SynthVerifyOptions): IO[Option[Cache]] =
     if opts.noCache then IO.pure(None)
