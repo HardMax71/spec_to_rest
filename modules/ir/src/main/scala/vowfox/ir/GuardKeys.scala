@@ -12,6 +12,6 @@ object GuardKeys:
     flattenAndAll(operRequires(op)).filter: atom =>
       keyExistencePair(atom).exists((key, state) => inputs(key) && relations.contains(state))
 
-  private def keyed(t: type_expr): Boolean = t match
+  def keyed(t: type_expr): Boolean = t match
     case _: RelationTypeF | _: MapTypeF => true
     case _                              => false

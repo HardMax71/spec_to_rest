@@ -450,7 +450,8 @@ Reserve.http_status_failure "conflict" = 423
 Use [410 Gone](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.11)
 for a resource likely to be gone permanently. Use
 [423 Locked](https://www.rfc-editor.org/rfc/rfc4918.html#section-11.3) for
-a locked resource. The defaults remain available as explicit values. The
+a locked resource. The only valid codes are 404 or 410 for `"missing"`,
+and 409 or 423 for `"conflict"`. The
 response contains a single `detail` string, either `not found` or
 `precondition failed`. Neither response includes the guard expression or
 its input values. Authentication, permissions and request decoding keep

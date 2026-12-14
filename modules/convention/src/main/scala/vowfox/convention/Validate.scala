@@ -314,6 +314,8 @@ object Validate:
         )}.strategy — expected "module:symbol" (e.g., "tests.strategies_user:valid_url"), got "$v""""
 
   private def qualifierMissingMsg(rule: convention_rule): String = cvrProperty(rule) match
+    case GuardStatus.property =>
+      s"""${cvrTarget(rule)}.http_status_failure requires a "missing" or "conflict" qualifier"""
     case "http_header" =>
       s"""${cvrTarget(
           rule

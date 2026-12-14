@@ -54,8 +54,15 @@ class GuardStatusTest extends CatsEffectSuite:
           "missing checked method"
         )).content
         assert(service.indexOf("HasKeysReserve(") > service.indexOf("RequiresReserve("), service)
-        val routes = OpenApi.buildOpenApiDocument(profile).paths
-        val read   = routes("/books/{book_id}").get.getOrElse(fail("missing read route"))
+        val routes   = OpenApi.buildOpenApiDocument(profile).paths
+        val unbound  = EmitShared.Routes(EmitOptions())
+        val direct   = unbound.emitted(Annotate.attachDafnyMethods(base, Map("Lookup" -> "Lookup")))
+        val fallback = OpenApi.buildOpenApiDocument(direct).paths("/books/{book_id}").get
+        assert(fallback.exists(r =>
+          r.responses.contains("410") && !r.responses.contains("423") &&
+            !r.responses.contains("409")
+        ))
+        val read = routes("/books/{book_id}").get.getOrElse(fail("missing read route"))
         assert(read.responses.contains("410") && !read.responses.contains("404"), read)
         val reserve =
           routes("/books/{book_id}/reserve").post.getOrElse(fail("missing create route"))

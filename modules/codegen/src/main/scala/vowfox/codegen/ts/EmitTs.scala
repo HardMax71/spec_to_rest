@@ -155,11 +155,12 @@ object EmitTs:
   private val NumericPrismaTypes: Set[String] = Set("Int", "BigInt", "Float", "Decimal")
 
   def emit(profiled: ProfiledService, opts: EmitOptions): List[EmittedFile] =
-    val engine      = new TemplateEngine
-    val templates   = TsTemplates.tsExpressPostgres
-    val ctx         = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
-    val packageName = npmPackageName(ctx.service.kebabName)
-    val service     = ctx.service
+    val emittedRoutes = EmitShared.Routes(opts)
+    val engine        = new TemplateEngine
+    val templates     = TsTemplates.tsExpressPostgres
+    val ctx           = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
+    val packageName   = npmPackageName(ctx.service.kebabName)
+    val service       = ctx.service
 
     val typeLookup = EmitShared.aliasResolvedDomainLookup(profiled)
     val bridgePlan = StateBridgeTs.plan(profiled)
@@ -189,7 +190,7 @@ object EmitTs:
           enrichOperation(op, entity, profiled.entities, typeLookup, db.nativeAttrs, kernelCtx)
         )
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
-      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
+      entityOps.filter(_.routeThroughKernel).foreach(op => emittedRoutes.record(op.operationName))
       val maintained = triggerMaintainedByTable.getOrElse(entity.tableName, Set.empty)
       buildEntityCtx(
         packageName,
@@ -294,7 +295,7 @@ object EmitTs:
 
     files += EmittedFile(
       "openapi.yaml",
-      OpenApi.serialize(OpenApi.buildOpenApiDocument(profiled))
+      OpenApi.serialize(OpenApi.buildOpenApiDocument(emittedRoutes.emitted(profiled)))
     )
 
     emitPrismaMigrations(profiled, opts, templates, engine, projectCtx.db, files)

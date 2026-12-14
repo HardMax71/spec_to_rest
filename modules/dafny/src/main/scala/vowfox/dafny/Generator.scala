@@ -1060,10 +1060,7 @@ object Generator:
         )
 
   private def isMapStateField(ctx: Ctx, name: String): Boolean =
-    ctx.stateFields.get(name).exists {
-      case _: MapTypeF | _: RelationTypeF => true
-      case _                              => false
-    }
+    ctx.stateFields.get(name).exists(vowfox.ir.GuardKeys.keyed)
 
   private def orderConstructorArgs(
       ctx: Ctx,

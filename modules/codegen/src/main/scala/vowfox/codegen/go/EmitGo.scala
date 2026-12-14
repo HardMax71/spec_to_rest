@@ -174,11 +174,12 @@ final private case class GoProjectCtx(
 object EmitGo:
 
   def emit(profiled: ProfiledService, opts: EmitOptions): List[EmittedFile] =
-    val engine    = new TemplateEngine
-    val templates = GoTemplates.goChiPostgres
-    val ctx       = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
-    val module    = goModuleName(ctx.service.kebabName)
-    val service   = ctx.service
+    val emittedRoutes = EmitShared.Routes(opts)
+    val engine        = new TemplateEngine
+    val templates     = GoTemplates.goChiPostgres
+    val ctx           = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
+    val module        = goModuleName(ctx.service.kebabName)
+    val service       = ctx.service
 
     val typeLookup = EmitShared.aliasResolvedDomainLookup(profiled)
     val bridgePlan = StateBridgeGo.plan(profiled)
@@ -196,7 +197,7 @@ object EmitGo:
         .filter(_.targetEntity.contains(entity.entityName))
         .map(op => enrichOperation(op, entity, profiled.entities, typeLookup, kernelCtx))
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
-      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
+      entityOps.filter(_.routeThroughKernel).foreach(op => emittedRoutes.record(op.operationName))
       buildEntityCtx(module, profiled, entity, entityOps)
 
     val needsTime    = entities.exists(_.needsTime)
@@ -302,7 +303,7 @@ object EmitGo:
 
     files += EmittedFile(
       "openapi.yaml",
-      OpenApi.serialize(OpenApi.buildOpenApiDocument(profiled))
+      OpenApi.serialize(OpenApi.buildOpenApiDocument(emittedRoutes.emitted(profiled)))
     )
 
     opts.dafnyKernel.foreach: kernel =>
