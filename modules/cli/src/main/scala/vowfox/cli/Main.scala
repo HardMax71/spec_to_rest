@@ -213,6 +213,39 @@ object Main
           Logger.fromFlags(verbose = v, quiet = q, color = c)
         )
 
+  private val maxTokens = Opts
+    .option[Int]("max-tokens", "max output tokens")
+    // 2048 truncates a full Dafny body (and any reasoning-model preamble) before the
+    // closing code fence, yielding "no fenced code block found" and a wasted LLM call.
+    .withDefault(16384)
+    .mapValidated: n =>
+      if n > 0 then cats.data.Validated.valid(n)
+      else cats.data.Validated.invalidNel(s"--max-tokens must be > 0 (got $n)")
+  private val maxIter = Opts
+    .option[Int]("max-iter", "maximum CEGIS iterations before abort")
+    .withDefault(8)
+    .mapValidated: n =>
+      if n > 0 then cats.data.Validated.valid(n)
+      else cats.data.Validated.invalidNel(s"--max-iter must be > 0 (got $n)")
+  private val maxCost = Opts
+    .option[Double](
+      "cost-cap-usd",
+      "maximum estimated USD for the command, checked before each provider request"
+    )
+    .withDefault(1.00)
+    .mapValidated: x =>
+      if x.isFinite && x > 0.0 then cats.data.Validated.valid(x)
+      else cats.data.Validated.invalidNel(s"--cost-cap-usd must be finite and > 0 (got $x)")
+  private val maxOutputTokens = Opts
+    .option[Long](
+      "max-output-tokens",
+      "maximum output token budget for the command, including retries"
+    )
+    .withDefault(50_000L)
+    .mapValidated: n =>
+      if n > 0 then cats.data.Validated.valid(n)
+      else cats.data.Validated.invalidNel(s"--max-output-tokens must be > 0 (got $n)")
+
   private val compileCmd: Opts[IO[ExitStatus]] =
     val outDir = Opts.option[String]("out", "output directory", short = "o")
     val ignoreVerify = Opts
@@ -233,6 +266,15 @@ object Main
         "splice verified Dafny bodies (translated to the target language) into the emitted project; requires `synth verify` to have been run for each LLM_SYNTHESIS operation and a `dafny` binary on PATH"
       )
       .orFalse
+    val requireImplemented = Opts
+      .flag("require-implemented", "fail before writing if a handler is a stub or skeleton").orFalse
+    val generate = Opts.flag(
+      "synthesize-missing",
+      "send remaining eligible operations to the configured provider and verify candidates before compiling"
+    ).orFalse
+    val generation = (generate, maxTokens, maxIter, maxCost, maxOutputTokens).mapN:
+      (enabled, tokens, iterations, cost, outputs) =>
+        Option.when(enabled)(GenerationLimits(tokens, iterations, cost, outputs))
     val synthesisModel = Opts
       .option[String](
         "synthesis-model",
@@ -297,11 +339,13 @@ object Main
         compileTranslateTimeout,
         allowSkeletons,
         synthesisPartial,
+        requireImplemented,
+        generation,
         dryRun,
         verbose,
         quiet,
         colorMode
-      ).mapN: (spec, t, o, iv, wt, ss, ws, sm, stp, scd, db, dtt, ask, sp, dr, v, q, c) =>
+      ).mapN: (spec, t, o, iv, wt, ss, ws, sm, stp, scd, db, dtt, ask, sp, ri, gen, dr, v, q, c) =>
         Compile.run(
           spec,
           CompileOptions(
@@ -310,7 +354,9 @@ object Main
             ignoreVerify = iv,
             withTests = wt,
             strictStrategies = ss,
-            withSynthesis = ws,
+            withSynthesis = ws || gen.nonEmpty,
+            requireImplemented = ri,
+            generation = gen,
             synthesisModel = sm,
             synthesisTemperature = stp,
             synthesisCacheDir = scd,
@@ -331,14 +377,6 @@ object Main
     val temperature = Opts
       .option[Double]("temperature", "sampling temperature (ignored on newer Anthropic models)")
       .withDefault(1.0)
-    val maxTokens = Opts
-      .option[Int]("max-tokens", "max output tokens")
-      // 2048 truncates a full Dafny body (and any reasoning-model preamble) before the
-      // closing code fence, yielding "no fenced code block found" and a wasted LLM call.
-      .withDefault(16384)
-      .mapValidated: n =>
-        if n > 0 then cats.data.Validated.valid(n)
-        else cats.data.Validated.invalidNel(s"--max-tokens must be > 0 (got $n)")
     val noCache  = Opts.flag("no-cache", "bypass on-disk synthesis cache").orFalse
     val cacheDir = Opts.option[String]("cache-dir", "override synth cache directory").orNone
     val dafnyBin = Opts
@@ -350,30 +388,6 @@ object Main
       .mapValidated: n =>
         if n > 0 then cats.data.Validated.valid(n)
         else cats.data.Validated.invalidNel(s"--dafny-timeout must be > 0 (got $n)")
-    val maxIter = Opts
-      .option[Int]("max-iter", "maximum CEGIS iterations before abort")
-      .withDefault(8)
-      .mapValidated: n =>
-        if n > 0 then cats.data.Validated.valid(n)
-        else cats.data.Validated.invalidNel(s"--max-iter must be > 0 (got $n)")
-    val maxCost = Opts
-      .option[Double](
-        "cost-cap-usd",
-        "maximum estimated USD for the command, checked before each provider request"
-      )
-      .withDefault(1.00)
-      .mapValidated: x =>
-        if x.isFinite && x > 0.0 then cats.data.Validated.valid(x)
-        else cats.data.Validated.invalidNel(s"--cost-cap-usd must be finite and > 0 (got $x)")
-    val maxOutputTokens = Opts
-      .option[Long](
-        "max-output-tokens",
-        "maximum output token budget for the command, including retries"
-      )
-      .withDefault(50_000L)
-      .mapValidated: n =>
-        if n > 0 then cats.data.Validated.valid(n)
-        else cats.data.Validated.invalidNel(s"--max-output-tokens must be > 0 (got $n)")
     val tryCmd: Opts[IO[ExitStatus]] =
       Opts.subcommand("try", "Generate one Dafny body candidate via LLM"):
         (
