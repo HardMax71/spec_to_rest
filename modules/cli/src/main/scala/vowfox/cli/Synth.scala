@@ -412,12 +412,7 @@ object Synth:
                 opts.hintsEnabled
               )
               orch.run(req).flatMap: outcome =>
-                val first = outcome.attempts.headOption.flatMap: a =>
-                  a.cegisOutcome.history.records.headOption.map(RepairCheckpoint.First(
-                    a.model,
-                    a.strategy,
-                    _
-                  ))
+                val first = RepairCheckpoint.initial(outcome, opts.dafnyTimeoutSec)
                 emitFallbackOutcome(outcome, classificationOperationName(c), out, err) *>
                   tracker.summary.flatMap: s =>
                     emitSummary(s, err) *> RepairCheckpoint.finish(
@@ -440,11 +435,8 @@ object Synth:
                   opts.hintsEnabled
                 )
               loop.run(req).flatMap: outcome =>
-                val first = outcome.history.records.headOption.map(RepairCheckpoint.First(
-                  req.model,
-                  req.strategy,
-                  _
-                ))
+                val first =
+                  RepairCheckpoint.initial(req.model, req.strategy, outcome, opts.dafnyTimeoutSec)
                 emitOutcome(outcome, classificationOperationName(c), out, err) *> tracker.summary
                   .flatMap: s =>
                     emitSummary(s, err) *> RepairCheckpoint.finish(

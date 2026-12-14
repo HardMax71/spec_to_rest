@@ -96,18 +96,28 @@ the error details when a run ends early.
 
 ## Preserve the first failure
 
-When comparing two repair strategies, start each one with the same rejected
-candidate. Add `--save-first-attempt <directory>` to a `synth verify` command
-to preserve that starting point. Recording is off by default.
+Add `--save-first-attempt <directory>` to `synth verify` to capture a
+starting point for a later comparison. Each run records its own first
+attempt. There is no CLI option to resume from a checkpoint. Recording
+is off by default.
 
-Each completed run writes `checkpoint.json` in a fresh subdirectory. A
-first attempt that the verifier rejects also saves the exact program in
-`failed.dfy`. A verifier timeout is excluded. For a rejection the JSON
-includes the requested model, prompt strategy, parsed diagnostics,
-token use, estimated cost and remaining limits for that verification loop.
-With fallback enabled, the checkpoint describes the first attempted strategy.
-It never substitutes a later failure. The record distinguishes cache hits,
-malformed replies and attempts with no recorded verifier rejection.
+Each completed run writes `checkpoint.json` in a fresh subdirectory.
+If the verifier rejects the first candidate, `failed.dfy` holds the
+exact program. The JSON field `firstFailure` includes the requested model,
+prompt strategy, diagnostics, token usage, cost based on that usage and
+remaining limits for that loop. The `excluded` field is then null.
+
+If the run has no qualifying program, `firstFailure` is null and `excluded`
+explains why. Fallback never substitutes a later strategy.
+
+| `excluded` | What happened |
+| --- | --- |
+| `no_attempt` | The first planned strategy produced no record. |
+| `cache` | The run started from a cached answer. |
+| `not_initial` | The earliest record was a retry or local check. |
+| `malformed` | The reply supplied no complete candidate. |
+| `timeout` | The solver exhausted its resources or Dafny exceeded the wall-clock limit. |
+| `no_verifier_rejection` | The verifier accepted the program or no rejection was recorded. |
 
 Keep the directory private. The program and diagnostics can contain details
 of your service. Saving a checkpoint adds no requests and leaves retry
