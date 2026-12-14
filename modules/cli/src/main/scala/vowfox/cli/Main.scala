@@ -451,14 +451,22 @@ object Main
     val logger = (verbose, quiet, colorMode).mapN: (v, q, c) =>
       Logger.fromFlags(verbose = v, quiet = q, color = c)
 
+    val checkpoint = Opts.option[String](
+      "save-first-attempt",
+      "Record the first rejected program and its remaining budget in a private subdirectory"
+    ).orNone
     val verifyCmd: Opts[IO[ExitStatus]] =
       Opts.subcommand(
         "verify",
         "Run the CEGIS loop: generate, dafny-verify, repair until verified"
       ):
-        (specFile, operation, verification, fallbackFlag, logger).mapN:
-          (spec, op, opts, fallback, log) =>
-            Synth.runVerify(spec, opts.forOperation(op, fallback), log)
+        (specFile, operation, verification, fallbackFlag, checkpoint, logger).mapN:
+          (spec, op, opts, fallback, root, log) =>
+            Synth.runVerify(
+              spec,
+              opts.forOperation(op, fallback).copy(saveFirstAttempt = root),
+              log
+            )
 
     val verifyAllCmd: Opts[IO[ExitStatus]] =
       Opts.subcommand(

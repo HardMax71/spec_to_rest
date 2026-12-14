@@ -106,7 +106,7 @@ final class DafnyCli private (binary: String, workDir: Path) extends DafnyVerifi
         proc.waitFor((timeoutSec.toLong + 5L) * 1000L, java.util.concurrent.TimeUnit.MILLISECONDS)
       if !finished then
         proc.destroyForcibly()
-        Left(s"dafny exceeded ${timeoutSec + 5}s wall-clock and was killed")
+        Left(DafnyCli.wallClockFailure(timeoutSec))
       else
         val exit       = proc.exitValue()
         val durationMs = (System.nanoTime() - started) / 1_000_000L
@@ -142,6 +142,8 @@ final class DafnyCli private (binary: String, workDir: Path) extends DafnyVerifi
       Right(VerifierRun(List(synthetic), stdout, stderr, exit, durationMs))
 
 object DafnyCli:
+  private[vowfox] def wallClockFailure(timeoutSec: Int): String =
+    s"dafny exceeded ${timeoutSec.toLong + 5L}s wall-clock and was killed"
 
   def resolveBinary(explicit: Option[String]): IO[Either[String, String]] =
     val candidate = explicit.orElse(sys.env.get("DAFNY_BIN")).getOrElse("dafny")
