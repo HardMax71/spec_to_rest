@@ -20,6 +20,10 @@ on:
       - "modules/testgen/src/main/**"
       - "fixtures/spec/url_shortener.spec"
       - "fixtures/spec/todo_list.spec"
+      - "fixtures/runtime/lending.spec"
+      - "modules/testgen/src/test/scala/vowfox/testgen/NativeCoverageTest.scala"
+      - "modules/testgen/src/test/scala/vowfox/testgen/SynthFixture.scala"
+      - "modules/parser/src/test/scala/vowfox/parser/testutil/**"
       - "fixtures/runtime/transition_test.go"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
@@ -35,6 +39,11 @@ on:
       - "modules/codegen/src/main/scala/vowfox/codegen/migration/**"
       - "modules/profile/src/main/scala/vowfox/profile/Targets.scala"
       - "modules/testgen/src/main/**"
+      - "fixtures/runtime/lending.spec"
+      - "modules/testgen/src/test/scala/vowfox/testgen/NativeCoverageTest.scala"
+      - "modules/testgen/src/test/scala/vowfox/testgen/SynthFixture.scala"
+      - "modules/parser/src/test/scala/vowfox/parser/testutil/**"
+      - "fixtures/runtime/transition_test.go"
 
 permissions:
   contents: read
@@ -282,6 +291,12 @@ jobs:
           go mod tidy
           go get pgregory.net/rapid@v1.3.0
           go mod tidy
+
+      - name: Verify the native suite catches a lost transition
+        if: matrix.fixture == 'todo_list' && matrix.dialect == 'sqlite'
+        env:
+          VOWFOX_GO_TEST_ROOT: out
+        run: sbt -batch "testgen/testOnly *NativeCoverageTest"
 
       - name: Check allowed and rejected transitions on SQLite
         if: matrix.fixture == 'todo_list' && matrix.dialect == 'sqlite'

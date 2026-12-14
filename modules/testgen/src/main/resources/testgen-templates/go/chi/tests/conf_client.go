@@ -66,6 +66,11 @@ func (r clientResponse) JSON() any {
 	return v
 }
 
+// Observe the service's response, even when Location points outside the test service.
+var transportClient = &http.Client{
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
 func httpDo(method, path string, body any) clientResponse {
 	var rdr io.Reader
 	if body != nil {
@@ -85,7 +90,7 @@ func httpDo(method, path string, body any) clientResponse {
 	if adminToken != "" {
 		req.Header.Set("Authorization", "Bearer "+adminToken)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := transportClient.Do(req)
 	if err != nil {
 		return clientResponse{status: -1}
 	}
