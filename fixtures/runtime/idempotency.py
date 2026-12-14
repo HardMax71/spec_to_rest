@@ -1,5 +1,8 @@
 import asyncio
 import os
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import jwt
@@ -88,3 +91,8 @@ async def run():
 
 
 asyncio.run(run())
+
+# The SQLite workflow copies this entry point into the generated replay project.
+if os.environ.get("GITHUB_ACTIONS") == "true":
+    runner = Path(os.environ["GITHUB_WORKSPACE"]) / "fixtures/runtime/fastapi_cases.py"
+    subprocess.run([sys.executable, str(runner)], check=True)

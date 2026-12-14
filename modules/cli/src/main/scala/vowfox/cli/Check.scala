@@ -39,7 +39,9 @@ object Check:
   ): IO[ExitStatus] =
     val failure = if vowfox.ir.RelationClosure.firstUse(ir).isDefined then
       Some(vowfox.ir.RelationClosure.unsupported)
-    else if vowfox.convention.Idempotency.operations(ir).nonEmpty then
+    else if vowfox.convention.Idempotency.operations(ir).nonEmpty || vowfox.convention.AsyncJobs
+        .operations(ir).nonEmpty
+    then
       vowfox.codegen.IdempotencySupport.unsupported(vowfox.profile.Annotate.buildProfiledService(
         ir,
         target

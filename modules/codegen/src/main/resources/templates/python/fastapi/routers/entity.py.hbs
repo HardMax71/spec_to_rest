@@ -4,6 +4,53 @@ router = APIRouter(tags=["{{snake_case entity.entityName}}"])
 
 {{#each entityOperations}}
 
+{{#if this.jobPath}}
+@handler("{{this.operationName}}")
+async def _run_{{this.handlerName}}(
+    session: AsyncSession, payload: str,
+) -> {{this.responseAnnotation}}:
+    body = {{this.requestBodyType}}.model_validate_json(payload)
+    return await {{../entity.entityName}}Service(session).{{this.handlerName}}(body)
+
+
+@router.post(
+    "{{this.path}}",
+    status_code=202,
+    responses={
+        202: {"headers": {"Location": {"schema": {"type": "string"}}}},
+        400: {"description": "Malformed request or duplicate Idempotency-Key"},
+        401: {"description": "Missing or invalid identity"},
+        409: {"description": "Key reused with different input"},
+    },
+)
+async def {{this.handlerName}}(
+    body: {{this.requestBodyType}},
+    request: Request,
+    response: Response,
+    idempotency_key: str = Header(min_length=1, max_length=128, pattern=r"^[!-~]+$"),
+    claims: dict[str, object] = Depends({{this.authDependency}}),
+    session: AsyncSession = Depends(get_session),
+) -> Accepted:
+    return await submit(
+        session, request, response, claims, idempotency_key,
+        "{{this.operationName}}", "{{this.jobPath}}", body,
+    )
+
+
+@router.get(
+    "{{this.jobPath}}",
+    responses={
+        401: {"description": "Missing or invalid identity"},
+        404: {"description": "Job not found"},
+    },
+)
+async def poll_{{this.handlerName}}(
+    job_id: str,
+    claims: dict[str, object] = Depends({{this.authDependency}}),
+    session: AsyncSession = Depends(get_session),
+) -> Job[{{this.responseAnnotation}}]:
+    return await poll(session, claims, "{{this.operationName}}", job_id, {{this.responseAnnotation}})
+{{else}}
 {{#if this.idempotencyKey}}
 @router.{{this.method}}(
     "{{this.path}}",
@@ -69,5 +116,6 @@ async def {{this.handlerName}}(
 {{else if (eq this.routeKind "redirect")}}    url = await svc.{{this.handlerName}}({{this.serviceCallArgs}})
     return RedirectResponse(url=url, status_code={{this.successStatus}})
 {{else}}    return await svc.{{this.handlerName}}({{this.serviceCallArgs}})
+{{/if}}
 {{/if}}
 {{/each}}
