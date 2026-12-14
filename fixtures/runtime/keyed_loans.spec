@@ -2,6 +2,7 @@ service Lending {
   entity Loan {
     title: String
     days: Int
+    borrowed_at: DateTime
   }
   state { loans: Int -> lone Loan }
   security {
@@ -9,13 +10,14 @@ service Lending {
   }
 
   operation CreateLoan {
-    input: title: String, days: Int
+    input: title: String, days: Int, borrowed_at: DateTime
     output: loan: Loan, id: Int
     requires_auth: bearer
     ensures:
       id not in pre(loans)
       loan.title = title
       loan.days = days
+      loan.borrowed_at = borrowed_at
       loans' = pre(loans) + {id -> loan}
   }
 
