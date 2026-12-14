@@ -189,7 +189,7 @@ object HydrationScope:
     // Seq fields track alongside relations so any touch registers; the scope
     // assembly forces them Full regardless of the demand collected.
     val relationNames =
-      stateDecls.filter(f => isRelationLike(stfType(f))).map(stfName).toSet ++ seqNames
+      stateDecls.filter(f => vowfox.ir.GuardKeys.keyed(stfType(f))).map(stfName).toSet ++ seqNames
     val inputs  = operInputs(op).map(prmName).toSet
     val outputs = operOutputs(op).map(prmName).toSet
     val clauses = flattenAndAll(operRequires(op)) ::: flattenAndAll(operEnsures(op))
@@ -795,10 +795,6 @@ object HydrationScope:
     case (Demand.Write, other)              => other
     case (other, Demand.Write)              => other
     case _                                  => Demand.Whole
-
-  private def isRelationLike(t: type_expr): Boolean = t match
-    case _: MapTypeF | _: RelationTypeF => true
-    case _                              => false
 
   private def isSeqType(t: type_expr): Boolean = t match
     case _: SeqTypeF => true

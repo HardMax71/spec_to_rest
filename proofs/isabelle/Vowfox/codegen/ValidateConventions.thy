@@ -145,6 +145,7 @@ where
   "parseConventionValue prop e =
      (if prop = STR ''http_method''         then parseHttpMethodPv e
       else if prop = STR ''http_status_success'' then parseHttpStatusPv e
+      else if prop = STR ''http_status_failure'' then parseHttpStatusPv e
       else if prop = STR ''http_path''           then parseHttpPathPv e
       else if prop = STR ''http_header''         then parseHttpHeaderPv e
       else if prop = STR ''db_table''            then parseNonEmptyStringPv e

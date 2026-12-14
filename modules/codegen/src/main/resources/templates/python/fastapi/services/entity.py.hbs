@@ -81,7 +81,7 @@ class {{entity.entityName}}Service:
         # outside every contract: requires begins with ServiceStateInv, so it
         # maps to the same guard status as any other precondition failure.
         if not _dafny_kernel.ServiceStateInv(state):
-            raise HTTPException(status_code=409, detail="precondition failed")
+            raise HTTPException(status_code={{this.conflictStatus}}, detail="precondition failed")
 {{/if}}
 {{#if this.kernelCandidates.length}}
         # Sampled candidates: exhaustion means a real precondition failure,
@@ -98,7 +98,16 @@ class {{entity.entityName}}Service:
             ):
                 break
         else:
-            raise HTTPException(status_code={{this.kernelGuardStatus}}, detail="{{this.kernelGuardDetail}}")
+{{#if this.requiresKey}}
+            if not _dafny_kernel.HasKeys{{this.dafnyMethod}}(
+                state,
+{{#each this.kernelCallArgs}}
+                {{this}},
+{{/each}}
+            ):
+                raise HTTPException(status_code={{this.missingStatus}}, detail="not found")
+{{/if}}
+            raise HTTPException(status_code={{this.conflictStatus}}, detail="precondition failed")
         {{this.kernelResultBind}} = _dafny_kernel.{{this.dafnyMethod}}(
             state,
 {{#each this.kernelCallArgs}}
@@ -112,7 +121,16 @@ class {{entity.entityName}}Service:
             {{this}},
 {{/each}}
         ):
-            raise HTTPException(status_code={{this.kernelGuardStatus}}, detail="{{this.kernelGuardDetail}}")
+{{#if this.requiresKey}}
+            if not _dafny_kernel.HasKeys{{this.dafnyMethod}}(
+                state,
+{{#each this.kernelCallArgs}}
+                {{this}},
+{{/each}}
+            ):
+                raise HTTPException(status_code={{this.missingStatus}}, detail="not found")
+{{/if}}
+            raise HTTPException(status_code={{this.conflictStatus}}, detail="precondition failed")
         {{this.kernelResultBind}} = _dafny_kernel.{{this.dafnyMethod}}(
             state,
 {{#each this.kernelCallArgs}}

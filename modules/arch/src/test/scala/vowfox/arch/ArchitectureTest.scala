@@ -35,7 +35,8 @@ class ArchitectureTest extends CatsEffectSuite:
         .layer("lint").definedBy("vowfox.lint..")
         .layer("bench").definedBy("vowfox.bench..")
         .layer("cli").definedBy("vowfox.cli..")
-        .whereLayer("parser").mayOnlyBeAccessedByLayers("bench", "cli")
+        .layer("lsp").definedBy("vowfox.lsp..")
+        .whereLayer("parser").mayOnlyBeAccessedByLayers("bench", "cli", "lsp")
         .whereLayer("convention").mayOnlyBeAccessedByLayers(
           "profile",
           "codegen",
@@ -49,7 +50,8 @@ class ArchitectureTest extends CatsEffectSuite:
         .whereLayer("codegen").mayOnlyBeAccessedByLayers("testgen", "cli")
         .whereLayer("synth").mayOnlyBeAccessedByLayers("cli")
         .whereLayer("testgen").mayOnlyBeAccessedByLayers("cli")
-        .whereLayer("lint").mayOnlyBeAccessedByLayers("cli")
+        .whereLayer("lint").mayOnlyBeAccessedByLayers("cli", "lsp")
+        .whereLayer("lsp").mayNotBeAccessedByAnyLayer()
         .whereLayer("bench").mayNotBeAccessedByAnyLayer()
         .whereLayer("cli").mayNotBeAccessedByAnyLayer()
     )

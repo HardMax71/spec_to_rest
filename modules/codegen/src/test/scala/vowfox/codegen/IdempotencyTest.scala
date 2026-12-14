@@ -39,6 +39,8 @@ class IdempotencyTest extends CatsEffectSuite:
           Set("create_loan", "delete_loan")(r.operationId)
         )
         assertEquals(keyed.size, 2)
+        assert(keyed.find(_.operationId == "delete_loan").exists(_.responses.contains("410")))
+        assert(router.contains("missing_status=410"))
         keyed.foreach: route =>
           val header = route.parameters.toList.flatten.find(_.name == "Idempotency-Key")
           assert(header.exists(h =>

@@ -21,10 +21,11 @@ try {
     };
     await prisma.todo.upsert({ where: { id }, create: { id, ...data }, update: data });
   }
-  await assert.rejects(reopen(1), { status: 409 });
+  await assert.rejects(reopen(99), { status: 404, message: "not found" });
+  await assert.rejects(reopen(1), { status: 409, message: "precondition failed" });
   await reopen(2);
   const rows = await prisma.todo.findMany({
-    where: { id: { in: [1n, 2n] } },
+    where: { id: { in: [1n, 2n, 99n] } },
     orderBy: { id: "asc" },
     select: { status: true, completed_at: true },
   });

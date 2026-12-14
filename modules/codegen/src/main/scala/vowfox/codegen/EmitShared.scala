@@ -7,6 +7,21 @@ import vowfox.profile.ProfiledService
 
 private[codegen] object EmitShared:
 
+  final class Routes(options: EmitOptions):
+    private val bound = Set.newBuilder[String]
+
+    def record(name: String): Unit =
+      bound += name
+      options.onKernelRoute(name)
+
+    // A verified body can be unavailable on this target. Describe what the
+    // service actually calls after argument and state compatibility checks.
+    def emitted(profile: ProfiledService): ProfiledService =
+      val routed = bound.result()
+      val operations = profile.operations.map: op =>
+        if routed(op.operationName) then op else op.copy(dafnyMethod = None, dafnyCandidates = Nil)
+      profile.copy(operations = operations)
+
   // The Dafny python backend doubles inner underscores and appends a trailing
   // underscore to python keywords and builtins (`id` compiles to `id_`).
   private val PyReserved = Set(

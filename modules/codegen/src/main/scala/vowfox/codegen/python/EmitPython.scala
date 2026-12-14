@@ -61,7 +61,7 @@ final case class PyScalarOp(
     successStatus: Int,
     guardConds: List[String],
     valuesArgs: String,
-    guardPretty: String,
+    conflictStatus: Int,
     authDependency: Option[String]
 )
 
@@ -126,8 +126,9 @@ final private case class EnrichedOperation(
     kernelCallArgs: List[String],
     kernelCandidates: List[KernelCandidateView],
     kernelGuardName: String,
-    kernelGuardStatus: Int,
-    kernelGuardDetail: String,
+    missingStatus: Int,
+    conflictStatus: Int,
+    requiresKey: Boolean,
     kernelHasState: Boolean,
     kernelHasInv: Boolean,
     kernelScopeAssign: String,
@@ -174,10 +175,11 @@ object EmitPython:
   private val PostgresDialectTypes: Set[String] = Set("JSONB")
 
   def emit(profiled: ProfiledService, opts: EmitOptions = EmitOptions()): List[EmittedFile] =
-    val ctx        = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
-    val engine     = new TemplateEngine
-    val typeLookup = EmitShared.aliasResolvedDomainLookup(profiled, Some(t => s"$t | None"))
-    val bridgePlan = StateBridge.plan(profiled)
+    val emittedRoutes = EmitShared.Routes(opts)
+    val ctx           = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
+    val engine        = new TemplateEngine
+    val typeLookup    = EmitShared.aliasResolvedDomainLookup(profiled, Some(t => s"$t | None"))
+    val bridgePlan    = StateBridge.plan(profiled)
     val kernelCtx = KernelCtx(
       stateReady = irStateFields(profiled.ir).isEmpty || bridgePlan.isRight,
       hasState = bridgePlan.toOption.exists(StateBridge.hasState),
@@ -243,7 +245,7 @@ object EmitPython:
         .filter(_.targetEntity.contains(entity.entityName))
         .map(op => enrichOperation(op, entity, profiled.entities, typeLookup, kernelCtx))
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
-      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
+      entityOps.filter(_.routeThroughKernel).foreach(op => emittedRoutes.record(op.operationName))
 
       val imports       = collectEntityImports(entity, dialect)
       val routerImports = collectRouterImports(entity, entityOps)
@@ -334,7 +336,10 @@ object EmitPython:
         engine.renderAny(templates.serviceEntity, serviceCtx)
       )
 
-    files += EmittedFile("openapi.yaml", OpenApi.serialize(OpenApi.buildOpenApiDocument(profiled)))
+    files += EmittedFile(
+      "openapi.yaml",
+      OpenApi.serialize(OpenApi.buildOpenApiDocument(emittedRoutes.emitted(profiled)))
+    )
 
     files += EmittedFile("alembic.ini", engine.renderAny(templates.alembicIni, ctx))
     files += EmittedFile("alembic/env.py", engine.renderAny(templates.alembicEnv, ctx))
@@ -871,11 +876,6 @@ object EmitPython:
               .zip(binds)
               .map((f, b) => s"\"${f.fieldName}\": ${kernelFromDafny(f.domainType, b)}")
             (binds.mkString(", "), s"{${pairs.mkString(", ")}}")
-    val kernelGuardStatus = routeKind match
-      case _: RkRead | _: RkRedirect | _: RkDelete => 404
-      case _                                       => 409
-    val kernelGuardDetail =
-      if kernelGuardStatus == 404 then "not found" else "precondition failed"
 
     val (kernelSigParts, _) = kernelSignatureAndArgs(endpoint, requestBodyType, typeLookup)
 
@@ -963,8 +963,9 @@ object EmitPython:
       kernelCallArgs = kernelAllArgs,
       kernelCandidates = kernelCandidates,
       kernelGuardName = s"Requires${op.operationName}",
-      kernelGuardStatus = kernelGuardStatus,
-      kernelGuardDetail = kernelGuardDetail,
+      missingStatus = op.endpoint.guards.missing,
+      conflictStatus = op.endpoint.guards.conflict,
+      requiresKey = op.endpoint.guards.requiresKey,
       kernelHasState = kernelCtx.hasState,
       kernelHasInv = kernelCtx.hasInv,
       kernelScopeAssign = kernelScopeAssign,
@@ -1040,7 +1041,7 @@ object EmitPython:
       successStatus = ep.successStatus,
       guardConds = guardConds,
       valuesArgs = valuesArgs,
-      guardPretty = v.guardPretty,
+      conflictStatus = v.operation.endpoint.guards.conflict,
       authDependency = Option.when(v.operation.requiresAuth.nonEmpty)(
         SecurityPython.dependencyName(v.operation.requiresAuth)
       )

@@ -81,8 +81,9 @@ final private case class GoOperation(
     dafnyMethod: Option[String],
     routeThroughKernel: Boolean,
     kernelServiceMethod: String,
-    kernelGuardStatus: Int,
-    kernelGuardDetail: String,
+    missingStatus: Int,
+    conflictStatus: Int,
+    requiresKey: Boolean,
     kernelRedirect: Boolean,
     kernelNoResult: Boolean,
     kernelHandlerArgs: String,
@@ -153,7 +154,7 @@ final private case class GoScalarOpView(
     successStatus: Int,
     setSql: String,
     whereSql: String,
-    guardPretty: String,
+    conflictStatus: Int,
     authMiddleware: Option[String]
 )
 
@@ -173,11 +174,12 @@ final private case class GoProjectCtx(
 object EmitGo:
 
   def emit(profiled: ProfiledService, opts: EmitOptions): List[EmittedFile] =
-    val engine    = new TemplateEngine
-    val templates = GoTemplates.goChiPostgres
-    val ctx       = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
-    val module    = goModuleName(ctx.service.kebabName)
-    val service   = ctx.service
+    val emittedRoutes = EmitShared.Routes(opts)
+    val engine        = new TemplateEngine
+    val templates     = GoTemplates.goChiPostgres
+    val ctx           = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
+    val module        = goModuleName(ctx.service.kebabName)
+    val service       = ctx.service
 
     val typeLookup = EmitShared.aliasResolvedDomainLookup(profiled)
     val bridgePlan = StateBridgeGo.plan(profiled)
@@ -195,7 +197,7 @@ object EmitGo:
         .filter(_.targetEntity.contains(entity.entityName))
         .map(op => enrichOperation(op, entity, profiled.entities, typeLookup, kernelCtx))
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
-      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
+      entityOps.filter(_.routeThroughKernel).foreach(op => emittedRoutes.record(op.operationName))
       buildEntityCtx(module, profiled, entity, entityOps)
 
     val needsTime    = entities.exists(_.needsTime)
@@ -301,7 +303,7 @@ object EmitGo:
 
     files += EmittedFile(
       "openapi.yaml",
-      OpenApi.serialize(OpenApi.buildOpenApiDocument(profiled))
+      OpenApi.serialize(OpenApi.buildOpenApiDocument(emittedRoutes.emitted(profiled)))
     )
 
     opts.dafnyKernel.foreach: kernel =>
@@ -842,9 +844,6 @@ object EmitGo:
     val isRedirectKind = routeKind match
       case _: RkRedirect => true
       case _             => false
-    val kernelGuardStatus = routeKind match
-      case _: RkRead | _: RkRedirect | _: RkDelete => 404
-      case _                                       => 409
     val kernelMethod =
       goKernelServiceMethod(
         op,
@@ -926,8 +925,9 @@ object EmitGo:
       dafnyMethod = op.dafnyMethod,
       routeThroughKernel = kernelMethod.isDefined,
       kernelServiceMethod = kernelMethod.map(_._1).getOrElse(""),
-      kernelGuardStatus = kernelGuardStatus,
-      kernelGuardDetail = if kernelGuardStatus == 404 then "not found" else "precondition failed",
+      missingStatus = op.endpoint.guards.missing,
+      conflictStatus = op.endpoint.guards.conflict,
+      requiresKey = op.endpoint.guards.requiresKey,
       kernelRedirect = isRedirectKind,
       kernelNoResult = kernelNoResult,
       kernelHandlerArgs = kernelHandlerArgs,
@@ -949,7 +949,7 @@ object EmitGo:
       successStatus = ep.successStatus,
       setSql = ScalarOps.updateSetSql(v),
       whereSql = ScalarOps.guardWhereSql(v),
-      guardPretty = v.guardPretty,
+      conflictStatus = v.operation.endpoint.guards.conflict,
       authMiddleware = Option.when(v.operation.requiresAuth.nonEmpty)(
         s"auth.${SecurityGo.middlewareName(v.operation.requiresAuth)}(cfg)"
       )
@@ -1053,7 +1053,7 @@ object EmitGo:
             |\t\treturn
             |\t}
             |\tif !ok {
-            |\t\twriteError(w, http.StatusConflict, "precondition failed: ${op.guardPretty}")
+            |\t\twriteError(w, ${op.conflictStatus}, "precondition failed")
             |\t\treturn
             |\t}
             |\twriteJSON(w, ${op.successStatus}, result)
@@ -1414,13 +1414,17 @@ func sampleCandidate(length int, charset string) (string, error) {
                 "\t\t}"
               )
             else Nil
+          val missing = if op.endpoint.guards.requiresKey then
+            List(
+              s"\t\t\tif !dafnykernel.Companion_Default___.HasKeys$dafnyName($callArgs) {",
+              "\t\t\t\treturn ErrNotFound",
+              "\t\t\t}"
+            )
+          else Nil
+          val reject = missing ::: List("\t\t\treturn ErrKernelPrecondition", "\t\t}")
           val guardCheck =
             if candidates.isEmpty then
-              List(
-                s"\t\tif !$guard {",
-                "\t\t\treturn ErrKernelPrecondition",
-                "\t\t}"
-              )
+              s"\t\tif !$guard {" :: reject
             else
               // Sampled candidates: exhaustion means a real precondition
               // failure, not sampling bad luck.
@@ -1442,10 +1446,8 @@ func sampleCandidate(length int, charset string) (string, error) {
                   "\t\t\t\tbreak",
                   "\t\t\t}",
                   "\t\t}",
-                  "\t\tif !okCand {",
-                  "\t\t\treturn ErrKernelPrecondition",
-                  "\t\t}"
-                )
+                  "\t\tif !okCand {"
+                ) ::: reject
           val header =
             s"func (s *${entity.modelClassName}Service) $serviceMethod(ctx context.Context$sig) $returnType {"
           val errReturn = if noResult then "\t\treturn err" else s"\t\treturn $zero, err"
