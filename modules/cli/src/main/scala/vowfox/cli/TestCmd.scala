@@ -11,7 +11,8 @@ final case class TestOptions(
     outDir: String,
     profile: String = "thorough",
     serverUrl: Option[String] = None,
-    runnerBin: Option[String] = None
+    runnerBin: Option[String] = None,
+    coverage: CoverageOptions = CoverageOptions()
 )
 
 object TestCmd:
@@ -94,9 +95,11 @@ object TestCmd:
     val env = pb.environment().nn
     env.put("VOWFOX_TEST_PROFILE", opts.profile)
     opts.serverUrl.foreach(u => env.put("VOWFOX_TEST_BASE_URL", u))
-    val proc = pb.start().nn
-    val rc   = proc.waitFor()
-    mapExit(rc, log)
+    SampleCoverage.run(outRoot, opts.coverage, log): events =>
+      events.foreach(path => env.put("VOWFOX_COVERAGE_EVENTS", path.toString))
+      val proc = pb.start().nn
+      val rc   = proc.waitFor()
+      mapExit(rc, log)
   }.handleErrorWith {
     case e: java.io.IOException =>
       IO.delay(

@@ -279,8 +279,9 @@ object EmitPython:
               .exists(_.validationType.contains(alias)) ||
             entityOps.exists(_.queryParamsWithTypes.exists(_.domainType.contains(alias)))
           }
-      val readDates =
-        readFieldViews.filter(_.domainType.stripSuffix(" | None") == "datetime").map(_.columnName)
+      val dateColumns =
+        nonIdFields.filter(_.domainType.stripSuffix(" | None") == "datetime").map(_.columnName)
+      val readDates = dateColumns.filterNot(SensitiveFields.isSensitive)
       val schemaStdlib =
         collectSchemaStdlibImports(
           entity,
@@ -295,6 +296,8 @@ object EmitPython:
 
       val base = entityScope(ctx, entity, table, entityOps)
       val modelCtx = base +
+        ("dateColumns"       -> dateColumns) +
+        ("awareTimestamps"   -> (dialect.id == "postgres")) +
         ("nonIdFields"       -> modelFields) +
         ("sqlalchemyImports" -> imports.sqlalchemyImports) +
         ("postgresImports"   -> imports.postgresImports) +
@@ -490,6 +493,21 @@ object EmitPython:
         if single.length <= 100 then single
         else s"${enumAliasName(typeName)} = Literal[\n    $values\n]"
 
+  private def integerChecks(f: ProfiledField, rules: List[FieldRefinements.Bound]): List[String] =
+    import FieldRefinements.Comparison
+    given CanEqual[Comparison, Comparison] = CanEqual.derived
+    val (lo, hi)                           = EmitShared.integerRange(f.ormColumnType)
+    val stronger = rules.filter: rule =>
+      rule.comparison match
+        case Comparison.Minimum | Comparison.Above => rule.value >= BigDecimal(lo)
+        case Comparison.Maximum | Comparison.Below => rule.value <= BigDecimal(hi)
+    val hasMin =
+      stronger.exists(b => Set(Comparison.Minimum, Comparison.Above).contains(b.comparison))
+    val hasMax =
+      stronger.exists(b => Set(Comparison.Maximum, Comparison.Below).contains(b.comparison))
+    stronger.map(b => s"${b.comparison.python}=${b.literal}") ++
+      Option.unless(hasMin)(s"ge=$lo") ++ Option.unless(hasMax)(s"le=$hi")
+
   private def schemaInputField(
       f: ProfiledField,
       reduced: FieldRefinements.Reduced,
@@ -514,7 +532,9 @@ object EmitPython:
       else if primitive == "str" then
         reduced.minLen.map(n => s"min_length=$n").toList ++
           reduced.maxLen.map(n => s"max_length=$n").toList ++ patterns.headOption
-      else if Set("int", "float", "Decimal")(primitive) then
+      else if primitive == "int" then
+        integerChecks(f, reduced.numeric)
+      else if Set("float", "Decimal")(primitive) then
         reduced.numeric.map(b => s"${b.comparison.python}=${b.literal}")
       else Nil
     val fieldSuffix =
@@ -610,7 +630,7 @@ object EmitPython:
       kernelCtx: KernelCtx
   ): EnrichedOperation =
     val endpoint = op.endpoint
-    val pathParamsWithTypes = endpoint.pathParams.map { p =>
+    val pathParamsWithTypes = endpoint.pathParams.zipWithIndex.map { case (p, index) =>
       val t = pythonTypeForParam(p.typeExpr, typeLookup)
       // FastAPI's int is unbounded, so an out-of-range id must fail at the
       // router boundary (422) instead of reaching the driver as a 500; the
@@ -619,19 +639,7 @@ object EmitPython:
       // plain type.
       val routerType =
         if t == "int" then
-          val col = EmitShared.lookupColumn(entity, Some(p.name))
-          val colType = entity.fields
-            .find(_.columnName == col)
-            .map(_.ormColumnType.toUpperCase(java.util.Locale.ROOT))
-            .getOrElse("BIGINT")
-          // The python profile carries SQLAlchemy type names (Integer,
-          // SmallInteger, BigInteger); spec-level typeMap overrides may carry
-          // raw SQL strings. Both vocabularies match explicitly so the bounds
-          // never depend on a casing coincidence.
-          val (lo, hi) = colType match
-            case "SMALLINT" | "SMALLINTEGER"  => ("-32768", "32767")
-            case "INTEGER" | "INT" | "SERIAL" => ("-2147483648", "2147483647")
-            case _                            => ("-9223372036854775808", "9223372036854775807")
+          val (lo, hi) = EmitShared.pathIntegerRange(entity, p.name, index == 0)
           s"Annotated[int, Path(ge=$lo, le=$hi)]"
         else t
       EnrichedPathParam(p.name, t, routerType)
@@ -1013,6 +1021,8 @@ object EmitPython:
   private def modelColumnType(ormColumnType: String, dialect: Dialect): String =
     if ormColumnType == "JSONB" && dialect.saType(CanonicalType.Json).importModule.isEmpty then
       "JSON"
+    else if ormColumnType == "DateTime" then
+      dialect.saType(CanonicalType.Timestamptz).expr.stripPrefix("sa.").stripSuffix("()")
     else ormColumnType
 
   private def pyScalarOp(v: ScalarOpView): PyScalarOp =
@@ -1043,10 +1053,12 @@ object EmitPython:
     // the id column renders as `mapped_column(primary_key=True)` with no type,
     // so its column type must not contribute an import
     for field <- entity.fields.filterNot(_.fieldName == "id") do
-      val colType = modelColumnType(field.ormColumnType, dialect)
+      val colType = modelColumnType(field.ormColumnType, dialect).takeWhile(_ != '(')
       if PostgresDialectTypes.contains(colType) then pgSet += colType
       else sqlSet += colType
       mergeStdlibImport(stdlibByModule, field.domainType)
+    if stdlibByModule.get("datetime").exists(_.contains("datetime")) then
+      stdlibByModule("datetime") += "timezone"
     EntityImports(
       // ruff's isort profile orders all-caps names (JSON) before mixed-case
       // ones within a from-import.
