@@ -99,13 +99,16 @@ The latter skips the solver checks. An undefined name or an invalid convention s
 | --- | --- |
 | `--dry-run` | Preview creates, updates, unchanged files and preserved files without writing the project. |
 | `--strict-strategies` | Fail on an incomplete test strategy without an override. Requires tests to have an effect. |
-| `--with-synthesis` | Translate previously verified cached bodies during generation. |
+| `--require-implemented` | Fail before writing the project if any handler is a stub or skeleton. |
+| `--with-synthesis` | Recheck cached verified bodies and translate them locally. Allowed skeletons remain unverified. |
+| `--synthesize-missing` | [Ask a provider for missing bodies](/synth/compile-and-fallback#request-missing-bodies) and check them with Dafny. Incompatible with `--dry-run`. |
+| `--max-tokens`, `--max-iter`, `--cost-cap-usd`, `--max-output-tokens` | Limit output tokens per provider call, iterations per strategy, estimated cost per run and output tokens per run. |
 | `--synthesis-model`, `--synthesis-temperature`, `--synthesis-cache-dir` | Match the earlier synthesis run. |
 | `--dafny-bin`, `--dafny-translate-timeout` | Select Dafny and the timeout in seconds for each verification and translation step during compilation. |
 | `--synthesis-partial`, `--allow-skeletons` | Explicitly permit [incomplete output](/synth/compile-and-fallback). |
 
 `diff` exits nonzero for drift. It has no synthesis flags. Use `compile --dry-run`
-with the actual compile options to preview a project that includes synthesized code.
+with `--with-synthesis` to preview a project using the current cache.
 
 ## Test
 
