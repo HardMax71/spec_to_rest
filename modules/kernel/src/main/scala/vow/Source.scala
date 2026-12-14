@@ -18,7 +18,11 @@ object Source:
       ports: List[Port],
       digest: String
   )
-  final case class Domain(name: Name, limits: Option[(Name, Name)])
+  enum Definition derives CanEqual:
+    case Key
+    case Range(low: Name, high: Name)
+    case Choice(members: List[Name])
+  final case class Domain(name: Name, definition: Definition)
   final case class Variant(name: Name, fields: List[(Name, Name)])
   final case class Port(name: Name, input: Boolean, variants: List[Variant])
   final case class Pattern(name: Name, entries: List[(Name, Name)])

@@ -1,0 +1,4 @@
+edition 1
+module Notice.Delivery version 1
+
+type Channel = Email | Letter

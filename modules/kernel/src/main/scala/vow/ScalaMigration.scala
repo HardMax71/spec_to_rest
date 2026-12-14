@@ -11,8 +11,21 @@ private[vow] object ScalaMigration:
     val target   = next.process + "Decision"
     val names    = new ScalaTarget.Names(next.schema, target)
     val key      = old.schema.key
-    val priorKey = new ScalaTarget.Names(old.schema, "Previous").typeName(key)
-    val pkg      = "vow.generated." + next.module.text
+    val previous = new ScalaTarget.Names(old.schema, "Previous")
+    val priorKey = previous.typeName(key)
+    val used = (old.schema.states ++ old.schema.inputs ++ old.schema.requests)
+      .flatMap(_.fields.map(_.kind)).toSet
+    val choices = old.schema.domains.collect:
+      case (kind, Domain.Choice(members)) if used(kind) => kind -> members
+    val conversions = choices.toList.sortBy(_._1).flatMap: (kind, members) =>
+      val from = s"Previous.${previous.typeName(kind)}"
+      val to   = s"Current.${names.typeName(kind)}"
+      List(
+        "",
+        s"  private def convert_${names.typeName(kind)}(value: $from): Option[$to] =",
+        "    value match"
+      ) ++ members.map(member => s"      case $from.$member => Some($to.$member)")
+    val pkg = "vow.generated." + next.module.text
     val declarations = ScalaTarget.declarations(old, "Previous").map(line =>
       if line.isEmpty then line else "  " + line
     )
@@ -36,9 +49,16 @@ private[vow] object ScalaMigration:
       "",
       s"  def key(value: Previous.$priorKey): Option[Current.${names.typeName(key)}] =",
       s"    if compatible then Current.${names.typeName(key)}(value) else None"
-    ) ++ method("state", "State", old.schema.states, mapping.states, names) ++
-      method("event", "Event", old.schema.inputs, mapping.inputs, names) ++
-      method("request", "Request", old.schema.requests, mapping.requests, names)
+    ) ++ conversions ++ method(
+      "state",
+      "State",
+      old.schema.states,
+      mapping.states,
+      names,
+      choices.keySet
+    ) ++
+      method("event", "Event", old.schema.inputs, mapping.inputs, names, choices.keySet) ++
+      method("request", "Request", old.schema.requests, mapping.requests, names, choices.keySet)
     ScalaTarget.Module(name + ".scala", lines.mkString("", "\n", "\n"))
 
   private def method(
@@ -46,7 +66,8 @@ private[vow] object ScalaMigration:
       group: String,
       sources: List[Shape],
       table: Map[Shape, Construct],
-      names: ScalaTarget.Names
+      names: ScalaTarget.Names,
+      choices: Set[String]
   ): List[String] =
     if sources.isEmpty then Nil
     else
@@ -65,10 +86,14 @@ private[vow] object ScalaMigration:
         else
           val bindings =
             dest.shape.fields.zip(dest.args).zipWithIndex.map { case ((field, arg), i) =>
-              val raw = arg match
-                case Atom.Slot(index) => s"saved.${ScalaTarget.fieldName(source.fields(index))}"
-                case Atom.Number(n)   => n.toString
-              s"          v$i <- Current.${names.typeName(field.kind)}($raw)"
+              val kind = names.typeName(field.kind)
+              val create = arg match
+                case Atom.Slot(index) =>
+                  val raw = s"saved.${ScalaTarget.fieldName(source.fields(index))}"
+                  if choices(field.kind) then s"convert_$kind($raw)" else s"Current.$kind($raw)"
+                case Atom.Number(n)         => s"Current.$kind($n)"
+                case Atom.Member(_, member) => s"Option(Current.$kind.$member)"
+              s"          v$i <- $create"
             }
           val args = dest.args.indices.map(i => s"v$i").mkString(", ")
           List(branch, "        for") ++ bindings :+ s"        yield $current($args)"

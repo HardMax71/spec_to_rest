@@ -16,7 +16,9 @@ mapping: 'state' pattern '->' value
 path: NAME ('.' NAME)*;
 declaration: 'key' NAME
            | 'type' NAME '=' 'Int' '[' low=NAT '..' high=NAT ']'
+           | 'type' NAME '=' choice
            | direction=('source'|'sink') NAME '=' variant ('|' variant)*;
+choice: NAME ('|' NAME)+;
 variant: NAME ('(' field (',' field)* ')')?;
 local: LOCAL | 'import';
 field: local ':' NAME;
@@ -28,7 +30,7 @@ block: 'in' pattern '{' handler+ '}';
 handler: kind=('on'|'expect') incoming ('when' condition ('and' condition)*)?
          '->' main=result ('else' '->' other=result)?;
 condition: left=atom OP right=atom;
-atom: local | NAT;
+atom: local | NAT | NAME;
 incoming: NAME '.' pattern;
 pattern: NAME ('(' binding (',' binding)* ')')?;
 binding: fieldName=local ('as' alias=local)?;

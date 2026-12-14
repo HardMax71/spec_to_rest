@@ -47,21 +47,26 @@ object ScalaChecks:
     ):
       private val names = new ScalaTarget.Names(schema, name)
 
-      def scalar(kind: String, value: Int): String =
-        val key    = if schema.domains(kind) == Domain.Key then keys.lift(value) else None
-        val suffix = key.fold(value.toString)(s => "key_" + s.drop(1))
-        val id     = s"v_${alias}_${kind.replace('.', '_')}_$suffix"
-        val _ = values.getOrElseUpdate(
-          id, {
-            val raw = schema.domains(kind) match
-              case Domain.Key         => "\"" + key.getOrElse(s"@${kind.replace(".", "")}$value") + "\""
-              case Domain.Range(_, _) => value.toString
-            val make    = s"$alias.${names.typeName(kind)}($raw).filter(_ == $raw)"
-            val failure = s"$label did not preserve $alias.$kind sample $value"
-            s"""  private val $id = $make.getOrElse(sys.error("$failure"))"""
-          }
-        )
-        id
+      def scalar(kind: String, value: Scalar): String =
+        val t = names.typeName(kind)
+        def checked(suffix: String, raw: String): String =
+          val id = s"v_${alias}_${kind.replace('.', '_')}_$suffix"
+          val _ = values.getOrElseUpdate(
+            id, {
+              val make    = s"$alias.$t($raw).filter(_ == $raw)"
+              val failure = s"$label did not preserve $alias.$kind sample $suffix"
+              s"""  private val $id = $make.getOrElse(sys.error("$failure"))"""
+            }
+          )
+          id
+        value match
+          case Scalar.Member(member) => s"$alias.$t.$member"
+          case Scalar.Number(n)      => checked(n.toString, n.toString)
+          case Scalar.Key(index) =>
+            val key    = keys.lift(index)
+            val suffix = key.fold(index.toString)(s => "key_" + s.drop(1))
+            val raw    = key.getOrElse(schema.sampleKey(kind, index))
+            checked(suffix, "\"" + raw + "\"")
 
       def record(group: String, data: Record): String =
         val constructor = s"$alias.$group.${ScalaTarget.tag(data.shape)}"

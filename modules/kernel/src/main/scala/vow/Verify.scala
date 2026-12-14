@@ -100,6 +100,6 @@ object Verify:
           "V205",
           r.at,
           s"This $part can never match ${r.route.label}.",
-          "Check the declared ranges and the guard."
+          "Check the field types, allowed values and guard."
         )
     failures.values.toList ++ dead

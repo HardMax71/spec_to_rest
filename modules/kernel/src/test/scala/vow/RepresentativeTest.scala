@@ -29,7 +29,15 @@ class RepresentativeTest extends CatsEffectSuite:
         val points = subset.toList.sorted
         val rows   = space(Domain.Range(0, 8), 3, points).cells
         assertEquals(
-          rows.map(c => profile(c.values, points)).toSet,
+          rows.map(c =>
+            profile(
+              c.values.map {
+                case Scalar.Number(value) => value
+                case other                => fail(s"Expected a number, got $other")
+              },
+              points
+            )
+          ).toSet,
           all.map(profile(_, points)).toSet
         )
 
@@ -44,7 +52,19 @@ class RepresentativeTest extends CatsEffectSuite:
     IO:
       val top     = Int.MaxValue
       val samples = space(Domain.Range(top - 3, top), 1, List(top - 1, top))
-      assertEquals(samples.cells.flatMap(_.values).toList, List(top - 3, top - 1, top))
+      assertEquals(
+        samples.cells.flatMap(_.values).toList,
+        List(top - 3, top - 1, top).map(Scalar.Number.apply)
+      )
+
+  test("every combination of named choices is present regardless of numeric cuts"):
+    IO:
+      val options  = Vector("First", "Second", "Third")
+      val values   = options.map(Scalar.Member.apply)
+      val expected = for a <- values; b <- values yield Vector(a, b)
+      val rows     = space(Domain.Choice(options), 2, List(1, 8))
+      assertEquals(rows.size, BigInt(9))
+      assertEquals(rows.cells.map(_.values).toVector, expected)
 
   test("a high dimensional product is sized without materializing its cells"):
     IO:

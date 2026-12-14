@@ -1,0 +1,27 @@
+edition 1
+module Notice.Desk version 1
+
+import Notice.Delivery version 1 { Channel }
+
+key NoticeId
+source Desk = Open(channel: Channel) | Confirm(channel: Channel)
+sink Outbox = Send(channel: Channel)
+
+process Notice by NoticeId {
+  state Pending(channel: Channel) | Queued
+  start Desk.Open(channel) -> Pending(channel)
+  in Pending(channel) {
+    on Desk.Confirm(channel as selected) when selected == channel
+      -> Queued emit Outbox.Send(channel)
+      else -> reject WrongChannel
+    expect Desk.Confirm(channel as selected) when channel == Letter and selected == Email
+      -> reject WrongChannel
+  }
+  otherwise reject NotPending
+}
+
+expect NoSwitch {
+  Desk.Open(channel = Letter) -> Pending(channel = Letter)
+  Desk.Confirm(channel = Email) -> reject WrongChannel
+  Desk.Confirm(channel = Letter) -> Queued emit Outbox.Send(channel = Letter)
+}

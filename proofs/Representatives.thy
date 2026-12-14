@@ -57,4 +57,38 @@ proof
   show "f x = g x" by (rule inj_onD[OF inj eq]) simp_all
 qed
 
+text \<open>For a named choice, an axis contains every member. A row is a
+possible assignment of one member to each field, in field order.\<close>
+
+fun choice_rows :: "'a list list \<Rightarrow> 'a list list" where
+  "choice_rows [] = [[]]"
+| "choice_rows (xs # rest) =
+    concat (map (\<lambda>x. map (Cons x) (choice_rows rest)) xs)"
+
+lemma choice_rows_exact:
+  "row \<in> set (choice_rows axes) \<longleftrightarrow>
+    list_all2 (\<lambda>value axis. value \<in> set axis) row axes"
+proof (induction axes arbitrary: row)
+  case Nil
+  then show ?case by (cases row) auto
+next
+  case (Cons axis axes)
+  then show ?case by (cases row) auto
+qed
+
+lemma choice_rows_size:
+  "length (choice_rows axes) = prod_list (map length axes)"
+proof (induction axes)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons axis axes)
+  then show ?case by (induction axis) (simp_all add: add_mult_distrib)
+qed
+
+lemma choice_widening:
+  assumes "list_all2 (\<lambda>old new. set old \<subseteq> set new) before after"
+  shows "set (choice_rows before) \<subseteq> set (choice_rows after)"
+  using assms by (induction rule: list_all2_induct) auto
+
 end

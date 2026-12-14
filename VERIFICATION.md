@@ -22,11 +22,12 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 [The implementation](modules/kernel/src/main/scala/vow/Semantics.scala) does the following.
 
-1. Collect constants from tests and outputs. A comparison uses constants from both versions and any migration rules.
-2. For each type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
+1. Collect integer constants from tests and outputs. A comparison uses constants from both versions and any migration rules.
+2. For each bounded integer type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
 3. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
-4. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
-5. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
+4. For a named choice, use all declared members. A state with three possible channels and two possible formats paired with an event carrying one of three channels has 18 combinations. The checker includes mismatches between the two channels.
+5. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
+6. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
 
 Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
 
@@ -48,7 +49,7 @@ The test calls the public constructors and checks that they preserve the sampled
 
 The [migration test generator](modules/kernel/src/main/scala/vow/ScalaMigrationChecks.scala) records expected values with the reference evaluator before the converter is compiled. It exercises the converter in two ways.
 
-- **Direct conversions** check two case keys and every old state, event and request alternative. Start with low bounds and one symbolic identity per key type. Change one field at a time to its high bound or a second identity. Include distinct records from the old inputs and outcomes as well. This catches a swapped field in a queued request even if no current rule emits that request.
+- **Direct conversions** check two case keys and every old state, event and request alternative. Start with low bounds, one symbolic identity per key type and the first member of each choice. Vary one field at a time to test the high bound, a second identity or every remaining choice. Include distinct records from the old inputs and outcomes as well. This catches a swapped field in a queued request even if no current rule emits that request.
 - **Decision replays** pass old states and events through the compiled converter, then call the new decision. The expected answer comes from running the old decision in the reference evaluator and translating its outcome there. Replay all comparison inputs and one input per skipped default pair. A failed conversion stops the run, so a failed state conversion cannot become a fresh case.
 
 This comparison can catch mistakes in code generation that checking the source alone would miss. Both paths share the resolved program, so a mistake in resolution can affect both. Keep independently written examples and expectations. A passing run establishes agreement on the tested inputs. It cannot certify arbitrary edits to the target or recover an unstated business requirement.
@@ -65,7 +66,7 @@ This command cannot decide whether a change is authorized, recover a missing rec
 
 ## Checking a migration
 
-A valid mapping must account for every old state, event and pending request. [The validator](modules/kernel/src/main/scala/vow/Migration.scala) checks field types and ranges, keeps every old field and prevents two alternatives from sharing a destination. These restrictions let you recover the original typed value from its translation. They cannot establish that the business meaning of a renamed field or a default is correct.
+A valid mapping must account for every old state, event and pending request. [The validator](modules/kernel/src/main/scala/vow/Migration.scala) checks field types, ranges and choice membership, keeps every old field and prevents two alternatives from sharing a destination. These restrictions let you recover the original typed value from its translation. They cannot establish that the business meaning of a renamed field or a default is correct.
 
 For each old state and event, including the start of a new case, the compiler compares two paths.
 
@@ -74,13 +75,15 @@ For each old state and event, including the start of a new case, the compiler co
 
 `PRESERVED` requires equal results on both paths. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
 
+For choices, each old member must still exist by name. The generated converter matches each old Scala case explicitly. The [choice tests](modules/driver/src/test/scala/vow/driver/ChoiceTest.scala) cover reordering, widening, removed members, invalid defaults and old decisions that change after widening.
+
 The search includes old inputs newly handled by the candidate, even if they previously fell through to the default. It partitions the old ranges at constants from the mapping too. For instance, an added field initialized to 52 can make a new guard distinguish an old value of 52 even if neither program contains that literal. When both sides use the same default, the result follows directly without enumerating the route.
 
 The guarantee applies to sequences of old events starting in any translated old state. New events, newly admitted values and cases reached through those operations require their own expectations. The compiler does not inspect stored bytes, change a database or check how a downstream service interprets a request. The [migration tests](modules/driver/src/test/scala/vow/driver/MigrationTest.scala) exercise these checks. [LoanDemo](examples/loans/LoanDemo.scala) tests the generated converter on concrete records.
 
 ## Evidence and limits
 
-- [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.
+- [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. The lemmas `choice_rows_exact`, `choice_rows_size` and `choice_widening` establish that the product contains exactly the well-typed rows, its size is the product of the lengths, and extending each set of names retains all old rows. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.
 - [Decision_Coverage.thy](proofs/Decision_Coverage.thy) proves general facts about coverage, disjointness and what can be recovered when a migration merges cases. Its `migrate_replay` theorem shows that if translating a single step preserves its next state and answer for every state and event, the same holds for the final state and ordered answers of any finite replay.
 - [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering.
 - [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) compiles generated modules and checks the public Scala API. CI runs the same test applications on the JVM and with Scala Native, checking both outputs against the same expected results.

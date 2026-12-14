@@ -1,0 +1,21 @@
+edition 1
+module Test.Choices version 1
+
+key Job
+type Mode = Mode | State | Option | Other
+type Event = Some | None
+source Command = Open(mode: Mode, event: Event) | Apply
+
+process Switch by Job {
+  state Ready(mode: Mode, event: Event) | Done
+  start Command.Open(mode, event) -> Ready(mode, event)
+  in Ready(mode, event) {
+    on Command.Apply when Mode == mode and event != None -> Done
+  }
+  otherwise reject Unavailable
+}
+
+expect DifferentTypes {
+  Command.Open(mode = Mode, event = Some) -> Ready(mode = Mode, event = Some)
+  Command.Apply -> Done
+}

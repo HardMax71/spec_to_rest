@@ -61,15 +61,19 @@ object Scenario:
     val resolver = new Resolve.Resolver(schema)
     val keys     = mutable.LinkedHashMap.empty[String, Int]
 
-    def value(arg: Name, field: Field): Checked[Int] =
+    def value(arg: Name, field: Field): Checked[Scalar] =
       val kind = field.kind
       if arg.text.startsWith("@") && schema.domains(kind) == Domain.Key then
-        keys.getOrElseUpdate(arg.text, keys.size).validNec
-      else if arg.text.headOption.exists(_.isDigit) then resolver.literal(arg, kind)
+        Scalar.Key(keys.getOrElseUpdate(arg.text, keys.size)).validNec
+      else if arg.text.headOption.exists(_.isDigit) then
+        resolver.literal(arg, kind).map(Scalar.Number.apply)
+      else if arg.text.headOption.exists(_.isUpper) then
+        resolver.member(arg, kind).map(Scalar.Member.apply)
       else
         val example = schema.domains(kind) match
-          case Domain.Key           => "@A12"
-          case Domain.Range(low, _) => low.toString
+          case Domain.Key             => "@A12"
+          case Domain.Range(low, _)   => low.toString
+          case Domain.Choice(members) => members.head
         arg.error(
           "V114",
           s"Expected a concrete $kind value for '${field.name}'.",

@@ -1,24 +1,19 @@
 package vow
 
-final private[vow] case class Record(shape: Shape, values: Vector[Int]) derives CanEqual:
+final private[vow] case class Record(shape: Shape, values: Vector[Scalar]) derives CanEqual:
   def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
     val fields = shape.fields.zip(values).map: (f, v) =>
-      val text =
-        if schema.domains.get(f.kind).contains(Domain.Key) then
-          keys.lift(v).getOrElse(s"@${f.kind.replace(".", "")}$v")
-        else v.toString
+      val text = v match
+        case Scalar.Key(index) =>
+          keys.lift(index).getOrElse(schema.sampleKey(f.kind, index))
+        case Scalar.Number(value) => value.toString
+        case Scalar.Member(name)  => name
       s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
 
 private[vow] object Record:
-  def construct(c: Construct, values: Vector[Int]): Record =
-    Record(
-      c.shape,
-      c.args.map {
-        case Atom.Number(n) => n
-        case Atom.Slot(i)   => values(i)
-      }
-    )
+  def construct(c: Construct, values: Vector[Scalar]): Record =
+    Record(c.shape, c.args.map(_.read(values)))
 
 private[vow] enum Outcome derives CanEqual:
   case Commit(next: Record, requests: List[Record])
@@ -32,7 +27,7 @@ private[vow] enum Outcome derives CanEqual:
           s + " emit " + r.render(schema, keys)
         )
 
-final private[vow] class Cell(val route: Route, val values: Vector[Int]):
+final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
   def state: Option[Record] =
     route.state.map(s => Record(s, values.take(s.fields.size)))
 
@@ -41,11 +36,6 @@ final private[vow] class Cell(val route: Route, val values: Vector[Int]):
 
   def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
     state.fold("start")(_.render(schema, keys)) + " / " + input.render(schema, keys)
-
-  private def read(a: Atom): Int =
-    a match
-      case Atom.Number(n) => n
-      case Atom.Slot(i)   => values(i)
 
   private def record(c: Construct): Record =
     Record.construct(c, values)
@@ -56,7 +46,7 @@ final private[vow] class Cell(val route: Route, val values: Vector[Int]):
       case Action.Reject(code)        => Outcome.Reject(code)
 
   def matches(rule: Rule): Boolean =
-    rule.tests.forall(t => t.op.holds(read(t.left), read(t.right)))
+    rule.tests.forall(t => t.op.holds(t.left.read(values), t.right.read(values)))
 
   def choose(rule: Rule): Option[Action] =
     if matches(rule) then Some(rule.result) else rule.alternative
@@ -112,14 +102,15 @@ private[vow] object Examples:
   final class Space(route: Route, schema: Schema, pivots: List[Int]):
     private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map: (name, count) =>
       val values = schema.domains(name) match
-        case Domain.Key              => Vector.range(0, count)
-        case Domain.Range(low, high) => range(low, high, count, pivots)
+        case Domain.Key              => Vector.tabulate(count)(Scalar.Key.apply)
+        case Domain.Choice(members)  => members.map(Scalar.Member.apply)
+        case Domain.Range(low, high) => range(low, high, count, pivots).map(Scalar.Number.apply)
       name -> values
 
     private val axes = route.fields.map(f => choices(f.kind))
     val size: BigInt = axes.foldLeft(BigInt(1))((n, a) => n * a.size)
 
     def cells: Iterator[Cell] =
-      axes.foldLeft(Iterator.single(Vector.empty[Int])) { (rows, axis) =>
+      axes.foldLeft(Iterator.single(Vector.empty[Scalar])) { (rows, axis) =>
         rows.flatMap(row => axis.iterator.map(row :+ _))
       }.map(new Cell(route, _))

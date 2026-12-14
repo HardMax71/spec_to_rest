@@ -37,6 +37,26 @@ The desk captures the limit when a claim opens. A later policy change cannot alt
 - `source` lists the events the host can supply. `sink` lists requests the host can receive. A declaration gives the field names, types and public field order.
 - A pattern binds every named field once. `revision as reply` introduces a new local name. In a result, `revision = reply` assigns that value. A bare field uses its own name. Bindings and assignments may be written in any order.
 
+## Named choices
+
+A desk can send notices by email, letter or app. Only app notices can use a short preview. The [delivery library](examples/notices/Notice/Delivery.v2.vowlib) defines the available channels and formats.
+
+```text
+type Channel = App | Email | Letter
+type Format = Brief | Full
+```
+
+Declare at least two distinct capitalized names separated by `|`. Each field carries one member of its declared type. In the [notice process](examples/notices/v2.vow), the guard gets the type of `App` from `channel`. The assignment gets the type of `Brief` from the destination field.
+
+```text
+on Desk.Shorten when channel == App -> Pending(channel, format = Brief)
+  else -> reject FullTextRequired
+```
+
+Use `==` or `!=` to compare choices. Two types may both have a member called `Full`. You cannot copy a field of one type into a field of the other. The compiler rejects unknown members with `V116` and lists the valid names. Numeric positions and ordering comparisons have no meaning for choices.
+
+The checker considers every member, including those absent from the guards. A local `else` or the process default handles the remaining cases. Adding a member can therefore change which inputs reach a rejection. Write an `expect` for any outcome you need to guarantee.
+
 ## Local libraries
 
 The [returns process](examples/store/return.vow) starts with these imports.
@@ -63,7 +83,7 @@ type Cents = Int[1..1000000]
 
 A library may import another library. All paths start at the directory containing the process, including imports inside a library. The compiler stays within this directory and reads local files only. Each build can use one version of each module. Cycles fail with the import path in the diagnostic.
 
-Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports its own keys, integer types, sources and sinks. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
+Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports its own keys, integer types, named choices, sources and sinks. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
 
 For example, [`Store.Counter`](examples/store/Store/Counter.v1.vowlib) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
 
@@ -97,7 +117,7 @@ expect RepeatedApproval {
 
 This example uses [the returns process](examples/refunds.vow). Example names must be unique within the file. Start from a fresh case by omitting `in`, or supply a fully populated state with `in`. Each example starts independently.
 
-- Supply every field by name. Use an integer within its declared range or a symbolic key such as `@A12`. Keys contain one or more ASCII letters or digits after `@`. Reusing the same key of a given type refers to the same identity within the example. Choose fictional values since the compiler prints them in diagnostics and embeds them in generated tests.
+- Supply every field by name. Use a named choice such as `Letter`, an integer within its declared range or a symbolic key such as `@A12`. Keys contain one or more ASCII letters or digits after `@`. Reusing the same key of a given type refers to the same identity within the example. Choose fictional values since the compiler prints them in diagnostics and embeds them in generated tests.
 - Give every event an answer after `->`. A move states the complete next state and all requested work in order. A rejection names the reason, keeps the state and requests nothing.
 - `vow check` replays each named example. Error `V208` identifies the first failing step in each example and shows both answers. `vow build` includes the examples in the generated tests. `vow diff` replays the prior examples against a candidate and reports added, edited or removed examples for review.
 
@@ -157,6 +177,17 @@ The header names both versions in increasing order. Both files must declare the 
 
 A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside old expectations when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
 
+### Adding a choice
+
+[Version 1](examples/notices/v1.vow) supports `Email` and `Letter`. [Version 2](examples/notices/v2.vow) adds `App` and records a format. The [migration](examples/notices/upgrade.migration) preserves the channel and supplies `Full` for both saved states and queued requests.
+
+```text
+state Pending(channel) -> Pending(channel, format = Full)
+sink Outbox.Send(channel) -> Outbox.Send(channel, format = Full)
+```
+
+Reordering members preserves their meaning. Adding a member changes the public schema and requires a migration for comparison. An empty mapping body suffices when every old record carries over unchanged. Removing or renaming a member in a stored state, event or request fails with `V307`, even if none of the examples used that member.
+
 ### Using a converter
 
 Run [the library example](README.md#upgrade-cases-already-in-progress). Compile the converter with the new decision module. The converter contains `Previous`, a set of typed constructors for the old data. You can decode a saved loan without linking the old decision code.
@@ -212,6 +243,16 @@ val opened =
 Pass `None` for a new case or `Some(savedState)` for an existing one. Invalid input skips the call. A valid event can still produce a business rejection.
 
 The generated [opaque types](https://docs.scala-lang.org/scala3/reference/other-new-features/opaques-details.html) let you use a checked amount as an `Int` and a checked key as a `String`. For example, a caller can pass `quote.cents` directly to a function expecting an `Int`. Scala rejects a raw `Int` or a `Places` value where `Cents` is required. Arithmetic produces an ordinary number, so check the result before passing it back.
+
+A choice becomes a Scala enum. Use the generated case directly.
+
+```scala
+import vow.generated.Notice.Desk.NoticeDecision as Notice
+
+val opened = Notice.decide(None, Notice.Event.Desk_Open(Notice.Channel.Letter))
+```
+
+Store the member name when persisting a choice. Adding a member can change the numeric positions in the generated enum.
 
 Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Events and requests join the port and alternative with an underscore.
 

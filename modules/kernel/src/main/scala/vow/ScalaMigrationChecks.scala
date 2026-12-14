@@ -41,13 +41,14 @@ private[vow] object ScalaMigrationChecks:
     // Exercise every column independently, even on requests that no handler emits.
     def probes(group: Group, shapes: List[Shape]): Iterator[Sample] =
       shapes.iterator.flatMap: shape =>
-        val limits = shape.fields.map: field =>
+        val choices = shape.fields.map: field =>
           schema.domains(field.kind) match
-            case Domain.Key              => (0, 1)
-            case Domain.Range(low, high) => (low, high)
-        val base = limits.map(_._1)
-        val variants = limits.iterator.zipWithIndex.collect:
-          case ((low, high), i) if low != high => base.updated(i, high)
+            case Domain.Key              => Vector(Scalar.Key(0), Scalar.Key(1))
+            case Domain.Range(low, high) => Vector(Scalar.Number(low), Scalar.Number(high)).distinct
+            case Domain.Choice(members)  => members.map(Scalar.Member.apply)
+        val base = choices.map(_.head)
+        val variants = choices.iterator.zipWithIndex.flatMap: (options, i) =>
+          options.iterator.drop(1).map(value => base.updated(i, value))
         (Iterator.single(base) ++ variants).map(row => group -> Record(shape, row))
 
     val reached = inputs.testCases.flatMap: cell =>
@@ -72,7 +73,10 @@ private[vow] object ScalaMigrationChecks:
 
     def key(index: Int): String =
       val kind = old.schema.key
-      s"""    expect("key", U.key)(${prior.scalar(kind, index)}, ${current.scalar(kind, index)})"""
+      s"""    expect("key", U.key)(${prior.scalar(kind, Scalar.Key(index))}, ${current.scalar(
+          kind,
+          Scalar.Key(index)
+        )})"""
 
     def projection(sample: Sample): String =
       val (role, data) = sample

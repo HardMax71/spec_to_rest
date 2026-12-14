@@ -100,15 +100,21 @@ object ScalaTarget:
     private def domains: List[String] =
       val declarations = schema.domains.toList.sortBy(_._1).flatMap: (kind, shape) =>
         val t = names.typeName(kind)
-        val (base, constructor) = shape match
-          case Domain.Key              => ("String", "value => Option(value).filter(_.nonEmpty)")
-          case Domain.Range(low, high) => ("Int", s"bounded($low, $high)")
-        List(
-          "",
-          s"  opaque type $t <: $base = $base",
-          s"  val $t: $base => Option[$t] = $constructor"
-        )
-      if schema.domains.values.forall(_ == Domain.Key) then declarations
+        def opaque(base: String, constructor: String): List[String] =
+          List(
+            "",
+            s"  opaque type $t <: $base = $base",
+            s"  val $t: $base => Option[$t] = $constructor"
+          )
+        shape match
+          case Domain.Key              => opaque("String", "value => Option(value).filter(_.nonEmpty)")
+          case Domain.Range(low, high) => opaque("Int", s"bounded($low, $high)")
+          case Domain.Choice(members) =>
+            List("", s"  enum $t derives CanEqual:", "    case " + members.mkString(", "))
+      val needsBounds = schema.domains.values.exists:
+        case Domain.Range(_, _) => true
+        case _                  => false
+      if !needsBounds then declarations
       else
         declarations ++ List(
           "",
@@ -143,8 +149,9 @@ object ScalaTarget:
 
       def expression(a: Atom): String =
         a match
-          case Atom.Slot(i)   => slots(i)
-          case Atom.Number(n) => n.toString
+          case Atom.Slot(i)              => slots(i)
+          case Atom.Number(n)            => n.toString
+          case Atom.Member(kind, member) => s"${names.typeName(kind)}.$member"
 
       def make(c: Construct): String =
         call(c.shape, c.args.map(expression))

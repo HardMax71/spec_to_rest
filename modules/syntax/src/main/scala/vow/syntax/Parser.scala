@@ -108,7 +108,14 @@ object Parser:
       Source.Import(path(ref.path()), name(ref.revision), items)
     val (ports, domains) = entries.partition(d => Option(d.direction).isDefined)
     val types = domains.map: d =>
-      Source.Domain(name(d.NAME().getSymbol), Option(d.low).map(lo => name(lo) -> name(d.high)))
+      val definition = Option(d.choice()) match
+        case Some(options) =>
+          Source.Definition.Choice(options.NAME().asScala.toList.map(t => name(t.getSymbol)))
+        case None =>
+          Option(d.low).fold[Source.Definition](Source.Definition.Key)(lo =>
+            Source.Definition.Range(name(lo), name(d.high))
+          )
+      Source.Domain(name(d.NAME().getSymbol), definition)
     val channels = ports.map: d =>
       Source.Port(
         name(d.NAME().getSymbol),

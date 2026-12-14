@@ -76,9 +76,11 @@ object Resolve:
     n.text.toIntOption.toValidNec(n.error("V102", "Expected an integer between 0 and 2147483647."))
 
   private[vow] def domain(d: Source.Domain): Checked[(String, Domain)] =
-    val kind = d.limits match
-      case None => Domain.Key.validNec[Problem]
-      case Some((lo, hi)) =>
+    val kind = d.definition match
+      case Source.Definition.Key => Domain.Key.validNec[Problem]
+      case Source.Definition.Choice(members) =>
+        unique(members).as(Domain.Choice(members.map(_.text).sorted.toVector))
+      case Source.Definition.Range(lo, hi) =>
         (number(lo), number(hi)).tupled.andThen: (low, high) =>
           Validated.condNec(
             low <= high,
@@ -97,7 +99,7 @@ object Resolve:
           kind.error(
             "V104",
             s"Unknown type '${kind.text}'.",
-            "Declare a key or bounded integer type, or import it by name."
+            "Declare the type locally or import it by name."
           )
         )
       (unique(v.fields.map(_._1)), fields).mapN((_, fs) => Shape(v.name.text, fs.toVector))
@@ -188,15 +190,15 @@ object Resolve:
       val op       = Comparison.values.find(_.symbol == t.op.text)
       (inferred, op) match
         case (Some(kind), Some(compare)) =>
-          val canOrder =
-            compare == Comparison.Eq || compare == Comparison.Ne || !layout.domains.get(
-              kind
-            ).contains(Domain.Key)
-          val allowed = Validated.condNec(
-            canOrder,
-            compare,
-            t.op.error("V108", s"Key $kind supports only == and !=.")
-          )
+          val allowed =
+            if compare == Comparison.Eq || compare == Comparison.Ne then compare.validNec[Problem]
+            else
+              layout.domains(kind) match
+                case Domain.Range(_, _) => compare.validNec[Problem]
+                case Domain.Key =>
+                  t.op.error("V108", s"Key $kind supports only == and !=.").invalidNec
+                case Domain.Choice(_) =>
+                  t.op.error("V108", s"Choice $kind supports only == and !=.").invalidNec
           (atom(t.left, kind, env), allowed, atom(t.right, kind, env)).mapN(Test.apply)
         case _ => t.left.error(
             "V109",
@@ -214,19 +216,39 @@ object Resolve:
           )
         case None if n.text.headOption.exists(_.isDigit) =>
           literal(n, expected).map(Atom.Number.apply)
+        case None if n.text.headOption.exists(_.isUpper) =>
+          member(n, expected).map(Atom.Member(expected, _))
         case _ => n.error(
             "V113",
             s"Unknown field '${n.text}'.",
             "Bound here: " + env.keys.toList.sorted.mkString(", ")
           ).invalidNec
 
+    private[vow] def member(n: Name, expected: String): Checked[String] =
+      layout.domains(expected) match
+        case Domain.Choice(members) if members.contains(n.text) => n.text.validNec
+        case Domain.Choice(members)                             => unknownMember(n, expected, members).invalidNec
+        case _ => n.error(
+            "V116",
+            s"Expected $expected, found choice '${n.text}'.",
+            "Only a named choice can accept a capitalized value."
+          ).invalidNec
+
+    private def unknownMember(n: Name, expected: String, members: Vector[String]): Problem =
+      n.error(
+        "V116",
+        s"'${n.text}' is not a member of $expected.",
+        "Choose " + members.init.mkString(", ") + " or " + members.last + "."
+      )
+
     private[vow] def literal(n: Name, expected: String): Checked[Int] =
-      number(n).andThen: value =>
-        layout.domains.get(expected) match
-          case Some(Domain.Range(lo, hi)) =>
+      layout.domains(expected) match
+        case Domain.Choice(members) => unknownMember(n, expected, members).invalidNec
+        case Domain.Key             => n.error("V112", s"A number cannot provide a $expected key.").invalidNec
+        case Domain.Range(lo, hi) =>
+          number(n).andThen: value =>
             Validated.condNec(
               lo <= value && value <= hi,
               value,
               n.error("V111", s"$value is outside $expected ($lo..$hi).")
             )
-          case _ => n.error("V112", s"A number cannot provide a $expected key.").invalidNec

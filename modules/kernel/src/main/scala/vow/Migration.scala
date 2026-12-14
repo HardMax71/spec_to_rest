@@ -77,11 +77,15 @@ object Migration:
       )
     ).sequence_
 
-  private def contains(before: Domain, after: Domain): Boolean =
+  private def restriction(before: Domain, after: Domain): Option[String] =
     (before, after) match
-      case (Domain.Key, Domain.Key)                        => true
-      case (Domain.Range(lo, hi), Domain.Range(low, high)) => low <= lo && hi <= high
-      case _                                               => false
+      case (Domain.Key, Domain.Key)                                                   => None
+      case (Domain.Range(lo, hi), Domain.Range(low, high)) if low <= lo && hi <= high => None
+      case (Domain.Choice(old), Domain.Choice(current)) =>
+        val missing = old.diff(current)
+        Option.when(missing.nonEmpty)("Restore missing choices: " + missing.mkString(", ") + ".")
+      case _ =>
+        Some(s"Old: ${before.describe}. New: ${after.describe}. Retain the old domain or widen it.")
 
   final private class Builder(checked: Verify.Checked, next: Plan, spec: Source.Migration):
     private val old      = checked.plan
@@ -143,15 +147,13 @@ object Migration:
             "Copy each prior field into the new record."
           ).invalidNec
         else
-          Validated.condNec(
-            contains(from.domains(kind), to.domains(kind)),
-            (),
-            at.error(
-              "V307",
-              s"Cannot carry all values of $kind through ${source.name}.${field.name}.",
-              s"Old: ${from.domains(kind)}. New: ${to.domains(kind)}. Retain the old domain or widen it."
-            )
-          )
+          restriction(from.domains(kind), to.domains(kind)) match
+            case None => ().validNec
+            case Some(hint) => at.error(
+                "V307",
+                s"Cannot carry all values of $kind through ${source.name}.${field.name}.",
+                hint
+              ).invalidNec
 
 final class Migration private (
     private[vow] val previous: Verify.Checked,

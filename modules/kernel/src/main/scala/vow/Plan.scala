@@ -3,6 +3,18 @@ package vow
 enum Domain derives CanEqual:
   case Key
   case Range(low: Int, high: Int)
+  case Choice(members: Vector[String])
+
+  def describe: String =
+    this match
+      case Key              => "key"
+      case Range(low, high) => s"Int[$low..$high]"
+      case Choice(members)  => members.mkString(" | ")
+
+enum Scalar derives CanEqual:
+  case Number(value: Int)
+  case Key(index: Int)
+  case Member(name: String)
 
 final case class Field(name: String, kind: String) derives CanEqual
 final case class Shape(name: String, fields: Vector[Field], owner: Option[String] = None)
@@ -17,6 +29,13 @@ final case class Route(state: Option[Shape], input: Shape) derives CanEqual:
 enum Atom derives CanEqual:
   case Slot(index: Int)
   case Number(value: Int)
+  case Member(kind: String, name: String)
+
+  private[vow] def read(values: Vector[Scalar]): Scalar =
+    this match
+      case Slot(i)         => values(i)
+      case Number(n)       => Scalar.Number(n)
+      case Member(_, name) => Scalar.Member(name)
 
 enum Comparison(val symbol: String) derives CanEqual:
   case Eq extends Comparison("==")
@@ -26,14 +45,15 @@ enum Comparison(val symbol: String) derives CanEqual:
   case Gt extends Comparison(">")
   case Ge extends Comparison(">=")
 
-  def holds(left: Int, right: Int): Boolean =
-    this match
-      case Eq => left == right
-      case Ne => left != right
-      case Lt => left < right
-      case Le => left <= right
-      case Gt => left > right
-      case Ge => left >= right
+  def holds(left: Scalar, right: Scalar): Boolean =
+    (this, left, right) match
+      case (Eq, a, b)                               => a == b
+      case (Ne, a, b)                               => a != b
+      case (Lt, Scalar.Number(a), Scalar.Number(b)) => a < b
+      case (Le, Scalar.Number(a), Scalar.Number(b)) => a <= b
+      case (Gt, Scalar.Number(a), Scalar.Number(b)) => a > b
+      case (Ge, Scalar.Number(a), Scalar.Number(b)) => a >= b
+      case _                                        => false
 
 final case class Test(left: Atom, op: Comparison, right: Atom)
 final case class Construct(shape: Shape, args: Vector[Atom])
@@ -58,6 +78,9 @@ final case class Schema(
     requests: List[Shape],
     aliases: Map[String, String] = Map.empty
 ):
+  private[vow] def sampleKey(kind: String, index: Int): String =
+    s"@${aliases.getOrElse(kind, kind).replace(".", "")}$index"
+
   def routes: List[Route] =
     (None :: states.map(Some(_))).flatMap(s => inputs.map(Route(s, _)))
 

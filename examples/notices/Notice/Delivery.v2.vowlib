@@ -1,0 +1,5 @@
+edition 1
+module Notice.Delivery version 2
+
+type Channel = App | Email | Letter
+type Format = Brief | Full

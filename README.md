@@ -75,6 +75,18 @@ Look for `Price = Store.Types.Cents` in the inspection output. The returns desk 
 
 Both processes include a lock file. If you edit the shared declaration, inspect each affected process and review the change. Use `./vow lock examples/store/return.vow` to accept the change for returns. Sales stays on hold until you update its lock too. See [local libraries](LANGUAGE.md#local-libraries) for the versioning rules.
 
+## Add a delivery channel
+
+The desk adds app delivery to email and letters. The [new rules](examples/notices/v2.vow) allow a short preview in the app. What happens to letters already waiting in the outbox?
+
+```sh
+./vow run examples/notices/v2.vow
+./vow diff examples/notices/v1.vow examples/notices/v2.vow \
+  --migration examples/notices/upgrade.migration
+```
+
+The [migration](examples/notices/upgrade.migration) keeps each delivery channel and gives old work the full format. The compiler checks the old inputs and flags the new example for review. See [named choices](LANGUAGE.md#named-choices) for how to declare a set of allowed values.
+
 ## Upgrade cases already in progress
 
 The library adds renewals. Yesterday's loans still have a book and a loan period. What should the renewal count be? A return might already be waiting in a queue, or the library might have accepted it and asked staff to put the book back.
