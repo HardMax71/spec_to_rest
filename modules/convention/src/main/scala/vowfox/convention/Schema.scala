@@ -47,6 +47,7 @@ object Schema:
       tables += link.table(from.idFkSqlType, to.idFkSqlType)
 
     ScalarState.stateTable(ir).foreach(tables += _)
+    if Idempotency.operations(ir).nonEmpty then tables += Idempotency.table
 
     val builtTables        = tables.result()
     val withPartialIndexes = applyPartialIndexConventions(builtTables, entities, svcConventions(ir))

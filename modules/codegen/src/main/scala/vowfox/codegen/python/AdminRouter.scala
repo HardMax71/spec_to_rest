@@ -36,12 +36,15 @@ object AdminRouter:
               List("        )", "    )")).mkString("\n")
         s"\n$stmt"
       else ""
+    val resetRetries = if profiled.operations.exists(_.idempotencyKey) then
+      "\n    await session.execute(text(\"DELETE FROM vowfox_idempotency\"))"
+    else ""
     val deleteStatements =
       if entities.isEmpty && !hasScalars then "    pass"
       else
         entities
           .map(e => s"    await session.execute(delete(${entName(e)}))")
-          .mkString("\n") + scalarResets
+          .mkString("\n") + scalarResets + resetRetries
 
     val stateFieldsList = irStateFields(ir)
     val stateProjections =
@@ -86,7 +89,9 @@ object AdminRouter:
 
     val sqlalchemyImports = (
       (if deleteStatements.contains("delete(") then List("delete") else Nil) :::
-        (if stateProjections.contains("select(") then List("select") else Nil)
+        (if stateProjections.contains("select(") then List("select") else Nil) ::: Option.when(
+          resetRetries.nonEmpty
+        )("text").toList
     ) match
       case Nil   => ""
       case names => s"\nfrom sqlalchemy import ${names.mkString(", ")}"

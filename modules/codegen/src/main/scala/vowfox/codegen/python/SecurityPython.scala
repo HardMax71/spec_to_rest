@@ -45,7 +45,8 @@ object SecurityPython:
 
     val combos = AuthSchemes.orCombos(profiled.operations)
 
-    val schemeSections = schemes.map(schemeSection)
+    val keyed          = profiled.operations.filter(_.idempotencyKey).flatMap(_.requiresAuth).toSet
+    val schemeSections = schemes.map(s => schemeSection(s, keyed(ssdName(s))))
     val comboSections  = combos.map(comboSection(schemes, _))
     val unauthorizedHelper =
       if schemes.isEmpty then ""
@@ -99,24 +100,29 @@ object SecurityPython:
         s"$name: HTTPBasicCredentials | None = Depends(_${name}_basic)"
       case _ => s"$name: HTTPAuthorizationCredentials | None = Depends(_bearer)"
 
-  private def schemeSection(decl: security_scheme_decl): String =
+  private def schemeSection(decl: security_scheme_decl, keyed: Boolean): String =
     val n = ssdName(decl)
     val (singletons, checker) = ssdKind(decl) match
       case kind if isJwt(kind) =>
         (
           "",
-          s"""|def _check_$n(credentials: HTTPAuthorizationCredentials | None) -> bool:
-              |    if credentials is None or settings.jwt_secret is None:
-              |        return False
-              |    try:
-              |        jwt.decode(
-              |            credentials.credentials,
-              |            settings.jwt_secret.get_secret_value(),
-              |            algorithms=[settings.jwt_algorithm],
-              |        )
-              |    except jwt.InvalidTokenError:
-              |        return False
-              |    return True""".stripMargin
+          s"""|def _claims_$n(
+                |    credentials: HTTPAuthorizationCredentials | None,
+                |) -> dict[str, object] | None:
+                |    if credentials is None or settings.jwt_secret is None:
+                |        return None
+                |    try:
+                |        return dict(jwt.decode(
+                |            credentials.credentials,
+                |            settings.jwt_secret.get_secret_value(),
+                |            algorithms=[settings.jwt_algorithm],
+                |        ))
+                |    except jwt.InvalidTokenError:
+                |        return None
+                |
+                |
+                |def _check_$n(credentials: HTTPAuthorizationCredentials | None) -> bool:
+                |    return _claims_$n(credentials) is not None""".stripMargin
         )
       case SsBearer(_) =>
         (
@@ -155,6 +161,15 @@ object SecurityPython:
               |    )""".stripMargin
         )
     val param = credentialParam(List(decl), n)
+    val result = if keyed then
+      s"""dict[str, object]:
+         |    claims = _claims_$n($n)
+         |    if claims is None:
+         |        raise _unauthorized()
+         |    return claims""".stripMargin
+    else s"""None:
+            |    if not _check_$n($n):
+            |        raise _unauthorized()""".stripMargin
     s"""|
         |
         |
@@ -163,9 +178,7 @@ object SecurityPython:
         |
         |def require_$n(
         |    $param,
-        |) -> None:
-        |    if not _check_$n($n):
-        |        raise _unauthorized()""".stripMargin
+        |) -> $result""".stripMargin
 
   private def comboSection(
       schemes: List[security_scheme_decl],

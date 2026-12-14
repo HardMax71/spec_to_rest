@@ -46,6 +46,7 @@ object Validate:
 
   private val Registry: List[ConventionProperty] = List(
     ConventionProperty("http_method", Set(ConventionTarget.Operation), false),
+    ConventionProperty(Idempotency.property, Set(ConventionTarget.Operation), false),
     ConventionProperty("http_path", Set(ConventionTarget.Operation), false),
     ConventionProperty("http_status_success", Set(ConventionTarget.Operation), false),
     ConventionProperty("http_header", Set(ConventionTarget.Operation), true),
@@ -278,6 +279,12 @@ object Validate:
               if prop.qualifierIsIdentity && cvrQualifier(rule).isEmpty then
                 err(rule, qualifierMissingMsg(rule), diagnostics)
               // IR-context checks (need the full service IR — can't be parser-time).
+              if propName == Idempotency.property && cvrQualifier(rule).isDefined then
+                err(
+                  rule,
+                  "idempotency_key is an operation property and does not take a qualifier",
+                  diagnostics
+                )
               validateIrContext(rule, ir, diagnostics)
 
         detectEntityFieldCollisions(rules, ir, diagnostics)

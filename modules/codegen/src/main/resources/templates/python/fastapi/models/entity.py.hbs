@@ -10,7 +10,7 @@ from sqlalchemy import {{join sqlalchemyImports ", "}}
 {{#if postgresImports.length}}
 from sqlalchemy.dialects.postgresql import {{join postgresImports ", "}}
 {{/if}}
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column{{#if dateColumns.length}}, validates{{/if}}
 
 from app.db.base import Base
 
@@ -22,3 +22,20 @@ class {{entity.modelClassName}}(Base):
 {{#each nonIdFields}}
     {{this.columnName}}: {{this.ormFieldType}} = mapped_column({{this.ormColumnType}}{{#if this.nullable}}, nullable=True{{/if}})
 {{/each}}
+{{#if dateColumns.length}}
+
+    @validates({{#each dateColumns}}"{{this}}"{{#unless @last}}, {{/unless}}{{/each}})
+    def _utc_column(self, key: str, value: datetime | None) -> datetime | None:
+{{#if awareTimestamps}}
+        if value is None:
+            return None
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+{{else}}
+        if value is None or value.tzinfo is None:
+            return value
+        # The ORM stores naive timestamps. Preserve the instant before dropping the offset.
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+{{/if}}
+{{/if}}
