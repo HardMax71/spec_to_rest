@@ -24,6 +24,21 @@ object Source:
       expectation: Boolean
   )
   final case class Block(state: Pattern, handlers: List[Handler])
+  enum Group(val label: String) derives CanEqual:
+    case State   extends Group("state")
+    case Input   extends Group("source")
+    case Request extends Group("sink")
+
+  final case class Mapping(group: Group, before: Pattern, after: Pattern)
+  final case class Migration(
+      edition: Name,
+      module: Name,
+      previous: Name,
+      current: Name,
+      process: Name,
+      mappings: List[Mapping]
+  )
+
   final case class File(
       edition: Name,
       module: Name,

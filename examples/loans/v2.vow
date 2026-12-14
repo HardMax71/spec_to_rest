@@ -1,0 +1,25 @@
+edition 1
+module Library.Loans version 2
+
+key LoanId
+key BookId
+type Days = Int[1..60]
+type Renewals = Int[0..1]
+
+source Desk = Open(book: BookId, days: Days) | CheckIn(copy: BookId) | Renew(days: Days)
+sink Inventory = Restock(copy: BookId)
+
+process Loan by LoanId {
+  state Active(period: Days, copy: BookId, renewals: Renewals) | Closed
+
+  start Desk.Open(book, days) -> Active(period = days, copy = book, renewals = 0)
+
+  in Active(period, copy, renewals) {
+    on Desk.Renew(days) when renewals == 0 -> Active(period = days, copy, renewals = 1)
+    on Desk.CheckIn(copy as seen) when seen == copy
+      -> Closed emit Inventory.Restock(copy)
+    expect Desk.CheckIn(copy as seen) when seen != copy -> reject OutOfOrder
+  }
+
+  otherwise reject OutOfOrder
+}

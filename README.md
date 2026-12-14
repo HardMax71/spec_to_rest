@@ -36,17 +36,35 @@ expect Carrier.Accepted(revision as reply) when reply == revision
 
 Try adding `and places == 1` to the matching `on Carrier.Accepted` guard in that state. Leave `expect` unchanged. Checking now fails with `V204` and a two-place counterexample. An expectation checks the decision independently. It never handles a message itself.
 
+## Upgrade cases already in progress
+
+The library adds renewals. Yesterday's loans still have a book and a loan period. What should the renewal count be? A return might already be waiting in a queue, or the library might have accepted it and asked staff to put the book back.
+
+The [migration](examples/loans/upgrade.migration) sets the count to zero and translates both kinds of pending work. Check it against [the old rules](examples/loans/v1.vow) and [the new ones](examples/loans/v2.vow).
+
+```sh
+loans=examples/loans
+./vow diff "$loans/v1.vow" "$loans/v2.vow" --migration "$loans/upgrade.migration"
+./vow build "$loans/v2.vow"
+./vow emit-migration "$loans/v1.vow" "$loans/v2.vow" "$loans/upgrade.migration"
+```
+
+`PRESERVED` means an old event still produces the same decision after translating the records. Try changing just the migration to `renewals = 1`. The two programs still pass individually, but opening a loan now gives different results depending on when the upgrade happens. The compiler shows both outcomes and refuses to write the converter.
+
+Compile the generated `LoanDecision.scala` and `LoanMigrationV1ToV2.scala` together. [LoanDemo](examples/loans/LoanDemo.scala) shows how to translate stored values and process a return. Your application controls when records are read, converted and saved. [Migration rules and limits](LANGUAGE.md#migrations)
+
 ## Run a test application
 
 Each example pairs a process with a small Scala caller. The compiler generates the decision module. Your application supplies the entry point, storage and integrations.
 
 | Process | Test application | What it checks |
 | --- | --- | --- |
+| [Library](examples/loans/v2.vow) | [LoanDemo](examples/loans/LoanDemo.scala) | A return in the old format still restocks the right copy. |
 | [Manufacturing](examples/manufacturing.vow) | [OrderDemo](examples/OrderDemo.scala) | A release must identify the approved drawing. |
 | [Freight](examples/freight/v2.vow) | [QuoteDemo](examples/freight/QuoteDemo.scala) | A late reply must match the pending revision. |
 | [Returns](examples/refunds.vow) | [RefundDemo](examples/RefundDemo.scala) | A refund exactly at the limit goes to review. |
 
-Compile the generated module and its caller together. For the example above, the build wrote `out/QuoteDecision.scala`. The build machine needs Scala CLI, a JDK and [Clang for Scala Native](https://scala-native.org/en/stable/user/setup.html). The executable runs without a JVM.
+Compile the generated module and its caller together. For the freight example, the build wrote `out/QuoteDecision.scala`. The build machine needs Scala CLI, a JDK and [Clang for Scala Native](https://scala-native.org/en/stable/user/setup.html). The executable runs without a JVM.
 
 ```sh
 scala-cli --power package --native --native-version 0.5.10 \

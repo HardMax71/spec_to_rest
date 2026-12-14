@@ -18,6 +18,29 @@ import scala.language.unsafeNulls
 
 object Parser:
   def parse(text: String): Either[List[Problem], Source.File] =
+    decode(text)(_.unit())(read)
+
+  def migration(text: String): Either[List[Problem], Source.Migration] =
+    decode(text)(_.migration()): tree =>
+      val mappings = tree.mapping().asScala.toList.map: rule =>
+        Option(rule.direction) match
+          case None =>
+            Source.Mapping(Source.Group.State, pattern(rule.pattern()), value(rule.value()))
+          case Some(direction) =>
+            val group =
+              if direction.getText == "source" then Source.Group.Input else Source.Group.Request
+            Source.Mapping(group, incoming(rule.incoming()), effect(rule.effect()))
+      Source.Migration(
+        name(tree.edition),
+        path(tree.path()),
+        name(tree.previous),
+        name(tree.current),
+        name(tree.name),
+        mappings
+      )
+
+  private def decode[A, B](text: String)(parseTree: VowParser => A)(build: A => B)
+      : Either[List[Problem], B] =
     val errors = List.newBuilder[Problem]
     val listener = new BaseErrorListener:
       override def syntaxError(
@@ -40,9 +63,12 @@ object Parser:
     lexer.addErrorListener(listener)
     parser.removeErrorListeners()
     parser.addErrorListener(listener)
-    val tree   = parser.unit()
+    val tree   = parseTree(parser)
     val issues = errors.result()
-    Either.cond(issues.isEmpty, read(tree), issues)
+    Either.cond(issues.isEmpty, build(tree), issues)
+
+  private def path(p: VowParser.PathContext): Name =
+    name(p.getStart).copy(text = p.getText)
 
   private def name(token: Token): Name =
     Name(token.getText, Position(token.getLine, token.getCharPositionInLine + 1))
@@ -63,7 +89,7 @@ object Parser:
       Source.Block(pattern(b.pattern()), b.handler().asScala.toList.map(handler))
     Source.File(
       name(tree.edition),
-      name(tree.path().getStart).copy(text = tree.path().getText),
+      path(tree.path()),
       name(tree.revision),
       types,
       channels,
@@ -105,10 +131,11 @@ object Parser:
   private def result(r: VowParser.ResultContext): Source.Action =
     Option(r.move()).fold[Source.Action](Source.Action.Reject(name(r.NAME().getSymbol)))(move)
 
+  private def effect(e: VowParser.EffectContext): Source.Pattern =
+    qualified(e.NAME().getSymbol, value(e.value()))
+
   private def move(m: VowParser.MoveContext): Source.Action =
-    val requests =
-      m.effect().asScala.toList.map(e => qualified(e.NAME().getSymbol, value(e.value())))
-    Source.Action.Move(value(m.value()), requests)
+    Source.Action.Move(value(m.value()), m.effect().asScala.toList.map(effect))
 
   private def value(v: VowParser.ValueContext): Source.Pattern =
     val entries = v.argument().asScala.toList.map: a =>

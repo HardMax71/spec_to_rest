@@ -51,13 +51,59 @@ An `expect` clause uses the same patterns and guard syntax. For **every** matchi
 | --- | --- |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify expectations. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
+| `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
+| `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter if it passes. |
 | `vow build file.vow [-o directory]` | Write one Scala 3 source file in `out` or the given directory. The long option is `--out`. |
 | `vow build file.vow --experimental` | Generate a separately named experimental module. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Write a separate Scala test file for a fully checked process. It leaves the decision module untouched. |
 
 Every command accepts `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. The budget counts cases, not seconds.
 
-Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema or broken expectation. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
+Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
+
+## Migrations
+
+A library renames `Borrowed` to `Active` and starts counting renewals. A book returned yesterday may still be waiting for staff to put it back. Include the old request in the [migration file](examples/loans/upgrade.migration) so it survives the upgrade.
+
+```text
+edition 1
+module Library.Loans version 1 -> 2
+
+process Loan {
+  state Borrowed(book, days) -> Active(period = days, copy = book, renewals = 0)
+  source Desk.Return(book) -> Desk.CheckIn(copy = book)
+  sink Shelf.Store(book) -> Inventory.Restock(copy = book)
+}
+```
+
+The header names both versions in increasing order. Both files must declare the same module, process and key type. The compiler checks each file separately before checking the mapping.
+
+- Use `state` for persisted states, `source` for old events and `sink` for pending requests. Each rule maps one old alternative to one new alternative in the same category.
+- Omit a rule when the name, field names, order and named types are unchanged. Here `Closed` and `Desk.Open` carry over automatically. An empty process body requests this check for every alternative.
+- Bind every old field once. Use `book as id` to rename a binding. Supply every new field once. A bare name copies the same field. Use `copy = id` to change the name or `renewals = 0` to set a numeric default.
+- Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. A key can only come from a key of that type.
+- Give distinct old alternatives distinct destinations. Edition 1 has no conditional migrations, calculations or external lookups.
+
+A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside old expectations when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
+
+### Using a converter
+
+Run [the library example](README.md#upgrade-cases-already-in-progress). Compile the converter with the new decision module. The converter contains `Previous`, a set of typed constructors for the old data. You can decode a saved loan without linking the old decision code.
+
+```scala
+import vow.generated.Library.Loans.LoanMigrationV1ToV2 as Upgrade
+
+val active =
+  for
+    book <- Upgrade.Previous.BookId("B12")
+    days <- Upgrade.Previous.Days(14)
+    loan <- Upgrade.state(Upgrade.Previous.State.Borrowed(book, days))
+  yield loan
+```
+
+Use `key`, `state`, `event` and `request` to convert values. There is no `request` method if the old process has no sinks. Each returns an `Option`. Stop on `None` and keep the original record. In particular, never pass a failed state conversion to `decide` as a fresh case. Check the stored version against `fromVersion` before decoding. The converter checks the target decision's version and verification label. Build both files together from the same revision since a version number alone cannot detect an edited file.
+
+The converter performs no I/O. The host must preserve case identity, pending request IDs, order and delivery status, and commit the converted data and version together. Translating an old request does not authorize sending it again.
 
 ## Generating tests
 

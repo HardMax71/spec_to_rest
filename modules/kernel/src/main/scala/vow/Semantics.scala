@@ -8,6 +8,16 @@ final private[vow] case class Record(shape: Shape, values: Vector[Int]) derives 
       s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
 
+private[vow] object Record:
+  def construct(c: Construct, values: Vector[Int]): Record =
+    Record(
+      c.shape,
+      c.args.map {
+        case Atom.Number(n) => n
+        case Atom.Slot(i)   => values(i)
+      }
+    )
+
 private[vow] enum Outcome derives CanEqual:
   case Commit(next: Record, requests: List[Record])
   case Reject(reason: String)
@@ -34,7 +44,7 @@ final private[vow] class Cell(val route: Route, val values: Vector[Int]):
       case Atom.Slot(i)   => values(i)
 
   private def record(c: Construct): Record =
-    Record(c.shape, c.args.map(read))
+    Record.construct(c, values)
 
   def outcome(action: Action): Outcome =
     action match

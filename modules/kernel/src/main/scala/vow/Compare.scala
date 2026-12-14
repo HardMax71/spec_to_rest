@@ -3,11 +3,20 @@ package vow
 import scala.collection.immutable.Queue
 
 object Compare:
-  final case class Report(changes: List[String], cases: Int, broken: Boolean):
+  final case class Report(
+      changes: List[String],
+      cases: Int,
+      broken: Boolean,
+      migration: Option[String] = None
+  ):
     def render: String =
-      val status = if changes.isEmpty then "UNCHANGED" else "CHANGED"
-      val header =
-        s"$status | $cases representative inputs | all compatible states, including unfinished work"
+      val header = migration match
+        case Some(label) =>
+          val status = if broken then "NOT PRESERVED" else "PRESERVED"
+          s"$status | $label | $cases representative inputs | prior states and events only"
+        case None =>
+          val status = if changes.isEmpty then "UNCHANGED" else "CHANGED"
+          s"$status | $cases representative inputs | all compatible states, including unfinished work"
       (header :: changes).mkString("\n")
 
   def apply(old: Verify.Checked, next: Verify.Checked, budget: Int): Either[Problem, Report] =
@@ -30,9 +39,9 @@ object Compare:
           Left(current.module.error(
             "V303",
             "Incompatible public schema. " + detail,
-            "Map existing records and outstanding requests before comparing decisions."
+            "Supply --migration with a mapping for existing states, events and pending requests."
           ))
-        case None => compare(prior, current, budget)
+        case None => compare(prior, current, budget, None)
 
   private def incompatible(a: Schema, b: Schema): Option[String] =
     def publicShapes(s: Schema): Map[String, Shape] =
@@ -52,11 +61,23 @@ object Compare:
       breaksClaim: Boolean
   )
 
-  private def compare(old: Plan, next: Plan, budget: Int): Either[Problem, Report] =
-    val pivots = (Examples.pivots(old) ++ Examples.pivots(next)).distinct.sorted
+  private[vow] def migrated(mapping: Migration, budget: Int): Either[Problem, Report] =
+    compare(mapping.old, mapping.next, budget, Some(mapping))
+
+  private def compare(
+      old: Plan,
+      next: Plan,
+      budget: Int,
+      migration: Option[Migration]
+  ): Either[Problem, Report] =
+    val pivots = (Examples.pivots(old) ++ Examples.pivots(next) ++ migration.toList.flatMap(
+      _.constants
+    )).distinct.sorted
     val routes =
       if old.fallback != next.fallback then old.schema.routes
-      else (old.rules ++ next.rules).map(_.route).distinct
+      else
+        val current = migration.fold(next.rules.map(_.route))(_.priorRoutes)
+        (old.rules.map(_.route) ++ current).distinct
     val spaces = routes.sortBy(_.label).map(new Examples.Space(_, old.schema, pivots))
     val total  = spaces.map(_.size).sum
     if total > budget then
@@ -69,13 +90,14 @@ object Compare:
       val differences = List.newBuilder[Difference]
       spaces.foreach: space =>
         space.cells.foreach: c =>
-          val before = c.decide(old)
-          val after  = c.decide(next)
+          val before   = c.decide(old)
+          val expected = migration.fold(before)(_.outcome(before))
+          val after    = migration.fold(c)(_.cell(c)).decide(next)
           before match
             case Outcome.Commit(to, _) if !c.state.contains(to) =>
               val _ = edges += c.state -> (c.input -> to)
             case _ => ()
-          if before != after then
+          if expected != after then
             val claimed = old.rulesFor(c.route).exists(r => r.expectation && c.choose(r).isDefined)
             val _       = differences += Difference(c, before, after, claimed)
       val histories = shortest(edges.result().groupMap(_._1)(_._2))
@@ -83,13 +105,16 @@ object Compare:
       val groups    = deltas.groupBy(d => (d.cell.route.label, d.breaksClaim)).toList.sortBy(_._1)
       val changes = groups.map: (_, ds) =>
         val best = ds.minBy(d => histories.get(d.cell.state).fold(Int.MaxValue)(_.size))
-        render(old.schema, histories.get(best.cell.state), best)
+        render(old.schema, histories.get(best.cell.state), best, migration)
       def commitments(plan: Plan): Set[Rule] =
         plan.rules.filter(_.expectation).map(_.copy(at = Position(0, 0))).toSet
       val review = Option.when(!commitments(old).equals(commitments(next)))(
-        "REVIEW | Required expectations changed. Check the owner's approval."
+        "REVIEW | Expectation declarations differ. Check the owner's approval."
       )
-      Right(Report(review.toList ++ changes, total.toInt, deltas.exists(_.breaksClaim)))
+      val label =
+        migration.map(_ => s"${old.module.text}.${old.process} v${old.version} -> v${next.version}")
+      val broken = if migration.isDefined then deltas.nonEmpty else deltas.exists(_.breaksClaim)
+      Right(Report(review.toList ++ changes, total.toInt, broken, label))
 
   private type History = List[Record]
   private type Key     = Option[Record]
@@ -109,15 +134,26 @@ object Compare:
           visit(pending, known)
     visit(Queue(None), Map(None -> Nil))
 
-  private def render(schema: Schema, prefix: Option[History], diff: Difference): String =
+  private def render(
+      schema: Schema,
+      prefix: Option[History],
+      diff: Difference,
+      migration: Option[Migration]
+  ): String =
     val tag = if diff.breaksClaim then "BROKEN EXPECTATION" else "CHANGE"
     val history = prefix match
       case None        => "  Typed state only. No replay found in the prior sample graph."
       case Some(Nil)   => "  New case"
       case Some(steps) => "  Prior history: " + steps.reverse.map(_.render(schema)).mkString(" -> ")
-    List(
+    val before = List(
       s"$tag | ${diff.cell.render(schema)}",
       history,
-      "  Before: " + diff.before.render(schema),
-      "  After:  " + diff.after.render(schema)
-    ).mkString("\n")
+      "  Before: " + diff.before.render(schema)
+    )
+    val mapped = migration.toList.flatMap: m =>
+      List(
+        "  Mapped input: " + m.cell(diff.cell).render(m.next.schema),
+        "  Expected: " + m.outcome(diff.before).render(m.next.schema)
+      )
+    val after = "  After:  " + diff.after.render(migration.fold(schema)(_.next.schema))
+    (before ++ mapped :+ after).mkString("\n")

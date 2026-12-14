@@ -18,7 +18,7 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 [The implementation](modules/kernel/src/main/scala/vow/Semantics.scala) does the following.
 
-1. Collect constants from tests and outputs. A comparison uses constants from both versions.
+1. Collect constants from tests and outputs. A comparison uses constants from both versions and any migration rules.
 2. For each type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
 3. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
 4. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
@@ -36,7 +36,7 @@ This comparison can catch mistakes in code generation that checking the source a
 
 ## Comparing releases
 
-[The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, constructor names, field names, types and order. A schema difference stops the comparison and asks for a migration decision. Renumbering a module version alone leaves behavior unchanged.
+[The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, constructor names, field names, types and order. Without a migration file, a schema difference stops the comparison with `V303`. Renumbering a module version alone leaves behavior unchanged.
 
 For compatible shapes, compare both decisions on the same representatives. Routes defaulting to the same explicit refusal in both versions need no enumeration. A changed decision covered by a previous expectation is a broken commitment, even if the new version removed the expectation. A change to the set of expectations is also reported for review.
 
@@ -44,10 +44,25 @@ The report groups examples by state, event and whether a previous expectation br
 
 This command cannot decide whether a change is authorized, recover a missing receipt, establish global inventory safety or prove that an external worker eventually acts. It reads no production database. Compare a proposed release separately against real cases and independently authored obligations.
 
+## Checking a migration
+
+A valid mapping must account for every old state, event and pending request. [The validator](modules/kernel/src/main/scala/vow/Migration.scala) checks field types and ranges, keeps every old field and prevents two alternatives from sharing a destination. These restrictions let you recover the original typed value from its translation. They cannot establish that the business meaning of a renamed field or a default is correct.
+
+For each old state and event, including the start of a new case, the compiler compares two paths.
+
+1. Run the old decision, then translate its result. A rejection keeps its reason. A commit translates the next state and every request in order.
+2. Translate the old state and event first, then run the new decision.
+
+`PRESERVED` requires equal results on both paths. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
+
+The search includes old inputs newly handled by the candidate, even if they previously fell through to the default. It partitions the old ranges at constants from the mapping too. For instance, an added field initialized to 52 can make a new guard distinguish an old value of 52 even if neither program contains that literal. When both sides use the same default, the result follows directly without enumerating the route.
+
+The guarantee applies to sequences of old events starting in any translated old state. New events, newly admitted values and cases reached through those operations require their own expectations. The compiler does not inspect stored bytes, change a database or check how a downstream service interprets a request. The [migration tests](modules/driver/src/test/scala/vow/driver/MigrationTest.scala) exercise these checks. [LoanDemo](examples/loans/LoanDemo.scala) tests the generated converter on concrete records.
+
 ## Evidence and limits
 
 - [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.
-- [Decision_Coverage.thy](proofs/Decision_Coverage.thy) proves general facts about coverage, disjointness and what can be recovered when a migration merges cases.
+- [Decision_Coverage.thy](proofs/Decision_Coverage.thy) proves general facts about coverage, disjointness and what can be recovered when a migration merges cases. Its `migrate_replay` theorem shows that if translating a single step preserves its next state and answer for every state and event, the same holds for the final state and ordered answers of any finite replay.
 - [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering.
 - [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) compiles generated modules and checks the public Scala API. CI runs the same test applications on the JVM and with Scala Native, checking both outputs against the same expected results.
 

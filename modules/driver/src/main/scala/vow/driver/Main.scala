@@ -23,11 +23,19 @@ object Main extends IOApp:
       val check = Opts.subcommand("check", "Check a process and its expectations.") {
         (source, budget).mapN(Driver.check)
       }
+      val old     = Opts.argument[String]("old.vow")
+      val current = Opts.argument[String]("new.vow")
+      val mapping =
+        Opts.option[String]("migration", "Check a migration file for this pair of versions.").orNone
       val diff = Opts.subcommand("diff", "Compare two releases, including unfinished work.") {
-        (Opts.argument[String]("old.vow"), Opts.argument[String]("new.vow"), budget).mapN(
-          Driver.diff
-        )
+        (old, current, budget, mapping).mapN: (a, b, limit, file) =>
+          file.fold(Driver.diff(a, b, limit))(path => Driver.migrate(a, b, limit, path, None))
       }
+      val migrate =
+        Opts.subcommand("emit-migration", "Check a migration and generate a Scala 3 converter.") {
+          (old, current, budget, Opts.argument[String]("file.migration"), output).mapN:
+            (a, b, limit, file, folder) => Driver.migrate(a, b, limit, file, Some(folder))
+        }
       val build = Opts.subcommand("build", "Generate a Scala 3 decision module.") {
         (source, budget, output, experiment).mapN(Driver.build)
       }
@@ -35,7 +43,7 @@ object Main extends IOApp:
         Opts.subcommand("emit-tests", "Generate standalone Scala checks for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
-      check.orElse(diff).orElse(build).orElse(tests)
+      check.orElse(diff).orElse(build).orElse(tests).orElse(migrate)
     }
 
   private[driver] def execute(args: List[String]): IO[Response] =

@@ -1,6 +1,10 @@
 grammar Vow;
 
 unit: 'edition' edition=NAT 'module' path 'version' revision=NAT declaration* process EOF;
+migration: 'edition' edition=NAT 'module' path 'version' previous=NAT '->' current=NAT
+           'process' name=NAME '{' mapping* '}' EOF;
+mapping: 'state' pattern '->' value
+       | direction=('source'|'sink') incoming '->' effect;
 path: NAME ('.' NAME)*;
 declaration: 'key' NAME
            | 'type' NAME '=' 'Int' '[' low=NAT '..' high=NAT ']'
@@ -20,8 +24,8 @@ incoming: NAME '.' pattern;
 pattern: NAME ('(' binding (',' binding)* ')')?;
 binding: fieldName=LOCAL ('as' alias=LOCAL)?;
 result: 'reject' NAME | move;
-move: value effect*;
-effect: 'emit' NAME '.' value;
+move: value ('emit' effect)*;
+effect: NAME '.' value;
 value: NAME ('(' argument (',' argument)* ')')?;
 argument: LOCAL ('=' atom)?;
 

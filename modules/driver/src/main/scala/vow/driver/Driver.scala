@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.effect.Resource
 import cats.syntax.all.*
 import vow.Compare
+import vow.Migration
 import vow.Problem
 import vow.Resolve
 import vow.ScalaChecks
@@ -66,6 +67,31 @@ object Driver:
           report <- Compare(left, right, budget).leftMap(p => b.failure(List(p)))
         yield Response(if report.broken then 1 else 0, report.render)
       compared.merge
+
+  def migrate(
+      previous: String,
+      current: String,
+      budget: Int,
+      path: String,
+      destination: Option[String]
+  ): IO[Response] =
+    (read(previous), read(current), read(path)).parTupled.flatMap: (a, b, file) =>
+      val result =
+        for
+          left     <- a.checked(budget)
+          right    <- b.checked(budget)
+          spec     <- Parser.migration(file.text).leftMap(file.failure)
+          verified <- Migration.check(left, right, spec, budget).leftMap(file.failure)
+        yield verified
+      result match
+        case Left(error) => IO.pure(error)
+        case Right(verified) =>
+          val report = verified.report
+          val output = destination.flatMap(folder => verified.converter.map(folder -> _))
+          output match
+            case None => IO.pure(Response(if report.broken then 1 else 0, report.render))
+            case Some((folder, module)) =>
+              publish(folder, module).map(file => Response(0, s"${report.render}\nBUILT $file"))
 
   enum Artifact(val status: String) derives CanEqual:
     case Decision     extends Artifact("BUILT")

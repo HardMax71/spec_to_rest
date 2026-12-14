@@ -1,0 +1,23 @@
+edition 1
+module Library.Loans version 1
+
+key LoanId
+key BookId
+type Days = Int[1..30]
+
+source Desk = Open(book: BookId, days: Days) | Return(book: BookId)
+sink Shelf = Store(book: BookId)
+
+process Loan by LoanId {
+  state Borrowed(book: BookId, days: Days) | Closed
+
+  start Desk.Open(book, days) -> Borrowed(book, days)
+
+  in Borrowed(book, days) {
+    on Desk.Return(book as seen) when seen == book
+      -> Closed emit Shelf.Store(book)
+    expect Desk.Return(book as seen) when seen != book -> reject OutOfOrder
+  }
+
+  otherwise reject OutOfOrder
+}

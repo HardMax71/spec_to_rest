@@ -2,9 +2,11 @@ package vow.driver
 
 import cats.effect.IO
 import munit.CatsEffectSuite
+import vow.Migration
 import vow.ScalaChecks
 import vow.ScalaTarget
 import vow.Verify
+import vow.syntax.Parser
 
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -63,11 +65,29 @@ class TargetTest extends CatsEffectSuite:
     else assertEquals(status, 0, s"${command.head} failed:\n$result")
     result.trim
 
-  final private case class Fixture(file: Path, checked: Verify.Checked):
+  final private case class Upgrade(previous: Path, file: Path, module: ScalaTarget.Module)
+  final private case class Fixture(
+      file: Path,
+      checked: Verify.Checked,
+      upgrade: Option[Upgrade] = None
+  ):
     val version: Int               = checked.plan.version
     val identity: (String, String) = (checked.plan.module.text, checked.plan.process)
 
-  private def latest(inputs: List[String], folder: Path): List[Fixture] =
+  private def latest(
+      inputs: List[String],
+      folder: Path,
+      mappings: List[Path] = Nil
+  ): List[Fixture] =
+    val upgrades = mappings.map: path =>
+      val spec = Parser.migration(Files.readString(path)).fold(
+        errors => fail(errors.mkString(", ")),
+        identity
+      )
+      val key = ((spec.module.text, spec.process.text), spec.previous.text, spec.current.text)
+      key -> (path, spec)
+    val byVersion = scala.collection.mutable.Map.from(upgrades)
+    assertEquals(byVersion.size, upgrades.size, "Duplicate migration")
     val cases = inputs.zipWithIndex.map: (input, index) =>
       val file    = Files.writeString(folder.resolve(s"$index.vow"), input)
       val checked = Samples.check(input).fold(errors => fail(errors.mkString(", ")), identity)
@@ -76,23 +96,38 @@ class TargetTest extends CatsEffectSuite:
         val _ = run(List(vow, "check", file.toString), standalone = true)
       Fixture(file, checked)
 
-    cases.groupBy(_.identity).toList.sortBy(_._1).map: (key, versions) =>
+    val result = cases.groupBy(_.identity).toList.sortBy(_._1).map: (key, versions) =>
       val ordered = versions.sortBy(_.version)
       assertEquals(ordered.map(_.version).distinct.size, ordered.size, s"Duplicate version of $key")
-      nativeCompiler.foreach: vow =>
-        ordered.zip(ordered.tail).foreach: (before, after) =>
-          val _ =
-            run(List(vow, "diff", before.file.toString, after.file.toString), standalone = true)
-      ordered.last
+      ordered.tail.foldLeft(ordered.head) { (before, after) =>
+        val mapping = byVersion.remove((key, before.version.toString, after.version.toString))
+        nativeCompiler.foreach: vow =>
+          val options = mapping.toList.flatMap((file, _) => List("--migration", file.toString))
+          val _ = run(
+            List(vow, "diff", before.file.toString, after.file.toString) ++ options,
+            standalone = true
+          )
+        val upgrade = mapping.map: (path, spec) =>
+          val verified = Migration.check(before.checked, after.checked, spec, Verify.DefaultBudget)
+            .fold(errors => fail(errors.mkString(", ")), identity)
+          Upgrade(before.file, path, verified.converter.getOrElse(fail(verified.report.render)))
+        after.copy(upgrade = upgrade)
+      }
+    assert(byVersion.isEmpty, s"No adjacent fixtures for ${byVersion.keys}")
+    result
 
   private def generate(fixture: Fixture): List[String] =
     // Different modules can declare the same process name.
     val output =
       Files.createDirectory(fixture.file.resolveSibling(fixture.file.getFileName.toString + ".out"))
+    val input = fixture.file.toString
     val targets = List(
-      "build"      -> ScalaTarget.emit(fixture.checked, false),
-      "emit-tests" -> ScalaChecks.emit(fixture.checked, Verify.DefaultBudget)
-    )
+      List("build", input)      -> ScalaTarget.emit(fixture.checked, false),
+      List("emit-tests", input) -> ScalaChecks.emit(fixture.checked, Verify.DefaultBudget)
+    ) ++ fixture.upgrade.toList.map: upgrade =>
+      List("emit-migration", upgrade.previous.toString, input, upgrade.file.toString) -> Right(
+        upgrade.module
+      )
     targets.map: (command, result) =>
       val module = result.fold(errors => fail(errors.mkString(", ")), identity)
       List("java.", "javax.", "scala.jdk.", ".read(", "def from(").foreach: forbidden =>
@@ -101,7 +136,7 @@ class TargetTest extends CatsEffectSuite:
       nativeCompiler match
         case Some(vow) =>
           val _ = run(
-            List(vow, command, fixture.file.toString, "--out", output.toString),
+            (vow :: command) ++ List("--out", output.toString),
             standalone = true
           )
           assertEquals(Files.readString(file), module.source)
@@ -184,10 +219,11 @@ class TargetTest extends CatsEffectSuite:
           assertEquals(corpus.size, 19)
           val examples = Using.resource(Files.walk(Path.of("examples"))): stream =>
             stream.iterator().asScala.filter(p => Files.isRegularFile(p)).toList
-          val demos    = examples.filter(_.toString.endsWith("Demo.scala"))
-          val extras   = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
-          val specs    = (examples ++ extras).filter(_.toString.endsWith(".vow"))
-          val inputs   = specs.map(p => Files.readString(p)) ++ corpus
-          val fixtures = latest(inputs, folder)
-          val files    = fixtures.flatMap(generate)
+          val demos      = examples.filter(_.toString.endsWith("Demo.scala"))
+          val extras     = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
+          val specs      = (examples ++ extras).filter(_.toString.endsWith(".vow"))
+          val migrations = (examples ++ extras).filter(_.toString.endsWith(".migration"))
+          val inputs     = specs.map(p => Files.readString(p)) ++ corpus
+          val fixtures   = latest(inputs, folder, migrations)
+          val files      = fixtures.flatMap(generate)
           checkCallers(testApps(folder, demos, fixtures) ++ files, folder)

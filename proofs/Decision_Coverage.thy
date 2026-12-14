@@ -46,4 +46,21 @@ next
   then show "\<exists>new. kept D allowed (new \<circ> m)" by blast
 qed
 
+
+primrec replay ::
+  "('s \<Rightarrow> 'e \<Rightarrow> 's \<times> 'a) \<Rightarrow> 's \<Rightarrow> 'e list \<Rightarrow> 's \<times> 'a list"
+where
+  "replay step s [] = (s, [])"
+| "replay step s (e # es) =
+    (let first = step s e;
+         rest = replay step (fst first) es
+     in (fst rest, snd first # snd rest))"
+
+lemma migrate_replay:
+  assumes step: "\<And>s e. new (state s) (event e) =
+    (state (fst (old s e)), answer (snd (old s e)))"
+  shows "replay new (state s) (map event es) =
+    (state (fst (replay old s es)), map answer (snd (replay old s es)))"
+  by (induction es arbitrary: s) (simp_all add: step Let_def)
+
 end

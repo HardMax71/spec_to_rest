@@ -5,8 +5,8 @@ import cats.data.ValidatedNec
 import cats.syntax.all.*
 
 object Resolve:
-  private type Checked[A]  = ValidatedNec[Problem, A]
-  private type Environment = Map[String, (Int, String)]
+  private[vow] type Checked[A] = ValidatedNec[Problem, A]
+  private type Environment     = Map[String, (Int, String)]
 
   def apply(file: Source.File): Either[List[Problem], Plan] =
     val edition = Validated.condNec(
@@ -33,7 +33,7 @@ object Resolve:
       new Plan(file.module, v, file.process.text, layout, rules, sources, file.fallback.text)
     }.toEither.leftMap(_.toChain.toList)
 
-  private def unique(names: List[Name]): Checked[Unit] =
+  private[vow] def unique(names: List[Name]): Checked[Unit] =
     val seen = scala.collection.mutable.Set.empty[String]
     names.traverse_ : n =>
       Validated.condNec(
@@ -90,7 +90,7 @@ object Resolve:
     )
     (key, variants(file.states), channels(true), channels(false)).mapN(Schema(_, domains, _, _, _))
 
-  final private class Resolver(layout: Schema):
+  final private[vow] class Resolver(layout: Schema):
     private def matchFields(
         pattern: Source.Pattern,
         options: List[Shape],
@@ -130,28 +130,44 @@ object Resolve:
       matchFields(h.input, layout.inputs, "source event").andThen: (event, bound) =>
         val route = Route(state.map(_._1), event)
         val names = state.toVector.flatMap(_._2) ++ bound
-        unique(names.toList).andThen: _ =>
-          val env = names.zip(route.fields).zipWithIndex.map { case ((n, f), i) =>
-            n.text -> (i, f.kind)
-          }.toMap
+        bind(names, route.fields).andThen: env =>
           val tests = h.tests.traverse(test(_, env))
           val main  = action(h.result, env)
           val other = h.alternative.traverse(action(_, env))
           (tests, main, other).mapN(Rule(h.input.name.at, route, _, _, _, h.expectation))
 
+    private def bind(names: Vector[Name], fields: Vector[Field]): Checked[Environment] =
+      unique(names.toList).map: _ =>
+        names.zip(fields).zipWithIndex.map { case ((n, f), i) =>
+          n.text -> (i, f.kind)
+        }.toMap
+
+    def mapping(
+        rule: Source.Mapping,
+        prior: List[Shape],
+        current: List[Shape]
+    ): Checked[(Shape, Construct)] =
+      val role = rule.group.label
+      matchFields(rule.before, prior, s"old $role").andThen: (shape, names) =>
+        bind(names, shape.fields).andThen: env =>
+          construct(rule.after, current, s"new $role", env).map(shape -> _)
+
+    private def construct(
+        p: Source.Pattern,
+        options: List[Shape],
+        role: String,
+        env: Environment
+    ): Checked[Construct] =
+      matchFields(p, options, role).andThen: (shape, args) =>
+        args.zip(shape.fields).traverse((arg, f) => atom(arg, f.kind, env)).map(Construct(shape, _))
+
     private def action(a: Source.Action, env: Environment): Checked[Action] =
-      def construct(p: Source.Pattern, options: List[Shape], role: String): Checked[Construct] =
-        matchFields(p, options, role).andThen: (shape, args) =>
-          args.zip(shape.fields).traverse((arg, f) => atom(arg, f.kind, env)).map(Construct(
-            shape,
-            _
-          ))
       a match
         case Source.Action.Reject(reason) => Action.Reject(reason.text).validNec
         case Source.Action.Move(state, requests) =>
           (
-            construct(state, layout.states, "state"),
-            requests.traverse(construct(_, layout.requests, "sink request"))
+            construct(state, layout.states, "state", env),
+            requests.traverse(construct(_, layout.requests, "sink request", env))
           ).mapN(Action.Move.apply)
 
     private def test(t: Source.Test, env: Environment): Checked[Test] =
