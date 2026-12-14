@@ -68,7 +68,7 @@ private[vow] object ScalaMigrationChecks:
     private val next    = mapping.next
     private val label   = s"${old.module.text}.${old.process} v${old.version} -> v${next.version}"
     private val suite   = new ScalaChecks.Suite(next, label)
-    private val prior   = new suite.Data(old.schema, "Previous", "P")
+    private val prior   = new suite.Data(old, "Previous", "P")
     private val current = suite.current
 
     def key(index: Int): String =
@@ -90,16 +90,19 @@ private[vow] object ScalaMigrationChecks:
 
     def replay(cell: Cell): String =
       val result = suite.expected(mapping.outcome(cell.decide(old)))
-      s"    replay(${prior.state(cell)}, ${prior.record("Event", cell.input)}, $result)"
+      s"    replay(${prior.state(cell)}, ${prior.record("Event", cell.input)}, $result${suite.pendingArgument(mapping.cell(cell), current)})"
 
     def named(run: Scenario.Run): Iterator[String] =
-      val saved  = new suite.Data(old.schema, "Previous", "P", run.keys)
-      val target = new suite.Data(next.schema, suite.decision, "D", run.keys)
+      val saved  = new suite.Data(old, "Previous", "P", run.keys)
+      val target = new suite.Data(next, suite.decision, "D", run.keys)
       run.decisions.iterator.zipWithIndex.map: (step, index) =>
         val result = suite.expected(mapping.outcome(step.outcome), target)
         val state  = saved.state(step.cell)
         val event  = saved.record("Event", step.cell.input)
-        s"""    replay($state, $event, $result, " | ${run.label} step ${index + 1}")"""
+        s"""    replay($state, $event, $result${suite.pendingArgument(
+            mapping.cell(step.cell),
+            target
+          )}, " | ${run.label} step ${index + 1}")"""
 
     def render(total: Long, examples: Iterator[String]): ScalaTarget.Module =
       val name = ScalaMigration.moduleName(mapping)
@@ -118,8 +121,10 @@ private[vow] object ScalaMigrationChecks:
            |    if !actual.contains(expected) then
            |      sys.error(s"$label | $$kind $$input | expected Some($$expected) | got $$actual")
            |
-           |  private def replay(previous: Option[P.State], input: P.Event, expected: D.Decision, example: String = ""): Unit =
+           |  private def replay(previous: Option[P.State], input: P.Event, expected: D.Decision${suite
+            .pendingParam}, example: String = ""): Unit =
            |    val saved = previous.map(s => U.state(s).getOrElse(sys.error(s"$label | cannot convert $$s")))
+           |${suite.pendingCheck("saved")}
            |    val event = U.event(input).getOrElse(sys.error(s"$label | cannot convert $$input"))
            |    val actual = D.decide(saved, event)
            |    if actual != expected then

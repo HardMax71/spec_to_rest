@@ -103,6 +103,36 @@ A matching move returns the next state and zero or more `emit` requests in writt
 
 An `expect` clause uses the same patterns and guard syntax. For **every** matching combination of fields, the selected outcome must match its state, requests in order, and rejection reason. An impossible guard is an error. Add expectations for both required work and forbidden work. A check cannot discover a business requirement that nobody supplied.
 
+## Commitments
+
+An approved credit remains due until the bank confirms payment. A transfer request, a retry and an escalation can all happen in between. The [credit process](examples/credits/v2.vow) declares what must remain true across those events.
+
+```text
+commitment Reimburse {
+  issue on Desk.Approve
+  keep account, amount
+  pending Due | Escalated
+  settle on Bank.Paid
+}
+```
+
+Place the declaration after the process and before any named examples. It constrains the handlers. The saved state holds the terms, so the host can recover the outstanding duties after a restart.
+
+- `issue on Desk.Approve` requires the opening event on a fresh case to establish the duty. To issue it later, write a clause such as `issue in Review on Manager.Approve`. Every well-typed input on that route must succeed. The same issue event in any other state must be rejected.
+- `keep` names one or more immutable terms. Each name must identify exactly one field of the issuing state or event. Every pending state and the receipt must have fields with those same names and types. They can have other fields in any order.
+- `pending` lists the states where the duty is outstanding. The issuing state must be outside this list. Other events can move an open case between pending states, provided the terms stay equal. They cannot silently create or clear a duty.
+- `settle on Bank.Paid` requires the handler to leave the pending states when all terms match. A mismatched receipt or a receipt with no open duty must be rejected. A request to a sink cannot serve as a receipt.
+
+Use an authoritative issue event. If the business can decline a request, distinguish the request from the approval. Each declaration tracks one outstanding duty per case. Several duties can be open at once. Each requires a separate receipt event. Receipt events cannot also issue duties.
+
+`vow inspect` shows the inferred types. A missing, ambiguous or mistyped term gives `V128`. A violating transition gives `V210` with the state, event and required behavior. `vow run` reports pending duties after every step, including rejections.
+
+### Time and evidence
+
+In the example, `Clock.Overdue` is an input. An `expect` rule requires escalation when it arrives. The commitment still requires payment evidence afterwards. The compiler checks these responses across arbitrarily many intervening events. It cannot guarantee that the host sends the timer or that the bank pays.
+
+The host must authenticate receipts, correlate the case and deduplicate deliveries. If a case can issue another duty after settlement, include a fresh identifier in the protected terms so that an old receipt cannot settle a new duty. This edition supports full settlement only. It has no built-in calendar, partial credits, waivers or cross-case receipt allocation.
+
 ## Named examples and event histories
 
 A handler's `expect` states a rule for every matching input. A named `expect` after the process records a concrete sequence for one case. Here the approval is delivered twice. The second delivery must leave the case closed to further payments.
@@ -136,9 +166,9 @@ The output shows the prior state, event, result and handler line. `else` points 
 
 | Command | Behavior |
 | --- | --- |
-| `vow inspect file.vow` | Resolve types and show fields, handlers, expectations and default coverage without enumerating inputs. |
+| `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, expectations and default coverage without enumerating inputs. |
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
-| `vow check file.vow` | Parse, resolve types, check handlers and verify expectations and named examples. |
+| `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
 | `vow run file.vow [events.trace]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
@@ -149,7 +179,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 
 Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 
-Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
+Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken commitment, failed expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
 
 ## Migrations
 
@@ -175,7 +205,11 @@ The header names both versions in increasing order. Both files must declare the 
 - Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
 - Give distinct old alternatives distinct destinations. Edition 1 has no conditional migrations, calculations or external lookups.
 
-A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside old expectations when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
+A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside protected commitments, expectations and examples when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
+
+### Preserving a commitment
+
+Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](examples/credits/upgrade.migration) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt reports `BROKEN COMMITMENT` and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
 
 ### Adding a choice
 
@@ -253,6 +287,15 @@ val opened = Notice.decide(None, Notice.Event.Desk_Open(Notice.Channel.Letter))
 ```
 
 Store the member name when persisting a choice. Adding a member can change the numeric positions in the generated enum.
+
+A process with commitments also exposes a `Commitment` enum and `pending(state)`. Query the committed state, or keep the prior state after a rejection. For example, this function retrieves the open credit from a saved case.
+
+```scala
+import vow.generated.Billing.Credits.CreditDecision as Credit
+
+def outstanding(saved: Credit.State): List[Credit.Commitment] =
+  Credit.pending(saved)
+```
 
 Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Events and requests join the port and alternative with an underscore.
 

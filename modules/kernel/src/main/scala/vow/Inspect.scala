@@ -45,4 +45,4 @@ object Inspect:
       declarations("sink", schema.requests) ++ List(
         "",
         "State / event"
-      ) ++ lines ++ unused ++ footer ++ examples).mkString("\n")
+      ) ++ lines ++ unused ++ footer ++ plan.commitments.map(_.describe) ++ examples).mkString("\n")

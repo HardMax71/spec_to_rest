@@ -1,10 +1,16 @@
 grammar Vow;
 
-unit: header declaration* process example* EOF;
+unit: header declaration* process commitment* example* EOF;
 library: header declaration+ EOF;
 header: 'edition' edition=NAT 'module' path 'version' revision=NAT inclusion*;
 inclusion: 'import' path 'version' revision=NAT '{' selection (',' selection)* '}';
 selection: member=NAME ('as' alias=NAME)?;
+commitment: 'commitment' name=NAME '{'
+            'issue' ('in' origin=NAME)? 'on' trigger=eventName
+            'keep' local (',' local)*
+            'pending' states+=NAME ('|' states+=NAME)*
+            'settle' 'on' receipt=eventName '}';
+eventName: NAME '.' NAME;
 example: 'expect' NAME '{' trace '}';
 events: trace EOF;
 trace: ('in' value)? entry+;
@@ -20,7 +26,7 @@ declaration: 'key' NAME
            | direction=('source'|'sink') NAME '=' variant ('|' variant)*;
 choice: NAME ('|' NAME)+;
 variant: NAME ('(' field (',' field)* ')')?;
-local: LOCAL | 'import';
+local: LOCAL | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'
          'state' variant ('|' variant)*

@@ -27,7 +27,7 @@ object Verify:
         s"No handler for ${shape.name}.",
         "Handle the event explicitly, even if it should always be refused."
       )
-    val groups = plan.rules.groupBy(_.route).toList.sortBy(_._1.label)
+    val groups = plan.activeRoutes.toList.sortBy(_.label).map(r => r -> plan.rulesFor(r))
     val report = groups.foldLeft(Progress(errors = unused)) { case (acc, (route, rules)) =>
       val space = new Examples.Space(route, plan.schema, pivots)
       if space.size > budget - acc.count then
@@ -75,6 +75,20 @@ object Verify:
           )
         case _ =>
           val actual = selected.headOption.fold[Action](Action.Reject(plan.fallback))(_._2)
+          if plan.commitments.nonEmpty then
+            val result = cell.outcome(actual)
+            plan.commitments.foreach: duty =>
+              duty.violation(cell, result, plan.schema).foreach: message =>
+                val at = selected.headOption.fold(plan.fallbackAt)(_._1.at)
+                val _ = failures.getOrElseUpdate(
+                  duty.name.at,
+                  Problem(
+                    "V210",
+                    at,
+                    s"Commitment ${duty.name.text} failed for ${cell.render(plan.schema)}.",
+                    s"$message Got ${result.render(plan.schema)}. Declared on line ${duty.name.at.line}."
+                  )
+                )
           claims.foreach: claim =>
             cell.choose(claim).foreach: required =>
               val observed = cell.outcome(actual)

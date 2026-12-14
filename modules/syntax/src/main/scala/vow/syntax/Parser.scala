@@ -151,7 +151,20 @@ object Parser:
       name(p.fallback),
       tree.example().asScala.toList.map(e => name(e.NAME().getSymbol) -> trace(e.trace())),
       hash,
-      content.imports
+      content.imports,
+      tree.commitment().asScala.toList.map(commitment)
+    )
+
+  private def commitment(c: VowParser.CommitmentContext): Source.Commitment =
+    def event(ref: VowParser.EventNameContext): Name =
+      name(ref.getStart).copy(text = ref.getText)
+    Source.Commitment(
+      name(c.name),
+      Option(c.origin).map(name),
+      event(c.trigger),
+      c.local().asScala.toList.map(t => name(t.getStart)),
+      c.states.asScala.toList.map(name),
+      event(c.receipt)
     )
 
   private def variant(v: VowParser.VariantContext): Source.Variant =

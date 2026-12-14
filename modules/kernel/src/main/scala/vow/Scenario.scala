@@ -50,7 +50,15 @@ object Scenario:
       val lines = decisions.zipWithIndex.map: (step, index) =>
         val input  = step.cell.render(plan.schema, keys)
         val result = step.outcome.render(plan.schema, keys)
-        s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}"
+        val duties = if plan.commitments.isEmpty then ""
+        else
+          val saved = step.outcome match
+            case Outcome.Commit(state, _) => Some(state)
+            case Outcome.Reject(_)        => step.cell.state
+          val open =
+            plan.commitments.flatMap(d => saved.flatMap(d.open)).map(_.render(plan.schema, keys))
+          " | pending " + (if open.isEmpty then "none" else open.mkString(", "))
+        s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties"
       (label :: lines).mkString("\n")
 
   private[vow] def resolve(

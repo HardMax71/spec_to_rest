@@ -31,9 +31,11 @@ object Resolve:
       val later    = file.blocks.traverse(resolver.block)
       val examples =
         file.examples.traverse((name, trace) => Scenario.resolve(layout, Some(name), trace))
-      (first, later, unique(file.examples.map(_._1)), examples).mapN: (start, rest, _, cases) =>
-        (layout, start :: rest.flatten, cases, sources)
-    (version, resolved).mapN { case (v, (layout, rules, scenarios, sources)) =>
+      val commitments = Commitment.resolve(file.commitments, layout)
+      (first, later, unique(file.examples.map(_._1)), examples, commitments).mapN:
+        (start, rest, _, cases, duties) =>
+          (layout, start :: rest.flatten, cases, sources, duties)
+    (version, resolved).mapN { case (v, (layout, rules, scenarios, sources, duties)) =>
       new Plan(
         file.module,
         v,
@@ -45,7 +47,8 @@ object Resolve:
         file.fallback.at,
         scenarios,
         digest,
-        Modules.pins(modules)
+        Modules.pins(modules),
+        duties
       )
     }.toEither.leftMap(_.toChain.toList)
 

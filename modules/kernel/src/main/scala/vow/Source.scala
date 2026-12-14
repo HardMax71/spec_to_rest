@@ -57,6 +57,15 @@ object Source:
       digest: String
   )
 
+  final case class Commitment(
+      name: Name,
+      origin: Option[Name],
+      trigger: Name,
+      terms: List[Name],
+      pending: List[Name],
+      receipt: Name
+  )
+
   final case class File(
       edition: Name,
       module: Name,
@@ -71,5 +80,6 @@ object Source:
       fallback: Name,
       examples: List[(Name, Trace)],
       digest: String,
-      imports: List[Import]
+      imports: List[Import],
+      commitments: List[Commitment]
   )

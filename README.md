@@ -61,6 +61,31 @@ You can also try a sequence without changing the process. This [refund history](
 
 `run` simulates decisions in memory. It never sends requests. To protect a case on every build, save it as a [named example](LANGUAGE.md#named-examples-and-event-histories) after the process. A change to a previous example's outcome fails `diff` even if someone deletes the example.
 
+## Follow a commitment across an upgrade
+
+A credit goes to the bank. The payment is late, so support takes over. A receipt arrives for the right amount but the wrong account. Does the system still owe the customer?
+
+The [credit process](examples/credits/v2.vow) declares the rule independently of the handlers.
+
+```text
+commitment Reimburse {
+  issue on Desk.Approve
+  keep account, amount
+  pending Due | Escalated
+  settle on Bank.Paid
+}
+```
+
+```sh
+./vow run examples/credits/v2.vow
+./vow diff examples/credits/v1.vow examples/credits/v2.vow \
+  --migration examples/credits/upgrade.migration
+```
+
+Watch `pending Reimburse(account=@A, amount=1200)` survive the escalation and the wrong receipt. The matching receipt clears it. The [upgrade](examples/credits/upgrade.migration) renames `Review` to `Escalated` and reorders the fields. The compiler checks that the same account is still owed the same amount.
+
+Try changing the `on Clock.Overdue` action and its matching expectation to close the case with `-> Paid`. The [commitment](LANGUAGE.md#commitments) still catches the missing payment evidence.
+
 ## Share definitions across processes
 
 A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vowlib) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vowlib).

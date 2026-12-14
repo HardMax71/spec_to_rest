@@ -38,7 +38,8 @@ object ScalaTarget:
   private[vow] def tag(shape: Shape): String =
     shape.name.replace('.', '_')
 
-  final private[vow] class Names(schema: Schema, name: String):
+  final private[vow] class Names(plan: Plan, name: String):
+    private val schema = plan.schema
     private val reservedTypes = Set(
       "State",
       "Event",
@@ -52,7 +53,8 @@ object ScalaTarget:
       "Nil",
       "String",
       name
-    ) ++ schema.states.map(_.name)
+    ) ++ schema.states.map(_.name) ++ plan.commitments.map(_.name.text) ++
+      Option.when(plan.commitments.nonEmpty)("Commitment")
 
     def typeName(kind: String): String =
       val local = schema.aliases.getOrElse(
@@ -64,7 +66,7 @@ object ScalaTarget:
   final private class Renderer(plan: Plan, name: String):
     private val schema   = plan.schema
     private val handlers = plan.rules.filterNot(_.expectation)
-    private val names    = new Names(schema, name)
+    private val names    = new Names(plan, name)
 
     def module(checked: Verify.Checked, experimental: Boolean): String =
       val status  = if experimental then "EXPERIMENTAL" else "CHECKED"
@@ -95,7 +97,25 @@ object ScalaTarget:
 
     def declarations: List[String] =
       domains ++ constructors("State", schema.states) ++ constructors("Event", schema.inputs) ++
-        constructors("Request", schema.requests)
+        constructors("Request", schema.requests) ++ commitments
+
+    private def commitments: List[String] =
+      if plan.commitments.isEmpty then Nil
+      else
+        val cases = schema.states.map: state =>
+          val open = plan.commitments.flatMap: duty =>
+            duty.pending.get(state).map: indices =>
+              val fields = indices.map(i => s"saved.${fieldName(state.fields(i))}")
+              "Commitment." + call(duty.terms, fields)
+          val variant = s"State.${tag(state)}"
+          if state.fields.isEmpty then s"      case $variant => Nil"
+          else if open.isEmpty then s"      case _: $variant => Nil"
+          else s"      case saved: $variant => " + open.mkString("List(", ", ", ")")
+        constructors("Commitment", plan.commitments.map(_.terms)) ++ List(
+          "",
+          "  def pending(state: State): List[Commitment] =",
+          "    state match"
+        ) ++ cases
 
     private def domains: List[String] =
       val declarations = schema.domains.toList.sortBy(_._1).flatMap: (kind, shape) =>

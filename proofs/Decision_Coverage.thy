@@ -86,4 +86,50 @@ next
   show ?case by (simp add: here rest Let_def)
 qed
 
+text \<open>The projection of an open commitment is Some terms. Rejections
+keep the saved state. An event matches only if its source and terms
+agree with the required receipt.\<close>
+
+lemma keep_until_receipt:
+  assumes keep: "\<And>s e. due s = Some terms \<Longrightarrow> \<not> matches terms e \<Longrightarrow>
+      due (fst (step s e)) = Some terms"
+    and initial: "due s = Some terms"
+    and waiting: "\<forall>e\<in>set es. \<not> matches terms e"
+  shows "due (fst (replay step s es)) = Some terms"
+  using initial waiting
+proof (induction es arbitrary: s)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons e es)
+  have carry: "due (fst (step s e)) = Some terms"
+    by (rule keep) (use Cons.prems in auto)
+  show ?case using Cons.IH[OF carry] Cons.prems by (simp add: Let_def)
+qed
+
+lemma settle_after_upgrade:
+  assumes issue: "old_due (fst (old s trigger)) = Some terms"
+    and old_keep: "\<And>s e. old_due s = Some terms \<Longrightarrow> \<not> old_match terms e \<Longrightarrow>
+      old_due (fst (old s e)) = Some terms"
+    and earlier: "\<forall>e\<in>set before. \<not> old_match terms e"
+    and migrate: "\<And>s. new_due (convert s) = old_due s"
+    and new_keep: "\<And>s e. new_due s = Some terms \<Longrightarrow> \<not> new_match terms e \<Longrightarrow>
+      new_due (fst (new s e)) = Some terms"
+    and later: "\<forall>e\<in>set after. \<not> new_match terms e"
+    and receipt: "new_match terms evidence"
+    and settle: "\<And>s e. new_due s = Some terms \<Longrightarrow> new_match terms e \<Longrightarrow>
+      new_due (fst (new s e)) = None"
+  defines "current \<equiv> fst (replay new
+    (convert (fst (replay old (fst (old s trigger)) before))) after)"
+  shows "new_due current = Some terms \<and> new_due (fst (new current evidence)) = None"
+proof -
+  have carried: "new_due (convert (fst (replay old (fst (old s trigger)) before))) = Some terms"
+    unfolding migrate by (rule keep_until_receipt[where matches=old_match])
+      (auto intro: old_keep issue dest: bspec[OF earlier])
+  have pending: "new_due current = Some terms"
+    unfolding current_def by (rule keep_until_receipt[where matches=new_match])
+      (auto intro: new_keep carried dest: bspec[OF later])
+  show ?thesis using pending receipt by (auto intro: settle)
+qed
+
 end

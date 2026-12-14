@@ -31,6 +31,18 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
 
+## Why a commitment survives a sequence
+
+The [commitment checker](modules/kernel/src/main/scala/vow/Commitment.scala) reads an open duty from a saved state as its name and a tuple of protected terms. Outside the pending states it reads no duty. It checks the following local conditions for every representative input.
+
+1. The declared issue must commit a pending state with the terms from the issuing state and event. Other attempts to issue must be rejected.
+2. A matching receipt must commit a state without that duty. Wrong terms, early receipts and duplicate receipts while closed require rejection.
+3. Every other step must preserve the open duty and its exact terms, or preserve its absence. Rejection retains the prior state.
+
+The checker includes the issue route and the receipt route for **every** pending state even if the author omitted a handler. Default rejection cannot satisfy a required issue or settlement. Other omitted routes reject and therefore preserve the duty. Comparing terms needs only the typed equalities covered by the representative inputs. The checker includes hypothetical saved states, so a counterexample need not be reachable from the opening event.
+
+By induction, once issued, the original terms survive any finite prefix without a matching receipt. The [Isabelle lemmas](proofs/Decision_Coverage.thy) `keep_until_receipt` and `settle_after_upgrade` establish that implication and its extension across one upgrade, assuming the local rules and preservation of the open terms. These are safety and conditional response guarantees. They establish no time bound or eventual arrival of external evidence.
+
 ## What an example establishes
 
 A [named example](LANGUAGE.md#named-examples-and-event-histories) fixes an initial state and an ordered sequence of input events and required results. The [replay evaluator](modules/kernel/src/main/scala/vow/Scenario.scala) carries committed states forward and preserves the prior state on rejection. A supplied initial state may be hypothetical. Successfully replaying it does not prove that the process can reach that state from a fresh case.
@@ -42,6 +54,8 @@ The generated tests exercise each recorded step from its expected prior state. T
 ## Checking generated code
 
 The [test generator](modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the decision on each representative input. It writes these answers into a separate Scala file. For a state and event pair without a handler or expectation, the only possible answer is the declared default. The suite exercises one valid input for each such pair, including events on a new case.
+
+For processes with commitments, the generated suites also compare the outstanding duties read by `pending` on each saved input against those computed by the reference evaluator. Migration replays run the same check on converted states.
 
 The suite checks the source hash before running a case, including when a developer reused a version number. Migration suites also check the source hashes for both versions and the mapping. A converter refuses to use a target decision from a different source revision.
 
@@ -73,7 +87,9 @@ For each old state and event, including the start of a new case, the compiler co
 1. Run the old decision, then translate its result. A rejection keeps its reason. A commit translates the next state and every request in order.
 2. Translate the old state and event first, then run the new decision.
 
-`PRESERVED` requires equal results on both paths. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
+[Commitment comparison](modules/kernel/src/main/scala/vow/CommitmentChange.scala) checks the source events and traces the protected fields through the mapping. It compares field positions symbolically, so two terms of the same type cannot be swapped even if a particular sample gives them equal values. Imported events retain their declaring port through local aliases. The [commitment tests](modules/driver/src/test/scala/vow/driver/CommitmentTest.scala) include a coordinated swap of all inputs and saved fields, a changed receipt source and a deleted declaration.
+
+`PRESERVED` requires equal results on both paths and preservation of the commitments. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
 
 For choices, each old member must still exist by name. The generated converter matches each old Scala case explicitly. The [choice tests](modules/driver/src/test/scala/vow/driver/ChoiceTest.scala) cover reordering, widening, removed members, invalid defaults and old decisions that change after widening.
 

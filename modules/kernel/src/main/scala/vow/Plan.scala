@@ -95,9 +95,16 @@ final class Plan private[vow] (
     val fallbackAt: Position,
     private[vow] val scenarios: List[Scenario],
     val digest: String,
-    val dependencies: List[Modules.Pin]
+    val dependencies: List[Modules.Pin],
+    private[vow] val commitments: List[Commitment]
 ):
   private val byRoute = rules.groupBy(_.route)
+
+  def commitmentCount: Int =
+    commitments.size
+
+  private[vow] val activeRoutes: Set[Route] =
+    rules.map(_.route).toSet ++ commitments.flatMap(_.requiredRoutes)
 
   def rulesFor(route: Route): List[Rule] =
     byRoute.getOrElse(route, Nil)

@@ -6,7 +6,7 @@ object ScalaChecks:
   def emit(checked: Verify.Checked, budget: Int): Either[List[Problem], ScalaTarget.Module] =
     val plan = checked.plan
     val inputs =
-      new Examples.Inputs(plan.schema, plan.rules.map(_.route).toSet, Examples.pivots(plan))
+      new Examples.Inputs(plan.schema, plan.activeRoutes, Examples.pivots(plan))
     val total = checked.examined + inputs.defaults + checked.runs.map(_.decisions.size.toLong).sum
     if !checked.proved then Left(checked.unresolved)
     else if total > budget then
@@ -20,16 +20,20 @@ object ScalaChecks:
       val suite = new Suite(plan, label)
       val examples = inputs.testCases.map: cell =>
         val data = suite.current
-        s"    expect(${data.state(cell)}, ${data.record("Event", cell.input)}, ${suite.expected(cell.decide(plan))})"
+        s"    expect(${data.state(cell)}, ${data.record("Event", cell.input)}, ${suite.expected(cell.decide(plan))}${suite.pendingArgument(cell, data)})"
       val named = checked.runs.iterator.flatMap: run =>
-        val data = new suite.Data(plan.schema, suite.decision, "D", run.keys)
+        val data = new suite.Data(plan, suite.decision, "D", run.keys)
         run.decisions.iterator.zipWithIndex.map: (step, index) =>
           val previous = data.state(step.cell)
           val event    = data.record("Event", step.cell.input)
           val result   = suite.expected(step.outcome, data)
-          s"""    expect($previous, $event, $result, " | ${run.label} step ${index + 1}")"""
+          s"""    expect($previous, $event, $result${suite.pendingArgument(
+              step.cell,
+              data
+            )}, " | ${run.label} step ${index + 1}")"""
       val helper =
-        s"""  private def expect(previous: Option[D.State], input: D.Event, expected: D.Decision, example: String = ""): Unit =
+        s"""  private def expect(previous: Option[D.State], input: D.Event, expected: D.Decision${suite
+            .pendingParam}, example: String = ""): Unit =${suite.pendingCheck("previous")}
            |    val actual = D.decide(previous, input)
            |    if actual != expected then
            |      sys.error(s"$label$$example | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
@@ -40,12 +44,12 @@ object ScalaChecks:
     private val values = mutable.LinkedHashMap.empty[String, String]
 
     final class Data(
-        schema: Schema,
+        source: Plan,
         name: String,
         alias: String,
         keys: Vector[String] = Vector.empty
     ):
-      private val names = new ScalaTarget.Names(schema, name)
+      private val names = new ScalaTarget.Names(source, name)
 
       def scalar(kind: String, value: Scalar): String =
         val t = names.typeName(kind)
@@ -65,7 +69,7 @@ object ScalaChecks:
           case Scalar.Key(index) =>
             val key    = keys.lift(index)
             val suffix = key.fold(index.toString)(s => "key_" + s.drop(1))
-            val raw    = key.getOrElse(schema.sampleKey(kind, index))
+            val raw    = key.getOrElse(source.schema.sampleKey(kind, index))
             checked(suffix, "\"" + raw + "\"")
 
       def record(group: String, data: Record): String =
@@ -77,7 +81,25 @@ object ScalaChecks:
       def state(cell: Cell): String =
         cell.state.fold("None")(s => s"Some(${record("State", s)})")
 
-    val current = new Data(plan.schema, decision, "D")
+    val current = new Data(plan, decision, "D")
+
+    def pendingArgument(cell: => Cell, data: Data): String =
+      if plan.commitments.isEmpty then ""
+      else
+        val state = cell.state
+        val open  = plan.commitments.flatMap(d => state.flatMap(d.open))
+        open.map(data.record("Commitment", _)).mkString(", List(", ", ", ")")
+
+    def pendingParam: String =
+      if plan.commitments.isEmpty then "" else ", pending: List[D.Commitment]"
+
+    def pendingCheck(saved: String): String =
+      if plan.commitments.isEmpty then ""
+      else
+        s"""
+           |    val outstanding = $saved.toList.flatMap(D.pending)
+           |    if outstanding != pending then
+           |      sys.error(s"$label | $$example | commitments on $$${saved} | expected $$pending | got $$outstanding")""".stripMargin
 
     def expected(result: Outcome, data: Data = current): String =
       result match

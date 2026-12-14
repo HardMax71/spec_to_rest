@@ -111,9 +111,9 @@ object Compare:
       val changes = groups.map: (_, ds) =>
         val best = ds.minBy(d => histories.get(d.cell.state).fold(Int.MaxValue)(_.size))
         render(old.schema, histories.get(best.cell.state), best, migration)
-      def commitments(plan: Plan): Set[Rule] =
+      def expectations(plan: Plan): Set[Rule] =
         plan.rules.filter(_.expectation).map(_.copy(at = Position(0, 0))).toSet
-      val review = Option.when(!commitments(old).equals(commitments(next)))(
+      val review = Option.when(!expectations(old).equals(expectations(next)))(
         "REVIEW | Expectation declarations differ. Check the owner's approval."
       )
       val label =
@@ -132,9 +132,21 @@ object Compare:
             ).mkString("\n")
         }.nextOption()
       val examples = reviewExamples(old, next)
-      val broken = regressions.nonEmpty || (if migration.isDefined then deltas.nonEmpty
-                                            else deltas.exists(_.breaksClaim))
-      Right(Report(review.toList ++ examples ++ regressions ++ changes, total.toInt, broken, label))
+      val duties =
+        if old.commitments.isEmpty && next.commitments.isEmpty then Nil
+        else CommitmentChange.check(old, next, migration)
+      val broken =
+        duties.exists(_.failure.nonEmpty) || regressions.nonEmpty || (if migration.isDefined then
+                                                                        deltas.nonEmpty
+                                                                      else
+                                                                        deltas.exists(_.breaksClaim)
+        )
+      Right(Report(
+        duties.map(_.render) ++ review.toList ++ examples ++ regressions ++ changes,
+        total.toInt,
+        broken,
+        label
+      ))
 
   private def reviewExamples(old: Plan, next: Plan): List[String] =
     def examples(plan: Plan) =

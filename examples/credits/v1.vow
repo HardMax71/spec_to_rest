@@ -1,0 +1,45 @@
+edition 1
+module Billing.Credits version 1
+
+key CreditId
+key Account
+type Cents = Int[1..1000000]
+
+source Desk = Approve(account: Account, amount: Cents)
+source Clock = Overdue
+source Bank = Paid(account: Account, amount: Cents)
+sink Payments = Transfer(account: Account, amount: Cents)
+sink Support = Investigate(account: Account, amount: Cents)
+
+process Credit by CreditId {
+  state Due(account: Account, amount: Cents) | Review(account: Account, amount: Cents) | Paid
+  start Desk.Approve(account, amount) -> Due(account, amount) emit Payments.Transfer(account, amount)
+  in Due(account, amount) {
+    on Clock.Overdue -> Review(account, amount) emit Support.Investigate(account, amount)
+    expect Clock.Overdue -> Review(account, amount) emit Support.Investigate(account, amount)
+    on Bank.Paid(account as target, amount as paid) when target == account and paid == amount
+      -> Paid else -> reject WrongPayment
+  }
+  in Review(account, amount) {
+    on Bank.Paid(account as target, amount as paid) when target == account and paid == amount
+      -> Paid else -> reject WrongPayment
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Reimburse {
+  issue on Desk.Approve
+  keep account, amount
+  pending Due | Review
+  settle on Bank.Paid
+}
+
+expect LatePayment {
+  Desk.Approve(account = @A, amount = 1200) -> Due(account = @A, amount = 1200)
+    emit Payments.Transfer(account = @A, amount = 1200)
+  Clock.Overdue -> Review(account = @A, amount = 1200)
+    emit Support.Investigate(account = @A, amount = 1200)
+  Bank.Paid(account = @B, amount = 1200) -> reject WrongPayment
+  Bank.Paid(account = @A, amount = 1200) -> Paid
+  Bank.Paid(account = @A, amount = 1200) -> reject NotApplicable
+}

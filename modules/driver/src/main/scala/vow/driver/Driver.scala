@@ -90,13 +90,18 @@ object Driver:
         checked =>
           if !checked.proved then input.failure(checked.unresolved)
           else
-            val p      = checked.plan
-            val claims = p.rules.count(_.expectation)
-            val examples =
-              if p.scenarios.isEmpty then "" else s" | ${p.scenarios.size} named examples"
+            val p = checked.plan
+            def count(n: Int, label: String): String =
+              if n == 1 then s"1 $label" else s"$n ${label}s"
+            val checks = List(
+              Some(count(p.rules.count(_.expectation), "expectation")),
+              Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
+              Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
+              Some(count(checked.examined, "representative input"))
+            ).flatten.mkString(" | ")
             Response(
               0,
-              s"OK ${p.module.text} v${p.version} | $claims expectations$examples | ${checked.examined} representative inputs | all typed handler cases"
+              s"OK ${p.module.text} v${p.version} | $checks | all typed handler cases"
             )
       )
 

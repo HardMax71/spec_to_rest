@@ -9,9 +9,9 @@ private[vow] object ScalaMigration:
     val next     = mapping.next
     val name     = moduleName(mapping)
     val target   = next.process + "Decision"
-    val names    = new ScalaTarget.Names(next.schema, target)
+    val names    = new ScalaTarget.Names(next, target)
     val key      = old.schema.key
-    val previous = new ScalaTarget.Names(old.schema, "Previous")
+    val previous = new ScalaTarget.Names(old, "Previous")
     val priorKey = previous.typeName(key)
     val used = (old.schema.states ++ old.schema.inputs ++ old.schema.requests)
       .flatMap(_.fields.map(_.kind)).toSet
