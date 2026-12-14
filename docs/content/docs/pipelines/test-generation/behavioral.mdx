@@ -40,15 +40,16 @@ add an assertion for that status and the error body.
 ## Start with an existing row
 
 In the [lending example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/lending.spec),
-`Lookup` needs a book. The Python suite creates one through the test-only
-`POST /admin/seed/book` endpoint. It takes the ID from the reply, reads
+`Lookup` needs a book. All three suites create one through the test-only
+`POST /admin/seed/book` endpoint. Each takes the ID from the reply, reads
 `/admin/state` and checks `book_id in books` before calling `GET /books/{book_id}`.
 A rejected request now fails the positive test. A successful response must
 contain the book that was in the snapshot.
 
 This setup works for membership in a single-valued entity relation keyed
 by its primary key. Each membership key identifies one row. When two keys
-use the same table, the suite draws distinct IDs for those rows.
+use the same table, Python draws distinct IDs. Go and TypeScript report a
+skip for that setup and for rows that need entity invariant repair.
 The suite can fix a field or input to a literal and evaluate simple Boolean
 predicates. Two different required values for the same field are infeasible.
 A comparison the generator cannot solve is unsupported. The
@@ -71,11 +72,13 @@ another condition to the seed. For example, the two timestamps for `Reopen`
 must have the required order. If the generator cannot construct a suitable
 row, inspect the recorded reason and supply a case yourself.
 
-For a single guarded edge, the Python suite can also prepare related rows.
+For a single guarded edge, all three suites can also prepare related rows.
 `Reserve` needs a book in `READY`, approval and an active reader. One test
 checks the transition to `HELD`. Two more tests remove approval or deactivate
 the reader while keeping the other conditions true. Both require a conflict
 response and compare the entire state with the snapshot taken before the call.
+Go and TypeScript also try a different enum value for a required status.
+For example, reserving a book already in `HELD` must leave it unchanged.
 
 A seed bypasses earlier operations. It tests that one transition in isolation.
 Use [sequences](/pipelines/test-generation/stateful-and-structural) to check
