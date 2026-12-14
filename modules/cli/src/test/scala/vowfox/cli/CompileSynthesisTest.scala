@@ -22,6 +22,7 @@ import java.nio.file.Paths
 import scala.jdk.CollectionConverters.*
 
 class CompileSynthesisTest extends CatsEffectSuite:
+  private val urlShortener = "fixtures/spec/url_shortener.spec"
 
   private def log: Logger =
     Logger.fromFlags(verbose = false, quiet = true)
@@ -295,3 +296,128 @@ class CompileSynthesisTest extends CatsEffectSuite:
       Compile
         .run("fixtures/spec/url_shortener.spec", opts, log)
         .map(code => assertEquals(code, ExitStatus.Violations))
+
+  test("the actual route wins over the strategy and placeholders do not count as complete"):
+    Check.withValidatedIR(urlShortener, log): (ir, _, _) =>
+      val service  = vowfox.profile.Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      val disabled = Implementation.report(service, Set.empty, Set.empty, Map.empty).toMap
+      assertEquals(disabled("ListAll"), Implementation.Direct)
+      assertEquals(disabled("Delete"), Implementation.Direct)
+      assertEquals(disabled("Shorten").label, "stub")
+      assertEquals(disabled("Resolve").label, "stub")
+      val routed =
+        Implementation.report(service, Set("Shorten", "Resolve"), Set("Resolve"), Map.empty).toMap
+      assertEquals(routed("Shorten"), Implementation.Verified)
+      assertEquals(routed("Resolve"), Implementation.Skeleton)
+      assertEquals(routed("Resolve").complete, false)
+      IO.pure(ExitStatus.Ok)
+    .assertEquals(ExitStatus.Ok)
+
+  test("an empty cache permits explicit partial compilation but strict mode writes nothing"):
+    withTempDir: dir =>
+      val output = dir.resolve("project")
+      val cache  = dir.resolve("empty")
+      val opts   = baseOpts(output.toString, Some(cache.toString)).copy(synthesisPartial = true)
+      for
+        _ <- Compile.run(urlShortener, opts.copy(requireImplemented = true), log).assertEquals(
+               ExitStatus.Violations
+             )
+        _ <- IO.blocking(assert(!Files.exists(output)))
+        _ <- Compile.run(urlShortener, opts, log).assertEquals(ExitStatus.Ok)
+        _ <- IO.blocking:
+               assert(Files.readString(output.resolve("app/services/url_mapping.py")).contains(
+                 "NotImplementedError"
+               ))
+               assert(!Files.exists(output.resolve("app/dafny_kernel")))
+               assert(!Files.exists(cache))
+      yield ()
+
+  test("strict offline builds implement reversed scalar comparisons and integer negation"):
+    withTempDir: dir =>
+      val spec = dir.resolve("balance.spec")
+      val source = """service Balance {
+        |  state { balance: Int }
+        |  operation Reverse {
+        |    requires: 0 < balance
+        |    ensures: balance' = -(pre(balance) + 1)
+        |  }
+        |}""".stripMargin
+      val opts = CompileOptions(
+        "python-fastapi-sqlite",
+        dir.toString,
+        ignoreVerify = true,
+        requireImplemented = true
+      )
+      for
+        _ <- IO.blocking(Files.writeString(spec, source))
+        _ <- Compile.run(spec.toString, opts, log).assertEquals(ExitStatus.Ok)
+        _ <- IO.blocking:
+               val service = Files.readString(dir.resolve("app/services/state_ops.py"))
+               assert(service.contains("ServiceState.balance > 0"), service)
+               assert(service.contains("(0 - (ServiceState.balance + 1))"), service)
+      yield ()
+
+  test("an untranslatable operation is reported as a stub even with no cache to read"):
+    withTempDir: dir =>
+      val spec = dir.resolve("subset.spec")
+      val source = """service Library {
+        | entity Book { id: Int title: String }
+        | state { books: Set[Book] }
+        | operation Sample {
+        |   input: limit_size: Int
+        |   output: selected: Set[Book]
+        |   requires: limit_size >= 0
+        |   ensures: selected in ^books and #selected <= limit_size
+        | }
+        | conventions { Sample.http_method = "POST" Sample.http_path = "/sample" }
+        |}""".stripMargin
+      val opts = baseOpts(dir.resolve("out").toString, Some(dir.resolve("empty").toString))
+      for
+        _      <- IO.blocking(Files.writeString(spec, source))
+        parsed <- Parse.parseSpec(source)
+        ir     <- Builder.buildIR(parsed.toOption.getOrElse(fail("parse")).tree)
+        output = DafnyGenerator.generate(ir.toOption.getOrElse(fail("IR"))).toOption.getOrElse(fail(
+                   "Dafny"
+                 ))
+        _ = assert(
+              output.skipped.exists((name, why) => name == "Sample" && why.contains("powerset")),
+              output.skipped.toString
+            )
+        _ <- Compile.run(spec.toString, opts.copy(requireImplemented = true), log).assertEquals(
+               ExitStatus.Violations
+             )
+        _ <- Compile.run(spec.toString, opts, log).assertEquals(ExitStatus.Ok)
+      yield ()
+
+  test("one budget covers only uncached operations and the compiler reloads the verified result"):
+    val part     = FileAssembly.MethodPart("local fixture", outcome = CacheOutcome.Verified)
+    val existing = Map("Shorten" -> part, "Resolve" -> part.copy(outcome = CacheOutcome.Skeleton))
+    val limits   = GenerationLimits(256, 2, 0.12, 1024L)
+    for
+      source <- IO.blocking(Files.readString(Paths.get(urlShortener)))
+      parsed <- Parse.parseSpec(source)
+      built  <- Builder.buildIR(parsed.toOption.getOrElse(fail("parse")).tree)
+      ir      = built.toOption.getOrElse(fail("IR"))
+      service = vowfox.profile.Annotate.buildProfiledService(ir, "python-fastapi-sqlite")
+      direct  = Implementation.direct(service)
+      needed = vowfox.convention.Classify.classifyOperations(ir).filterNot(c =>
+                 direct(classificationOperationName(c))
+               )
+      cache <- cats.effect.Ref.of[IO, Map[String, FileAssembly.MethodPart]](existing.updated(
+                 "ListAll",
+                 part
+               ))
+      offline <-
+        Compile.prepareBodies(needed, None, cache.get)((_, _) => fail("offline provider call"))
+      _ = assertEquals(offline.toOption, Some(existing))
+      populated <- Compile.prepareBodies(needed, Some(limits), cache.get): (ops, budget) =>
+                     assertEquals(ops.map(classificationOperationName), List("Resolve"))
+                     assertEquals(budget, limits)
+                     cache.update(_.updated("Resolve", part)).as(ExitStatus.Ok)
+      again <- Compile.prepareBodies(needed, Some(limits), cache.get)((_, _) =>
+                 fail("repeated provider call")
+               )
+    yield
+      assertEquals(populated.toOption.flatMap(_.get("Resolve")), Some(part))
+      assertEquals(again.toOption, populated.toOption)
+      assertEquals(again.toOption.flatMap(_.get("ListAll")), None)

@@ -16,7 +16,6 @@ import vowfox.dafny.Generator as DafnyGenerator
 import vowfox.ir.SourceFiles
 import vowfox.ir.generated.VowfoxGenerated.LlmSynthesis
 import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
-import vowfox.ir.generated.VowfoxGenerated.Transition
 import vowfox.ir.generated.VowfoxGenerated.classificationOperationName
 import vowfox.ir.generated.VowfoxGenerated.classificationStrategy
 import vowfox.ir.generated.VowfoxGenerated.migration_op
@@ -44,6 +43,13 @@ import java.nio.file.Paths
 import java.nio.file.StandardOpenOption
 import scala.util.control.NonFatal
 
+final case class GenerationLimits(
+    maxTokens: Int,
+    maxIter: Int,
+    maxCostUsd: Double,
+    maxOutputTokens: Long
+)
+
 final case class CompileOptions(
     target: String,
     outDir: String,
@@ -58,7 +64,9 @@ final case class CompileOptions(
     dafnyTranslateTimeoutSec: Int = 60,
     allowSkeletons: Boolean = false,
     synthesisPartial: Boolean = false,
-    dryRun: Boolean = false
+    dryRun: Boolean = false,
+    requireImplemented: Boolean = false,
+    generation: Option[GenerationLimits] = None
 )
 
 object Compile:
@@ -79,7 +87,11 @@ object Compile:
           )
         )
       else IO.unit
-    downgradeNotice *> warnIfStrictWithoutTests *> runImpl(specFile, resolvedOpts, log)
+    if opts.dryRun && opts.generation.nonEmpty then
+      IO.delay(log.error("--dry-run cannot request provider calls with --synthesize-missing")).as(
+        ExitStatus.Violations
+      )
+    else downgradeNotice *> warnIfStrictWithoutTests *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: CompileOptions, log: Logger): IO[ExitStatus] =
     Check.withValidatedIR(specFile, log): (ir, _, sourceFiles) =>
@@ -127,13 +139,12 @@ object Compile:
       log: Logger
   ): IO[ExitStatus] =
     val profiledBase = Annotate.buildProfiledService(ir, opts.target)
-    val kernelStep: IO[Either[ExitStatus, Option[KernelBundle]]] =
-      if !opts.withSynthesis then IO.pure(Right(None))
-      else buildKernel(specFile, ir, sourceFiles, opts, log)
+    val kernelStep   = buildKernel(specFile, profiledBase, sourceFiles, opts, log)
 
     kernelStep.flatMap:
       case Left(code) => IO.pure(code)
-      case Right(maybeKernel) =>
+      case Right(plan) =>
+        val maybeKernel = plan.bundle
         val profiled =
           maybeKernel match
             case Some(b) => Annotate.attachDafnyMethods(profiledBase, b.bindings, b.candidates)
@@ -151,14 +162,8 @@ object Compile:
           )
           val baseFiles   = Emit.emitProject(profiled, emitOpts)
           val implemented = routed.result()
-          val unbound = profiled.operations.flatMap: op =>
-            op.kind match
-              case _: Transition if !implemented(op.operationName) => Some(op.operationName)
-              case _                                               => None
-          if unbound.nonEmpty then
-            log.warn(
-              s"Transition handlers without a verified route remain unimplemented: ${unbound.mkString(", ")}. Check --with-synthesis, verified bodies and target support."
-            )
+          val rows        = Implementation.report(profiled, implemented, plan.skeletons, plan.unavailable)
+          Implementation.logReport(rows, log)
           warnOnDialectDegradations(profiled, log)
           RefinementDiagnostics.warnings(profiled).foreach(s => log.warn(s))
           RelationStorage.warnings(profiled.ir).foreach(s => log.warn(s))
@@ -167,12 +172,25 @@ object Compile:
             warnOnDestructiveOps(ops, log)
           val testFiles = if opts.withTests then
             val operations = profiled.operations.map: op =>
-              if implemented(op.operationName) then op
+              if implemented(op.operationName) && !plan.skeletons(op.operationName) then op
               else op.copy(dafnyMethod = None, dafnyCandidates = Nil)
             TestEmit.emit(profiled.copy(operations = operations))
           else Nil
           val files = baseFiles ++ testFiles
-          if opts.dryRun then
+          if plan.requiredMissing.nonEmpty && !opts.synthesisPartial then
+            plan.requiredMissing.toList.sorted.foreach(missingVerifiedBodyError(
+              specFile,
+              _,
+              opts,
+              log
+            ))
+            ExitStatus.Violations
+          else if opts.requireImplemented && rows.exists(!_._2.complete) then
+            log.error("--require-implemented: missing implementations for " + rows.collect {
+              case (name, status) if !status.complete => name
+            }.mkString(", "))
+            ExitStatus.Violations
+          else if opts.dryRun then
             val plans = if Files.isDirectory(outRoot) then Plan.classify(files, outRoot)
             else files.map(f => FilePlan(FileAction.Create, f.path))
             val t = Plan.tally(plans)
@@ -207,6 +225,13 @@ object Compile:
             ).as(ExitStatus.Violations)
           case e => IO.raiseError(e)
 
+  final private case class KernelPlan(
+      bundle: Option[KernelBundle] = None,
+      unavailable: Map[String, String] = Map.empty,
+      skeletons: Set[String] = Set.empty,
+      requiredMissing: Set[String] = Set.empty
+  )
+
   final private case class KernelBundle(
       kernel: DafnyKernel,
       bindings: Map[String, String],
@@ -215,219 +240,169 @@ object Compile:
 
   private def buildKernel(
       specFile: String,
-      ir: ServiceIRFull,
+      service: ProfiledService,
       sourceFiles: SourceFiles,
       opts: CompileOptions,
       log: Logger
-  ): IO[Either[ExitStatus, Option[KernelBundle]]] =
-    val classifications = Classify.classifyOperations(ir)
-    val synthOps        = classifications.filter(c => isLlmSynthesis(classificationStrategy(c)))
-    if synthOps.isEmpty then
-      IO.delay(
-        log.warn(
-          s"$specFile: --with-synthesis requested but no LLM_SYNTHESIS operations exist; emitting without kernel"
-        )
-      ).as(Right(None))
+  ): IO[Either[ExitStatus, KernelPlan]] =
+    val ir = service.ir
+    val synthOps =
+      Classify.classifyOperations(ir).filter(c => isLlmSynthesis(classificationStrategy(c)))
+    if !opts.withSynthesis && opts.generation.isEmpty then
+      val disabled = synthOps.map(c =>
+        classificationOperationName(c) -> "no direct handler, verified bodies disabled"
+      ).toMap
+      IO.pure(Right(KernelPlan(unavailable = disabled)))
+    else if synthOps.isEmpty then IO.pure(Right(KernelPlan()))
     else
       DafnyGenerator.generate(ir) match
         case Left(dErr) =>
           IO.delay(log.error(s"$specFile: ${Check.dafnyError(dErr, sourceFiles)}"))
             .as(Left(ExitStatus.Translator))
         case Right(dafny) =>
-          dafny.skipped.foreach { (opName, why) =>
-            log.warn(s"$specFile: $opName stays off the kernel: $why")
-          }
-          val cacheRoot =
+          val skipped = dafny.skipped.toMap
+          val direct  = Implementation.direct(service)
+          val needed = synthOps.filterNot: c =>
+            val name = classificationOperationName(c)
+            direct(name) || skipped.contains(name)
+          val root =
             opts.synthesisCacheDir.map(Paths.get(_)).getOrElse(Cache.defaultRoot(Paths.get("")))
-          val verifiedRoot = cacheRoot.resolve("verified")
-          // Transform-downgraded ops have no Dafny header by design; they keep
-          // their fail-loud stubs, so the body loader must not demand one.
-          val skippedNames = dafny.skipped.map(_._1).toSet
-          val liftableOps =
-            synthOps.filterNot(c => skippedNames.contains(classificationOperationName(c)))
-          loadVerifiedBodies(specFile, liftableOps, dafny.methods, verifiedRoot, opts, log).flatMap:
-            case Left(code)    => IO.pure(Left(code))
+          val headers = dafny.methods.map(m => m.name -> m).toMap
+          def lookup: IO[Map[String, FileAssembly.MethodPart]] =
+            IO.defer(loadBodies(needed, headers, root, opts))
+          prepareBodies(needed, opts.generation, lookup)((missing, limits) =>
+            Synth.generateMissing(specFile, missing, dafny, opts, limits, log)
+          ).flatMap:
+            case Left(code) => IO.pure(Left(code))
             case Right(bodies) =>
-              // --synthesis-partial: only ops that actually got a verified body are bound to
-              // the kernel; the rest were spliced as skeletons / left unbound, so they must
-              // NOT be routed to the kernel — codegen emits the fail-loud stub and testgen
-              // (Finding 1) skips them. Binding off `synthOps` instead would call kernel
-              // methods backed by unverified placeholder bodies.
-              val boundOps =
-                liftableOps.filter(c => bodies.contains(classificationOperationName(c)))
-              FileAssembly.spliceAll(dafny.text, bodies) match
-                case Left(failure) =>
-                  IO.delay(log.error(s"$specFile: splice failed: ${failure.message}"))
-                    .as(Left(ExitStatus.Translator))
-                case Right(fullDfy) =>
-                  val required = bodies.collect {
-                    case (name, part) if part.outcome == CacheOutcome.Verified => name
-                  }.toSet
-                  resolveDafnyAndTranslate(specFile, dafny.text, fullDfy, required, opts, log).map:
-                    r =>
-                      r.map: translated =>
-                        val bindings = boundOps
-                          .map: c =>
-                            val n = classificationOperationName(c)
-                            n -> n
-                          .toMap
-                        val (packagePath, files) = kernelTargetLanguage(opts.target) match
-                          case TargetLanguage.Go =>
-                            (DafnyKernel.GoDefaultPackagePath, translated.files)
-                          case TargetLanguage.JavaScript =>
-                            (DafnyKernel.JsDefaultPackagePath, translated.files)
-                          case TargetLanguage.Python =>
-                            val rewritten = DafnyKernel.rewritePythonImports(translated.files)
-                            val withShim =
-                              if rewritten.values.exists(_.contains("_externs import ")) then
-                                rewritten + ("_externs.py" -> DafnyKernel.PythonExternShim)
-                              else rewritten
-                            (DafnyKernel.PythonDefaultPackagePath, withShim)
-                        val kernel = DafnyKernel(
-                          packagePath = packagePath,
-                          files = files,
-                          bindings = bindings.toList
-                            .sortBy(_._1)
-                            .map((n, p) => OperationBinding(n, p))
-                        )
-                        val candidates = dafny.methods
-                          .filter(m => bindings.contains(m.name))
-                          .map: m =>
-                            m.name -> m.candidates.map(c =>
-                              vowfox.profile.CandidateInput(
-                                c.param,
-                                c.output,
-                                c.field,
-                                c.sampleLength,
-                                c.sampleCharset
-                              )
-                            )
-                          .toMap
-                        Some(KernelBundle(kernel, bindings, candidates))
+              val absent = needed.map(classificationOperationName).toSet -- bodies.keySet
+              val plan = KernelPlan(
+                unavailable =
+                  skipped ++ absent.map(_ -> "no verified body in the selected cache"),
+                skeletons =
+                  bodies.collect { case (n, b) if b.outcome == CacheOutcome.Skeleton => n }.toSet,
+                requiredMissing = absent
+              )
+              if absent.nonEmpty && !opts.synthesisPartial then
+                val deferred = bodies.keys.map(_ -> "assembly blocked by missing bodies").toMap
+                IO.pure(Right(plan.copy(unavailable = plan.unavailable ++ deferred)))
+              else if bodies.isEmpty then IO.pure(Right(plan))
+              else assembleKernel(specFile, opts, log, plan, bodies, needed, dafny)
 
-  private def loadVerifiedBodies(
+  private[cli] def prepareBodies(
+      needed: List[operation_classification],
+      generation: Option[GenerationLimits],
+      lookup: IO[Map[String, FileAssembly.MethodPart]]
+  )(generate: (List[operation_classification], GenerationLimits) => IO[ExitStatus])
+      : IO[Either[ExitStatus, Map[String, FileAssembly.MethodPart]]] =
+    val allowed  = needed.map(classificationOperationName).toSet
+    val selected = lookup.map(_.filter((name, _) => allowed(name)))
+    selected.flatMap: cached =>
+      val missing = needed.filterNot(c =>
+        cached.get(classificationOperationName(c)).exists(_.outcome == CacheOutcome.Verified)
+      )
+      generation match
+        case Some(limits) if missing.nonEmpty =>
+          generate(missing, limits).flatMap:
+            case ExitStatus.Ok | ExitStatus.Violations => selected.map(Right(_))
+            case code                                  => IO.pure(Left(code))
+        case _ => IO.pure(Right(cached))
+
+  private def assembleKernel(
       specFile: String,
-      synthOps: List[operation_classification],
-      methods: List[vowfox.dafny.DafnyMethodHeader],
-      verifiedRoot: Path,
       opts: CompileOptions,
-      log: Logger
-  ): IO[Either[ExitStatus, Map[String, FileAssembly.MethodPart]]] =
-    val cacheRoot =
-      opts.synthesisCacheDir.map(Paths.get(_)).getOrElse(Cache.defaultRoot(Paths.get("")))
-    val skeletonsRoot      = Cache.skeletonsRoot(cacheRoot)
-    val skeletonsAvailable = opts.allowSkeletons && Files.isDirectory(skeletonsRoot)
-    if !Files.isDirectory(verifiedRoot) && !skeletonsAvailable then
-      val msg =
-        if opts.allowSkeletons then
-          s"$specFile: --with-synthesis --allow-skeletons set but neither $verifiedRoot " +
-            s"nor $skeletonsRoot exists; run `synth verify --fallback` (or `synth verify-all`) for " +
-            "each LLM_SYNTHESIS op to populate at least one cache namespace"
-        else
-          s"$specFile: no verified-body cache at $verifiedRoot; run `synth verify` for each " +
-            "LLM_SYNTHESIS op first (or pass --allow-skeletons to consume `synth verify --fallback` skeletons)"
-      IO.delay(log.error(msg)).as(Left(ExitStatus.Violations))
-    else
-      val verifiedCacheIO: IO[Option[Cache]] =
-        if Files.isDirectory(verifiedRoot) then Cache.make(verifiedRoot).map(Some(_))
-        else IO.pure(None)
-      val skeletonCacheIO: IO[Option[Cache]] =
-        if skeletonsAvailable then Cache.make(skeletonsRoot).map(Some(_))
-        else IO.pure(None)
-      for
-        verifiedCache <- verifiedCacheIO
-        skeletonCache <- skeletonCacheIO
-        result <- foldVerifiedAndSkeleton(
-                    specFile,
-                    synthOps,
-                    methods,
-                    verifiedCache,
-                    skeletonCache,
-                    opts,
-                    log
+      log: Logger,
+      plan: KernelPlan,
+      bodies: Map[String, FileAssembly.MethodPart],
+      liftableOps: List[operation_classification],
+      dafny: vowfox.dafny.DafnyOutput
+  ): IO[Either[ExitStatus, KernelPlan]] =
+    val boundOps =
+      liftableOps.filter(c => bodies.contains(classificationOperationName(c)))
+    FileAssembly.spliceAll(dafny.text, bodies) match
+      case Left(failure) =>
+        IO.delay(log.error(s"$specFile: splice failed: ${failure.message}"))
+          .as(Left(ExitStatus.Translator))
+      case Right(fullDfy) =>
+        val required = bodies.collect {
+          case (name, part) if part.outcome == CacheOutcome.Verified => name
+        }.toSet
+        resolveDafnyAndTranslate(specFile, dafny.text, fullDfy, required, opts, log).map: r =>
+          r.map: translated =>
+            val bindings = boundOps
+              .map: c =>
+                val n = classificationOperationName(c)
+                n -> n
+              .toMap
+            val (packagePath, files) = kernelTargetLanguage(opts.target) match
+              case TargetLanguage.Go =>
+                (DafnyKernel.GoDefaultPackagePath, translated.files)
+              case TargetLanguage.JavaScript =>
+                (DafnyKernel.JsDefaultPackagePath, translated.files)
+              case TargetLanguage.Python =>
+                val rewritten = DafnyKernel.rewritePythonImports(translated.files)
+                val withShim =
+                  if rewritten.values.exists(_.contains("_externs import ")) then
+                    rewritten + ("_externs.py" -> DafnyKernel.PythonExternShim)
+                  else rewritten
+                (DafnyKernel.PythonDefaultPackagePath, withShim)
+            val kernel = DafnyKernel(
+              packagePath = packagePath,
+              files = files,
+              bindings = bindings.toList
+                .sortBy(_._1)
+                .map((n, p) => OperationBinding(n, p))
+            )
+            val candidates = dafny.methods
+              .filter(m => bindings.contains(m.name))
+              .map: m =>
+                m.name -> m.candidates.map(c =>
+                  vowfox.profile.CandidateInput(
+                    c.param,
+                    c.output,
+                    c.field,
+                    c.sampleLength,
+                    c.sampleCharset
                   )
-      yield result
-
-  private def foldVerifiedAndSkeleton(
-      specFile: String,
-      synthOps: List[operation_classification],
-      methods: List[vowfox.dafny.DafnyMethodHeader],
-      verifiedCache: Option[Cache],
-      skeletonCache: Option[Cache],
-      opts: CompileOptions,
-      log: Logger
-  ): IO[Either[ExitStatus, Map[String, FileAssembly.MethodPart]]] =
-    synthOps.foldLeft[IO[Either[ExitStatus, Map[String, FileAssembly.MethodPart]]]](
-      IO.pure(Right(Map.empty))
-    ): (accIO, c) =>
-      accIO.flatMap:
-        case Left(code) => IO.pure(Left(code))
-        case Right(acc) =>
-          val opName = classificationOperationName(c)
-          methods.find(_.name == opName) match
-            case None =>
-              IO.delay(
-                log.error(
-                  s"$specFile: Dafny header missing for synthesised op '$opName'"
                 )
-              ).as(Left(ExitStatus.Translator))
+              .toMap
+            plan.copy(bundle = Some(KernelBundle(kernel, bindings, candidates)))
+
+  private def loadBodies(
+      operations: List[operation_classification],
+      headers: Map[String, vowfox.dafny.DafnyMethodHeader],
+      root: Path,
+      opts: CompileOptions
+  ): IO[Map[String, FileAssembly.MethodPart]] =
+    def open(dir: Path): IO[Option[Cache]] =
+      if Files.isDirectory(dir) then Cache.make(dir).map(Some(_)) else IO.pure(None)
+    def read(
+        cache: Option[Cache],
+        name: String,
+        key: vowfox.synth.CacheKey,
+        outcome: CacheOutcome
+    ): IO[Option[FileAssembly.MethodPart]] =
+      cache.fold(IO.pure(Option.empty[FileAssembly.MethodPart]))(
+        _.lookup(key).map(_.filter(_.outcome == outcome).map(methodPartOf(_, name)))
+      )
+    for
+      verified  <- open(Cache.verifiedRoot(root))
+      skeletons <- if opts.allowSkeletons then open(Cache.skeletonsRoot(root)) else IO.pure(None)
+      bodies <-
+        operations.foldLeft(IO.pure(Map.empty[String, FileAssembly.MethodPart])): (acc, op) =>
+          val name = classificationOperationName(op)
+          headers.get(name) match
+            case None => acc
             case Some(header) =>
               val key = Cache.keyFor(header, opts.synthesisModel, opts.synthesisTemperature)
-              lookupOpBody(
-                specFile,
-                opName,
-                key,
-                verifiedCache,
-                skeletonCache,
-                opts,
-                log
-              ).map:
-                case Right(Some(part)) => Right(acc + (opName -> part))
-                case Right(None)       => Right(acc)
-                case Left(code)        => Left(code)
-
-  private def lookupOpBody(
-      specFile: String,
-      opName: String,
-      key: vowfox.synth.CacheKey,
-      verifiedCache: Option[Cache],
-      skeletonCache: Option[Cache],
-      opts: CompileOptions,
-      log: Logger
-  ): IO[Either[ExitStatus, Option[FileAssembly.MethodPart]]] =
-    val verifiedLookup = verifiedCache match
-      case Some(c) => c.lookup(key)
-      case None    => IO.pure(None)
-    def partialOrError: IO[Either[ExitStatus, Option[FileAssembly.MethodPart]]] =
-      if opts.synthesisPartial then
-        IO.delay(
-          log.warn(
-            s"$specFile: '$opName' has no verified body (--synthesis-partial); emitting a " +
-              "fail-loud stub — testgen records it in _testgen_skips.json and asserts no behavior"
-          )
-        ).as(Right(None))
-      else
-        IO.delay(missingVerifiedBodyError(specFile, opName, opts, log))
-          .as(Left(ExitStatus.Violations))
-    verifiedLookup.flatMap:
-      case Some(entry) if entry.outcome == vowfox.synth.CacheOutcome.Verified =>
-        IO.pure(Right(Some(methodPartOf(entry, opName))))
-      case _ =>
-        if !opts.allowSkeletons then partialOrError
-        else
-          val skeletonLookup = skeletonCache match
-            case Some(c) => c.lookup(key)
-            case None    => IO.pure(None)
-          skeletonLookup.flatMap:
-            case Some(entry) if entry.outcome == CacheOutcome.Skeleton =>
-              IO.delay(
-                log.warn(
-                  s"$specFile: '$opName' falling back to unverified skeleton body " +
-                    "(--allow-skeletons set); the generated handler will halt at runtime " +
-                    "with a Dafny HaltException when invoked"
-                )
-              ).as(Right(Some(methodPartOf(entry, opName))))
-            case _ => partialOrError
+              acc.flatMap: previous =>
+                read(verified, name, key, CacheOutcome.Verified).flatMap:
+                  case Some(body) => IO.pure(previous.updated(name, body))
+                  case None =>
+                    read(skeletons, name, key, CacheOutcome.Skeleton).map(_.fold(previous)(body =>
+                      previous.updated(name, body)
+                    ))
+    yield bodies
 
   // The verifier checked body and helper declarations spliced together, so the
   // kernel assembly must splice the same pair; the helpers live only in the

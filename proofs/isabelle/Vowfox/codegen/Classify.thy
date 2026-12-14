@@ -198,7 +198,11 @@ fun scalarRhsOf :: "String.literal \<Rightarrow> expr \<Rightarrow> scalar_rhs o
       | _ \<Rightarrow> None)"
 | "scalarRhsOf n (UnaryOpF op e _) =
      (case op of
-        UNegate \<Rightarrow> (case e of IntLitF k _ \<Rightarrow> Some (SrLit (- k)) | _ \<Rightarrow> None)
+        UNegate \<Rightarrow>
+          (case scalarRhsOf n e of
+             Some (SrLit k) \<Rightarrow> Some (SrLit (- k))
+           | Some a \<Rightarrow> Some (SrSub (SrLit 0) a)
+           | None \<Rightarrow> None)
       | _ \<Rightarrow> None)"
 | "scalarRhsOf n (BinaryOpF op l r _) =
      (case (scalarRhsOf n l, scalarRhsOf n r) of
@@ -259,6 +263,24 @@ fun scalarLitOf :: "expr \<Rightarrow> int option" where
       | _ \<Rightarrow> None)"
 | "scalarLitOf _ = None"
 
+fun reverseScalarCmp :: "scalar_cmp \<Rightarrow> scalar_cmp" where
+  "reverseScalarCmp ScGt = ScLt"
+| "reverseScalarCmp ScGe = ScLe"
+| "reverseScalarCmp ScLt = ScGt"
+| "reverseScalarCmp ScLe = ScGe"
+| "reverseScalarCmp ScEq = ScEq"
+| "reverseScalarCmp ScNeq = ScNeq"
+
+lemma reverseScalarCmp_twice: "reverseScalarCmp (reverseScalarCmp c) = c"
+  by (cases c) simp_all
+
+fun scalarComparison ::
+  "String.literal list \<Rightarrow> scalar_cmp \<Rightarrow> expr \<Rightarrow> expr \<Rightarrow> scalar_guard option"
+where
+  "scalarComparison scalars c (IdentifierF n _) r =
+     (if n \<in> set scalars then map_option (SgCmp n c) (scalarLitOf r) else None)"
+| "scalarComparison _ _ _ _ = None"
+
 fun scalarGuardOf ::
   "String.literal list \<Rightarrow> expr \<Rightarrow> scalar_guard option"
 where
@@ -267,12 +289,9 @@ where
      (case scalarCmpOf op of
         None \<Rightarrow> None
       | Some c \<Rightarrow>
-          (case l of
-             IdentifierF n _ \<Rightarrow>
-               (if n \<in> set scalars
-                then map_option (SgCmp n c) (scalarLitOf r)
-                else None)
-           | _ \<Rightarrow> None))"
+          (case scalarComparison scalars c l r of
+             Some g \<Rightarrow> Some g
+           | None \<Rightarrow> scalarComparison scalars (reverseScalarCmp c) r l))"
 | "scalarGuardOf _ _ = None"
 
 definition isScalarUpdateClause ::
