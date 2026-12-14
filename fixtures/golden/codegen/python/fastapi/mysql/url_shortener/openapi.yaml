@@ -91,7 +91,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/HTTPValidationError'
     delete:
       operationId: delete
       summary: Delete
@@ -120,7 +120,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: '#/components/schemas/HTTPValidationError'
   /health:
     get:
       operationId: infra_health_check
@@ -273,9 +273,104 @@ paths:
           content:
             application/json:
               schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '400':
+          description: Unable to decode the request body (e.g. invalid UTF-8)
+          content:
+            application/json:
+              schema:
                 $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
+    HTTPValidationError:
+      type:
+      - object
+      required:
+      - detail
+      properties:
+        detail:
+          type:
+          - array
+          items:
+            type:
+            - object
+            required:
+            - loc
+            - msg
+            - type
+            properties:
+              loc:
+                type:
+                - array
+                items:
+                  type:
+                  - string
+                  - integer
+              msg:
+                type:
+                - string
+              type:
+                type:
+                - string
+    UrlMappingRead:
+      type:
+      - object
+      required:
+      - id
+      - code
+      - url
+      - created_at
+      - click_count
+      properties:
+        url:
+          type:
+          - string
+          minLength: 1
+        code:
+          type:
+          - string
+          minLength: 6
+          pattern: ^[a-zA-Z0-9]+$
+        created_at:
+          type:
+          - string
+          format: date-time
+        click_count:
+          type:
+          - integer
+          minimum: 0.0
+          maximum: 2.147483647E9
+        id:
+          type:
+          - integer
+      description: Read view for UrlMapping
+    UrlMappingUpdate:
+      type:
+      - object
+      properties:
+        code:
+          type:
+          - string
+          - 'null'
+          minLength: 6
+          pattern: ^[a-zA-Z0-9]+$
+        url:
+          type:
+          - string
+          - 'null'
+          minLength: 1
+        created_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        click_count:
+          type:
+          - integer
+          - 'null'
+          minimum: 0.0
+          maximum: 2.147483647E9
+      description: Update payload for UrlMapping
     ErrorResponse:
       type:
       - object
@@ -313,64 +408,8 @@ components:
           type:
           - integer
           minimum: 0.0
+          maximum: 2.147483647E9
       description: Create payload for UrlMapping
-    UrlMappingRead:
-      type:
-      - object
-      required:
-      - id
-      - code
-      - url
-      - created_at
-      - click_count
-      properties:
-        url:
-          type:
-          - string
-          minLength: 1
-        code:
-          type:
-          - string
-          minLength: 6
-          pattern: ^[a-zA-Z0-9]+$
-        created_at:
-          type:
-          - string
-          format: date-time
-        click_count:
-          type:
-          - integer
-          minimum: 0.0
-        id:
-          type:
-          - integer
-      description: Read view for UrlMapping
-    UrlMappingUpdate:
-      type:
-      - object
-      properties:
-        code:
-          type:
-          - string
-          - 'null'
-          minLength: 6
-          pattern: ^[a-zA-Z0-9]+$
-        url:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-        created_at:
-          type:
-          - string
-          - 'null'
-          format: date-time
-        click_count:
-          type:
-          - integer
-          - 'null'
-          minimum: 0.0
-      description: Update payload for UrlMapping
   securitySchemes:
     AdminBearer:
       type: http
