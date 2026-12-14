@@ -50,6 +50,7 @@ object Validate:
     ConventionProperty(Idempotency.property, Set(ConventionTarget.Operation), false),
     ConventionProperty("http_path", Set(ConventionTarget.Operation), false),
     ConventionProperty("http_status_success", Set(ConventionTarget.Operation), false),
+    ConventionProperty(GuardStatus.property, Set(ConventionTarget.Operation), true),
     ConventionProperty("http_header", Set(ConventionTarget.Operation), true),
     ConventionProperty("db_table", Set(ConventionTarget.Entity), false),
     ConventionProperty("db_timestamps", Set(ConventionTarget.Entity), false),
@@ -287,6 +288,7 @@ object Validate:
                   s"$propName is an operation property and does not take a qualifier",
                   diagnostics
                 )
+              GuardStatus.error(rule).foreach(msg => err(rule, msg, diagnostics))
               validateIrContext(rule, ir, diagnostics)
 
         detectEntityFieldCollisions(rules, ir, diagnostics)
@@ -308,7 +310,7 @@ object Validate:
           rule
         )}.http_method — expected one of GET, POST, PUT, PATCH, DELETE, got "$v""""
     case HttpStatusOutOfRange(v) =>
-      s"invalid value for ${cvrTarget(rule)}.http_status_success — expected integer between 100 and 599, got $v"
+      s"invalid value for ${cvrTarget(rule)}.${cvrProperty(rule)} — expected integer between 100 and 599, got $v"
     case _: HttpPathMissingSlash =>
       s"invalid value for ${cvrTarget(rule)}.http_path — path must start with '/'"
     case BadTestStrategy(v) =>
@@ -321,6 +323,8 @@ object Validate:
         )}.strategy — expected "module:symbol" (e.g., "tests.strategies_user:valid_url"), got "$v""""
 
   private def qualifierMissingMsg(rule: convention_rule): String = cvrProperty(rule) match
+    case GuardStatus.property =>
+      s"""${cvrTarget(rule)}.http_status_failure requires a "missing" or "conflict" qualifier"""
     case "http_header" =>
       s"""${cvrTarget(
           rule

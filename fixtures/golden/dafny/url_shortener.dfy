@@ -103,6 +103,11 @@ method Shorten(st: ServiceState, url: LongURL, cand_code: ShortCode) returns (co
   // YOUR CODE HERE
 }
 
+predicate HasKeysResolve(st: ServiceState, code: ShortCode)
+  reads st
+{
+  code in st.store
+}
 predicate RequiresResolve(st: ServiceState, code: ShortCode)
   reads st
 {
@@ -123,6 +128,11 @@ method Resolve(st: ServiceState, code: ShortCode) returns (url: LongURL)
   // YOUR CODE HERE
 }
 
+predicate HasKeysDelete(st: ServiceState, code: ShortCode)
+  reads st
+{
+  code in st.store
+}
 predicate RequiresDelete(st: ServiceState, code: ShortCode)
   reads st
 {

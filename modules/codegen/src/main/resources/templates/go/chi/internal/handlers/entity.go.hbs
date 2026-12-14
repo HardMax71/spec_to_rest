@@ -15,7 +15,7 @@ func (h *{{../entity.entity.modelClassName}}Handler) {{handlerName}}(w http.Resp
 {{#each pathParams}}{{#if isInt}}	{{goName}}Str := chi.URLParam(r, "{{name}}")
 	{{goName}}, {{goName}}Err := strconv.ParseInt({{goName}}Str, 10, 64)
 	if {{goName}}Err != nil {
-		writeError(w, http.StatusBadRequest, "invalid path parameter: {{name}}")
+		writeError(w, http.StatusUnprocessableEntity, "invalid path parameter")
 		return
 	}
 {{else}}	{{goName}} := chi.URLParam(r, "{{name}}")
@@ -34,8 +34,14 @@ func (h *{{../entity.entity.modelClassName}}Handler) {{handlerName}}(w http.Resp
 {{else}}	result, err := h.svc.{{serviceMethod}}(r.Context(){{#if kernelHandlerArgs}}, {{kernelHandlerArgs}}{{/if}})
 {{/if}}
 	if err != nil {
+{{#if requiresKey}}
+		if errors.Is(err, services.ErrNotFound) {
+			writeError(w, {{missingStatus}}, "not found")
+			return
+		}
+{{/if}}
 		if errors.Is(err, services.ErrKernelPrecondition) {
-			writeError(w, {{kernelGuardStatus}}, "{{kernelGuardDetail}}")
+			writeError(w, {{conflictStatus}}, "precondition failed")
 			return
 		}
 		if errors.Is(err, services.ErrInvalidInput) {
@@ -43,7 +49,7 @@ func (h *{{../entity.entity.modelClassName}}Handler) {{handlerName}}(w http.Resp
 			return
 		}
 		if errors.Is(err, services.ErrKernelStateInvariant) {
-			writeError(w, {{kernelGuardStatus}}, "{{kernelGuardDetail}}")
+			writeError(w, {{conflictStatus}}, "precondition failed")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -61,7 +67,7 @@ func (h *{{../entity.entity.modelClassName}}Handler) {{handlerName}}(w http.Resp
 {{/if}}{{#if (eq routeKind "read")}}	result, err := h.svc.{{serviceMethod}}(r.Context(), {{serviceCallArgs}})
 	if err != nil {
 		if errors.Is(err, services.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
+			writeError(w, {{#if (eq missingStatus 404)}}http.StatusNotFound{{else}}{{missingStatus}}{{/if}}, "not found")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -81,14 +87,14 @@ func (h *{{../entity.entity.modelClassName}}Handler) {{handlerName}}(w http.Resp
 		return
 	}
 	if !ok {
-		writeError(w, http.StatusNotFound, "not found")
+		writeError(w, {{#if (eq missingStatus 404)}}http.StatusNotFound{{else}}{{missingStatus}}{{/if}}, "not found")
 		return
 	}
 	w.WriteHeader({{successStatus}})
 {{/if}}{{#if (eq routeKind "redirect")}}	result, err := h.svc.{{serviceMethod}}(r.Context(), {{serviceCallArgs}})
 	if err != nil {
 		if errors.Is(err, services.ErrNotFound) {
-			writeError(w, http.StatusNotFound, "not found")
+			writeError(w, {{#if (eq missingStatus 404)}}http.StatusNotFound{{else}}{{missingStatus}}{{/if}}, "not found")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())

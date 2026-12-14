@@ -40,6 +40,8 @@ async def run_once(
     operation: str,
     result_type: type[T],
     invoke: Callable[[], Awaitable[T]],
+    *,
+    missing_status: int = 404,
 ) -> T:
     adapter = TypeAdapter(result_type)
     async with session.begin():
@@ -69,7 +71,7 @@ async def run_once(
 
         result = await invoke()
         if result is False:
-            raise HTTPException(status_code=404, detail="not found")
+            raise HTTPException(status_code=missing_status, detail="not found")
         if key is not None:
             encoded = adapter.dump_json(result).decode("utf-8")
             await session.execute(_STORE, {"scope": scope, "reply": encoded})
