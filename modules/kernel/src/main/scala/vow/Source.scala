@@ -23,6 +23,8 @@ object Source:
       alternative: Option[Action],
       expectation: Boolean
   )
+  final case class Entry(input: Pattern, expected: Option[Action])
+  final case class Trace(initial: Option[Pattern], entries: List[Entry])
   final case class Block(state: Pattern, handlers: List[Handler])
   enum Group(val label: String) derives CanEqual:
     case State   extends Group("state")
@@ -52,5 +54,6 @@ object Source:
       start: Handler,
       blocks: List[Block],
       fallback: Name,
+      examples: List[(Name, Trace)],
       digest: String
   )

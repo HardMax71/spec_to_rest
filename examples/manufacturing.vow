@@ -25,3 +25,17 @@ process Order by OrderId {
   }
   otherwise reject OutOfOrder
 }
+
+expect RevisedDrawing {
+  Engineer.Issue(drawing = @A12, revision = 2) -> Awaiting(drawing = @A12, revision = 2)
+  Engineer.Amend(revision = 3) -> Awaiting(drawing = @A12, revision = 3)
+  Supervisor.Release(drawing = @A12, revision = 2) -> reject WrongDrawing
+  Supervisor.Release(drawing = @B12, revision = 3) -> reject WrongDrawing
+  Supervisor.Release(drawing = @A12, revision = 3)
+    -> Queued emit Machine.Queue(drawing = @A12, revision = 3)
+}
+
+expect AlreadyQueued {
+  in Queued
+  Supervisor.Release(drawing = @A12, revision = 3) -> reject OutOfOrder
+}

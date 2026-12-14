@@ -25,8 +25,11 @@ object Resolve:
       val resolver = new Resolver(layout)
       val first    = resolver.handler(None, file.start)
       val later    = file.blocks.traverse(resolver.block)
-      (first, later).mapN((start, rest) => (layout, start :: rest.flatten))
-    (edition, version, compiled).mapN { case (_, v, (layout, rules)) =>
+      val examples =
+        file.examples.traverse((name, trace) => Scenario.resolve(layout, Some(name), trace))
+      (first, later, unique(file.examples.map(_._1)), examples).mapN: (start, rest, _, cases) =>
+        (layout, start :: rest.flatten, cases)
+    (edition, version, compiled).mapN { case (_, v, (layout, rules, scenarios)) =>
       val sources = file.ports.filter(_.input).flatMap(p =>
         p.variants.map(s => (p.name.text + "." + s.name.text) -> s.name)
       ).toMap
@@ -39,6 +42,7 @@ object Resolve:
         sources,
         file.fallback.text,
         file.fallback.at,
+        scenarios,
         file.digest
       )
     }.toEither.leftMap(_.toChain.toList)
@@ -101,7 +105,7 @@ object Resolve:
     (key, variants(file.states), channels(true), channels(false)).mapN(Schema(_, domains, _, _, _))
 
   final private[vow] class Resolver(layout: Schema):
-    private def matchFields(
+    private[vow] def matchFields(
         pattern: Source.Pattern,
         options: List[Shape],
         kind: String
@@ -210,17 +214,20 @@ object Resolve:
             n.error("V110", s"Expected $expected, found $actual in '${n.text}'.")
           )
         case None if n.text.headOption.exists(_.isDigit) =>
-          number(n).andThen: value =>
-            layout.domains.get(expected) match
-              case Some(Domain.Range(lo, hi)) =>
-                Validated.condNec(
-                  lo <= value && value <= hi,
-                  Atom.Number(value),
-                  n.error("V111", s"$value is outside $expected ($lo..$hi).")
-                )
-              case _ => n.error("V112", s"A number cannot provide a $expected key.").invalidNec
+          literal(n, expected).map(Atom.Number.apply)
         case _ => n.error(
             "V113",
             s"Unknown field '${n.text}'.",
             "Bound here: " + env.keys.toList.sorted.mkString(", ")
           ).invalidNec
+
+    private[vow] def literal(n: Name, expected: String): Checked[Int] =
+      number(n).andThen: value =>
+        layout.domains.get(expected) match
+          case Some(Domain.Range(lo, hi)) =>
+            Validated.condNec(
+              lo <= value && value <= hi,
+              value,
+              n.error("V111", s"$value is outside $expected ($lo..$hi).")
+            )
+          case _ => n.error("V112", s"A number cannot provide a $expected key.").invalidNec

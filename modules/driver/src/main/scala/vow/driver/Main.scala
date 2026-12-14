@@ -24,6 +24,12 @@ object Main extends IOApp:
         Opts.subcommand("inspect", "Show types, routes and the source hash without verification.") {
           source.map(Driver.inspect)
         }
+      val replay = Opts.subcommand(
+        "run",
+        "Simulate named examples or a local history without sending requests."
+      ) {
+        (source, Opts.argument[String]("events.trace").orNone, budget).mapN(Driver.run)
+      }
       val check = Opts.subcommand("check", "Check a process and its expectations.") {
         (source, budget).mapN(Driver.check)
       }
@@ -47,7 +53,7 @@ object Main extends IOApp:
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
-      inspect.orElse(check).orElse(diff).orElse(build).orElse(tests).orElse(migrate)
+      inspect.orElse(check).orElse(replay).orElse(diff).orElse(build).orElse(tests).orElse(migrate)
     }
 
   private[driver] def execute(args: List[String]): IO[Response] =

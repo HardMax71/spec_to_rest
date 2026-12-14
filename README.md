@@ -39,6 +39,28 @@ expect Carrier.Accepted(revision as reply) when reply == revision
 
 Try adding `and places == 1` to the matching `on Carrier.Accepted` guard in that state. Leave `expect` unchanged. Checking now fails with `V204` and a two-place counterexample. An expectation checks the decision independently. It never handles a message itself.
 
+## Replay a case
+
+A drawing was revised after a supervisor approved it. Does that approval still release work? Run the [manufacturing examples](examples/manufacturing.vow) to see each decision and the line that selected it.
+
+```sh
+./vow run examples/manufacturing.vow
+```
+
+The `RevisedDrawing` example tries a stale revision and the wrong drawing before sending a matching approval. Both refusals leave the same work pending. The third approval produces one request.
+
+```text
+5. Awaiting(drawing=@A12, revision=3) / Supervisor.Release(drawing=@A12, revision=3) -> Queued emit Machine.Queue(drawing=@A12, revision=3) | on line 18
+```
+
+You can also try a sequence without changing the process. This [refund history](examples/refunds.trace) starts from a saved case, requests a payment and then repeats the approval.
+
+```sh
+./vow run examples/refunds.vow examples/refunds.trace
+```
+
+`run` simulates decisions in memory. It never sends requests. To protect a case on every build, save it as a [named example](LANGUAGE.md#named-examples-and-event-histories) after the process. A change to a previous example's outcome fails `diff` even if someone deletes the example.
+
 ## Upgrade cases already in progress
 
 The library adds renewals. Yesterday's loans still have a book and a loan period. What should the renewal count be? A return might already be waiting in a queue, or the library might have accepted it and asked staff to put the book back.

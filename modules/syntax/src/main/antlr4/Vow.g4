@@ -1,6 +1,10 @@
 grammar Vow;
 
-unit: 'edition' edition=NAT 'module' path 'version' revision=NAT declaration* process EOF;
+unit: 'edition' edition=NAT 'module' path 'version' revision=NAT declaration* process example* EOF;
+example: 'expect' NAME '{' trace '}';
+events: trace EOF;
+trace: ('in' value)? entry+;
+entry: effect ('->' result)?;
 migration: 'edition' edition=NAT 'module' path 'version' previous=NAT '->' current=NAT
            'process' name=NAME '{' mapping* '}' EOF;
 mapping: 'state' pattern '->' value
@@ -27,7 +31,9 @@ result: 'reject' NAME | move;
 move: value ('emit' effect)*;
 effect: NAME '.' value;
 value: NAME ('(' argument (',' argument)* ')')?;
-argument: LOCAL ('=' atom)?;
+argument: LOCAL ('=' (atom | SYMBOL))?;
+
+SYMBOL: '@' [A-Za-z0-9]+;
 
 OP: '==' | '!=' | '<' | '<=' | '>' | '>=';
 NAME: [A-Z][A-Za-z0-9]*;

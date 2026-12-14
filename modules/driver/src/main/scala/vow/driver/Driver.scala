@@ -11,6 +11,7 @@ import vow.Problem
 import vow.Resolve
 import vow.ScalaChecks
 import vow.ScalaTarget
+import vow.Scenario
 import vow.Verify
 import vow.syntax.Parser
 
@@ -29,7 +30,8 @@ object Driver:
     def failure(issues: List[Problem]): Response =
       val lines = text.linesIterator.toVector
       val status =
-        if issues.forall(p => Set("V202", "V206", "V301", "V304").contains(p.code)) then 3 else 1
+        if issues.forall(p => Set("V202", "V206", "V207", "V301", "V304").contains(p.code)) then 3
+        else 1
       val details = issues.sortBy(p => (p.at.line, p.at.column)).map: p =>
         val line   = lines.lift(p.at.line - 1).getOrElse("").replace('\t', ' ')
         val start  = (p.at.column - 70).max(0).min(line.length)
@@ -51,6 +53,17 @@ object Driver:
   def inspect(path: String): IO[Response] =
     read(path).map(_.typed.fold(identity, plan => Response(0, Inspect(plan))))
 
+  def run(path: String, events: Option[String], budget: Int): IO[Response] =
+    (read(path), events.traverse(read)).parMapN: (input, file) =>
+      val result =
+        for
+          verified <- input.checked(budget)
+          _        <- Either.cond(verified.proved, (), input.failure(verified.unresolved))
+          trace    <- file.traverse(f => Parser.events(f.text).leftMap(f.failure))
+          log      <- Scenario.run(verified, trace, budget).leftMap(file.getOrElse(input).failure)
+        yield Response(0, log)
+      result.merge
+
   def check(path: String, budget: Int): IO[Response] =
     read(path).map: input =>
       input.checked(budget).fold(
@@ -60,9 +73,11 @@ object Driver:
           else
             val p      = checked.plan
             val claims = p.rules.count(_.expectation)
+            val examples =
+              if p.scenarios.isEmpty then "" else s" | ${p.scenarios.size} named examples"
             Response(
               0,
-              s"OK ${p.module.text} v${p.version} | $claims expectations | ${checked.examined} representative inputs | all typed handler cases"
+              s"OK ${p.module.text} v${p.version} | $claims expectations$examples | ${checked.examined} representative inputs | all typed handler cases"
             )
       )
 

@@ -45,12 +45,42 @@ A matching move returns the next state and zero or more `emit` requests in writt
 
 An `expect` clause uses the same patterns and guard syntax. For **every** matching combination of fields, the selected outcome must match its state, requests in order, and rejection reason. An impossible guard is an error. Add expectations for both required work and forbidden work. A check cannot discover a business requirement that nobody supplied.
 
+## Named examples and event histories
+
+A handler's `expect` states a rule for every matching input. A named `expect` after the process records a concrete sequence for one case. Here the approval is delivered twice. The second delivery must leave the case closed to further payments.
+
+```text
+expect RepeatedApproval {
+  in Review(amount = 5000)
+  Manager.Approve -> Requested emit Refunds.Pay(amount = 5000)
+  Manager.Approve -> reject OutOfOrder
+}
+```
+
+This example uses [the returns process](examples/refunds.vow). Example names must be unique within the file. Start from a fresh case by omitting `in`, or supply a fully populated state with `in`. Each example starts independently.
+
+- Supply every field by name. Use an integer within its declared range or a symbolic key such as `@A12`. Keys contain one or more ASCII letters or digits after `@`. Reusing the same key of a given type refers to the same identity within the example. Choose fictional values since the compiler prints them in diagnostics and embeds them in generated tests.
+- Give every event an answer after `->`. A move states the complete next state and all requested work in order. A rejection names the reason, keeps the state and requests nothing.
+- `vow check` replays each named example. Error `V208` identifies the first failing step in each example and shows both answers. `vow build` includes the examples in the generated tests. `vow diff` replays the prior examples against a candidate and reports added, edited or removed examples for review.
+
+For exploration, pass a separate [event history](examples/refunds.trace) to `vow run`. Use the same body without the `expect Name` header and braces. Answers are optional in a history. Leave one out to see what the current decision would do.
+
+```text
+in Pending(amount = 5000, limit = 5000)
+Inspector.Passed
+Manager.Approve -> Requested emit Refunds.Pay(amount = 5000)
+Manager.Approve -> reject OutOfOrder
+```
+
+The output shows the prior state, event, result and handler line. `else` points to the handler whose guard failed. `otherwise` means no handler selected an answer. The compiler never delivers the requests or persists state. External histories only affect that run. Use the same process revision as the saved data.
+
 ## Running the compiler
 
 | Command | Behavior |
 | --- | --- |
 | `vow inspect file.vow` | Resolve types and show fields, handlers, expectations and default coverage without enumerating inputs. |
-| `vow check file.vow` | Parse, resolve types, check handlers and verify expectations. |
+| `vow check file.vow` | Parse, resolve types, check handlers and verify expectations and named examples. |
+| `vow run file.vow [events.trace]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
 | `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
@@ -58,7 +88,7 @@ An `expect` clause uses the same patterns and guard syntax. For **every** matchi
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
 
-Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. The budget counts cases, not seconds.
+Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 
 Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
 
@@ -119,7 +149,7 @@ Each decision exposes its source file's SHA-256 digest in `sourceHash`. Compare 
 
 The migration suite also needs the new `LoanDecision.scala`. It checks both version numbers, verifies the converted records and replays old decisions. All suites check the target decision's version and verification label. A mismatch fails the run. Use a separate output directory per version.
 
-The decision test budget includes all representative inputs from `check` and one input per state and event pair handled solely by the default rejection. Migration tests count the inputs from the comparison, one replay per skipped default pair, two case keys and each distinct record tested directly. See [how records are chosen](VERIFICATION.md#checking-generated-code).
+The decision test budget includes every named step, all representative inputs from `check` and one input per state and event pair handled solely by the default rejection. Migration tests count the old named steps, the inputs from the comparison, one replay per skipped default pair, two case keys and each distinct record tested directly. See [how records are chosen](VERIFICATION.md#checking-generated-code).
 
 If generation exceeds `--budget`, the command reports `V206` with exit status 3 and leaves earlier files in place. The compiler stages both files before replacing either one. Each replacement is atomic individually. After an interrupted write, rerun the command before using the pair.
 

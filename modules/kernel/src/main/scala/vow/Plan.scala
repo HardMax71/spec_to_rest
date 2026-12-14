@@ -68,6 +68,7 @@ final class Plan private[vow] (
     val sources: Map[String, Name],
     val fallback: String,
     val fallbackAt: Position,
+    private[vow] val scenarios: List[Scenario],
     val digest: String
 ):
   private val byRoute = rules.groupBy(_.route)

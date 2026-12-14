@@ -63,4 +63,27 @@ lemma migrate_replay:
     (state (fst (replay old s es)), map answer (snd (replay old s es)))"
   by (induction es arbitrary: s) (simp_all add: step Let_def)
 
+
+primrec visited ::
+  "('s \<Rightarrow> 'e \<Rightarrow> 's \<times> 'a) \<Rightarrow> 's \<Rightarrow> 'e list \<Rightarrow> ('s \<times> 'e) set"
+where
+  "visited step s [] = {}"
+| "visited step s (e # es) = insert (s, e) (visited step (fst (step s e)) es)"
+
+lemma example_replay:
+  assumes "\<And>u e. (u, e) \<in> visited reference s es \<Longrightarrow> candidate u e = reference u e"
+  shows "replay candidate s es = replay reference s es"
+  using assms
+proof (induction es arbitrary: s)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons e es)
+  have here: "candidate s e = reference s e" by (rule Cons.prems) simp
+  have rest: "replay candidate (fst (reference s e)) es =
+              replay reference (fst (reference s e)) es"
+    by (rule Cons.IH, rule Cons.prems) simp
+  show ?case by (simp add: here rest Let_def)
+qed
+
 end

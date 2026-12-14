@@ -29,6 +29,9 @@ object Inspect:
       "Rules and expectations have not been verified. Run vow check.",
       ""
     )
+    val examples = plan.scenarios.flatMap(s =>
+      s.name.map(n => s"expect ${n.text} | ${s.steps.size} steps | line ${n.at.line}")
+    )
     val footer = List(
       s"otherwise reject ${plan.fallback} | line ${plan.fallbackAt.line} | $automatic pairs without a handler"
     )
@@ -39,4 +42,4 @@ object Inspect:
       declarations("sink", schema.requests) ++ List(
         "",
         "State / event"
-      ) ++ lines ++ unused ++ footer).mkString("\n")
+      ) ++ lines ++ unused ++ footer ++ examples).mkString("\n")

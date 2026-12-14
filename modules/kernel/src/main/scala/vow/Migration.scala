@@ -36,7 +36,7 @@ object Migration:
                "Raise --budget first."
              ))
            )
-      mapping <- new Builder(prior, current, spec).resolve.toEither.leftMap(_.toChain.toList)
+      mapping <- new Builder(old, current, spec).resolve.toEither.leftMap(_.toChain.toList)
       report  <- Compare.migrated(mapping, budget).leftMap(p => List(p.copy(at = spec.module.at)))
     yield new Result(report, mapping, spec.module)
 
@@ -83,7 +83,8 @@ object Migration:
       case (Domain.Range(lo, hi), Domain.Range(low, high)) => low <= lo && hi <= high
       case _                                               => false
 
-  final private class Builder(old: Plan, next: Plan, spec: Source.Migration):
+  final private class Builder(checked: Verify.Checked, next: Plan, spec: Source.Migration):
+    private val old      = checked.plan
     private val from     = old.schema
     private val to       = next.schema
     private val resolver = new Resolve.Resolver(to)
@@ -93,7 +94,7 @@ object Migration:
         group(Group.State, from.states, to.states),
         group(Group.Input, from.inputs, to.inputs),
         group(Group.Request, from.requests, to.requests)
-      ).mapN(new Migration(old, next, spec.digest, _, _, _))
+      ).mapN(new Migration(checked, next, spec.digest, _, _, _))
 
     private def group(
         role: Group,
@@ -153,13 +154,15 @@ object Migration:
           )
 
 final class Migration private (
-    private[vow] val old: Plan,
+    private[vow] val previous: Verify.Checked,
     private[vow] val next: Plan,
     private[vow] val digest: String,
     private[vow] val states: Map[Shape, Construct],
     private[vow] val inputs: Map[Shape, Construct],
     private[vow] val requests: Map[Shape, Construct]
 ):
+  private[vow] val old: Plan = previous.plan
+
   private[vow] def constants: List[Int] =
     List(states, inputs, requests).flatMap(_.valuesIterator.flatMap(_.args.collect {
       case Atom.Number(n) => n

@@ -7,7 +7,7 @@ object ScalaChecks:
     val plan = checked.plan
     val inputs =
       new Examples.Inputs(plan.schema, plan.rules.map(_.route).toSet, Examples.pivots(plan))
-    val total = checked.examined + inputs.defaults
+    val total = checked.examined + inputs.defaults + checked.runs.map(_.decisions.size.toLong).sum
     if !checked.proved then Left(checked.unresolved)
     else if total > budget then
       Left(List(plan.module.error(
@@ -21,26 +21,40 @@ object ScalaChecks:
       val examples = inputs.testCases.map: cell =>
         val data = suite.current
         s"    expect(${data.state(cell)}, ${data.record("Event", cell.input)}, ${suite.expected(cell.decide(plan))})"
+      val named = checked.runs.iterator.flatMap: run =>
+        val data = new suite.Data(plan.schema, suite.decision, "D", run.keys)
+        run.decisions.iterator.zipWithIndex.map: (step, index) =>
+          val previous = data.state(step.cell)
+          val event    = data.record("Event", step.cell.input)
+          val result   = suite.expected(step.outcome, data)
+          s"""    expect($previous, $event, $result, " | ${run.label} step ${index + 1}")"""
       val helper =
-        s"""  private def expect(previous: Option[D.State], input: D.Event, expected: D.Decision): Unit =
+        s"""  private def expect(previous: Option[D.State], input: D.Event, expected: D.Decision, example: String = ""): Unit =
            |    val actual = D.decide(previous, input)
            |    if actual != expected then
-           |      sys.error(s"$label | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
-      Right(suite.render(suite.decision, s"$total decision", examples, helper))
+           |      sys.error(s"$label$$example | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
+      Right(suite.render(suite.decision, s"$total decision", examples ++ named, helper))
 
   final private[vow] class Suite(plan: Plan, label: String):
     val decision       = plan.process + "Decision"
     private val values = mutable.LinkedHashMap.empty[String, String]
 
-    final class Data(schema: Schema, name: String, alias: String):
+    final class Data(
+        schema: Schema,
+        name: String,
+        alias: String,
+        keys: Vector[String] = Vector.empty
+    ):
       private val names = new ScalaTarget.Names(schema, name)
 
       def scalar(kind: String, value: Int): String =
-        val id = s"v_${alias}_${kind}_$value"
+        val key    = if schema.domains(kind) == Domain.Key then keys.lift(value) else None
+        val suffix = key.fold(value.toString)(s => "key_" + s.drop(1))
+        val id     = s"v_${alias}_${kind}_$suffix"
         val _ = values.getOrElseUpdate(
           id, {
             val raw = schema.domains(kind) match
-              case Domain.Key         => s"\"@$kind$value\""
+              case Domain.Key         => "\"" + key.getOrElse(s"@$kind$value") + "\""
               case Domain.Range(_, _) => value.toString
             val make    = s"$alias.${names.typeName(kind)}($raw).filter(_ == $raw)"
             val failure = s"$label did not preserve $alias.$kind sample $value"
@@ -60,12 +74,12 @@ object ScalaChecks:
 
     val current = new Data(plan.schema, decision, "D")
 
-    def expected(result: Outcome): String =
+    def expected(result: Outcome, data: Data = current): String =
       result match
         case Outcome.Reject(reason) => s"""D.Decision.Reject("$reason")"""
         case Outcome.Commit(next, effects) =>
-          val requests = effects.map(current.record("Request", _)).mkString("List(", ", ", ")")
-          s"D.Decision.Commit(${current.record("State", next)}, $requests)"
+          val requests = effects.map(data.record("Request", _)).mkString("List(", ", ", ")")
+          s"D.Decision.Commit(${data.record("State", next)}, $requests)"
 
     def render(
         module: String,

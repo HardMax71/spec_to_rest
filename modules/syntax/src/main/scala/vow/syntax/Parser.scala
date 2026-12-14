@@ -27,6 +27,14 @@ object Parser:
   def parse(text: String): Either[List[Problem], Source.File] =
     decode(text)(_.unit())(read(_, digest(text)))
 
+  def events(text: String): Either[List[Problem], Source.Trace] =
+    decode(text, eventsOnly = true)(_.events())(tree => trace(tree.trace()))
+
+  private def trace(tree: VowParser.TraceContext): Source.Trace =
+    val entries = tree.entry().asScala.toList.map: step =>
+      Source.Entry(effect(step.effect()), Option(step.result()).map(result))
+    Source.Trace(Option(tree.value()).map(value), entries)
+
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>
       val mappings = tree.mapping().asScala.toList.map: rule =>
@@ -47,8 +55,10 @@ object Parser:
         digest(text)
       )
 
-  private def decode[A, B](text: String)(parseTree: VowParser => A)(build: A => B)
-      : Either[List[Problem], B] =
+  private def decode[A, B](
+      text: String,
+      eventsOnly: Boolean = false
+  )(parseTree: VowParser => A)(build: A => B): Either[List[Problem], B] =
     val errors = List.newBuilder[Problem]
     val listener = new BaseErrorListener:
       override def syntaxError(
@@ -60,7 +70,9 @@ object Parser:
           e: RecognitionException
       ): Unit =
         val hint =
-          if msg.contains("otherwise") then "Declare an explicit 'otherwise reject Reason'."
+          if eventsOnly then
+            "Use an optional 'in State(...)' followed by one or more Port.Event(...) entries."
+          else if msg.contains("otherwise") then "Declare an explicit 'otherwise reject Reason'."
           else if line == 1 then "Start with 'edition 1' and a versioned module."
           else "Check the spelling and delimiters around this token."
         val _ = errors += Problem("V001", Position(line, column + 1), msg, hint)
@@ -107,6 +119,7 @@ object Parser:
       Source.Handler(incoming(p.incoming()), Nil, move(p.move()), None, false),
       blocks,
       name(p.fallback),
+      tree.example().asScala.toList.map(e => name(e.NAME().getSymbol) -> trace(e.trace())),
       hash
     )
 
@@ -148,5 +161,6 @@ object Parser:
 
   private def value(v: VowParser.ValueContext): Source.Pattern =
     val entries = v.argument().asScala.toList.map: a =>
-      name(a.getStart) -> name(Option(a.atom()).fold(a.getStart)(_.getStart))
+      val selected = Option(a.SYMBOL()).map(_.getSymbol).orElse(Option(a.atom()).map(_.getStart))
+      name(a.getStart) -> name(selected.getOrElse(a.getStart))
     Source.Pattern(name(v.getStart), entries)

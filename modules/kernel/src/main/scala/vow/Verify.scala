@@ -6,7 +6,8 @@ object Verify:
   final class Checked private[Verify] (
       val plan: Plan,
       val examined: Int,
-      val unresolved: List[Problem]
+      val unresolved: List[Problem],
+      private[vow] val runs: List[Scenario.Run]
   ):
     def proved: Boolean =
       unresolved.isEmpty
@@ -49,7 +50,9 @@ object Verify:
         acc.copy(count = acc.count + space.size.toInt, errors = failures ::: acc.errors)
     }
     if report.errors.nonEmpty then Left(report.errors.reverse ++ report.pending.reverse)
-    else Right(new Checked(plan, report.count, report.pending.reverse))
+    else
+      Scenario.verify(plan, plan.scenarios, budget).map: runs =>
+        new Checked(plan, report.count, report.pending.reverse, runs)
 
   private def inspect(plan: Plan, rules: List[Rule], space: Examples.Space): List[Problem] =
     val (claims, handlers) = rules.partition(_.expectation)

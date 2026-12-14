@@ -93,6 +93,9 @@ class TargetTest extends CatsEffectSuite:
       assert(checked.proved, checked.unresolved)
       nativeCompiler.foreach: vow =>
         val _ = run(List(vow, "check", file.toString), standalone = true)
+        if checked.runs.nonEmpty then
+          val result = run(List(vow, "run", file.toString), standalone = true)
+          checked.runs.foreach(r => assert(result.contains(r.label), result))
       Fixture(file, checked)
 
     val result = cases.groupBy(_.identity).toList.sortBy(_._1).map: (key, versions) =>
@@ -193,9 +196,16 @@ class TargetTest extends CatsEffectSuite:
             folder.resolve("pair.migration"),
             "edition 1 module Test.Order version 1 -> 2 process Pair {}"
           )
+          val owner = input + """
+            |expect WaitingPair {
+            |  in Held(left = 2, right = 3)
+            |  Command.Finish -> Closed emit Log.Entry(item = 2) emit Log.Entry(item = 3)
+            |}""".stripMargin
           val fixture =
-            latest(List(input, input.replace("version 1", "version 2")), folder, List(spec)).head
-          val files    = generate(fixture)
+            latest(List(owner, owner.replace("version 1", "version 2")), folder, List(spec)).head
+          val files = generate(fixture)
+          files.filter(_.endsWith("Checks.scala")).foreach: path =>
+            assert(Files.readString(Path.of(path)).contains("WaitingPair step 1"))
           val decision = Path.of(files.head)
           val source   = Files.readString(decision)
           val left     = "Request.Log_Entry(saved.left)"

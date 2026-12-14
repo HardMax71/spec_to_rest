@@ -1,10 +1,12 @@
 package vow
 
 final private[vow] case class Record(shape: Shape, values: Vector[Int]) derives CanEqual:
-  def render(schema: Schema): String =
+  def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
     val fields = shape.fields.zip(values).map: (f, v) =>
       val text =
-        if schema.domains.get(f.kind).contains(Domain.Key) then s"@${f.kind}$v" else v.toString
+        if schema.domains.get(f.kind).contains(Domain.Key) then
+          keys.lift(v).getOrElse(s"@${f.kind}$v")
+        else v.toString
       s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
 
@@ -22,11 +24,13 @@ private[vow] enum Outcome derives CanEqual:
   case Commit(next: Record, requests: List[Record])
   case Reject(reason: String)
 
-  def render(schema: Schema): String =
+  def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
     this match
       case Reject(code) => "reject " + code
       case Commit(next, requests) =>
-        requests.foldLeft(next.render(schema))((s, r) => s + " emit " + r.render(schema))
+        requests.foldLeft(next.render(schema, keys))((s, r) =>
+          s + " emit " + r.render(schema, keys)
+        )
 
 final private[vow] class Cell(val route: Route, val values: Vector[Int]):
   def state: Option[Record] =
@@ -35,8 +39,8 @@ final private[vow] class Cell(val route: Route, val values: Vector[Int]):
   def input: Record =
     Record(route.input, values.takeRight(route.input.fields.size))
 
-  def render(schema: Schema): String =
-    state.fold("start")(_.render(schema)) + " / " + input.render(schema)
+  def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
+    state.fold("start")(_.render(schema, keys)) + " / " + input.render(schema, keys)
 
   private def read(a: Atom): Int =
     a match
@@ -57,10 +61,19 @@ final private[vow] class Cell(val route: Route, val values: Vector[Int]):
   def choose(rule: Rule): Option[Action] =
     if matches(rule) then Some(rule.result) else rule.alternative
 
+  private def selection(plan: Plan): Option[(Rule, Action)] =
+    plan.rulesFor(route).iterator.filterNot(_.expectation)
+      .flatMap(rule => choose(rule).map(rule -> _)).nextOption()
+
   def decide(plan: Plan): Outcome =
-    val selected =
-      plan.rulesFor(route).iterator.filterNot(_.expectation).flatMap(choose).nextOption()
-    outcome(selected.getOrElse(Action.Reject(plan.fallback)))
+    selection(plan).fold[Outcome](Outcome.Reject(plan.fallback))(pair => outcome(pair._2))
+
+  def reason(plan: Plan): String =
+    selection(plan) match
+      case None => s"otherwise line ${plan.fallbackAt.line}"
+      case Some((rule, _)) =>
+        val branch = if route.state.isEmpty then "start" else if matches(rule) then "on" else "else"
+        s"$branch line ${rule.at.line}"
 
 private[vow] object Examples:
   private def constants(action: Action): List[Int] =

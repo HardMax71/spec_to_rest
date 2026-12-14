@@ -26,6 +26,14 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
 
+## What an example establishes
+
+A [named example](LANGUAGE.md#named-examples-and-event-histories) fixes an initial state and an ordered sequence of input events and required results. The [replay evaluator](modules/kernel/src/main/scala/vow/Scenario.scala) carries committed states forward and preserves the prior state on rejection. A supplied initial state may be hypothetical. Successfully replaying it does not prove that the process can reach that state from a fresh case.
+
+During comparison, the compiler rechecks each previous example on its exact inputs, including values outside the representative sample. For a migration, it translates those inputs and the required outcomes first. The first changed step breaks the prior example. The compiler also reports edits to the set of named examples even if the answers are preserved.
+
+The generated tests exercise each recorded step from its expected prior state. The `example_replay` lemma in [Decision_Coverage.thy](proofs/Decision_Coverage.thy) shows why this suffices for a deterministic decision. Agreement on every state and event visited by the reference run implies the same final state and ordered answers for that sequence. This result is conditional on the supplied step functions. It says nothing about event delivery or other histories.
+
 ## Checking generated code
 
 The [test generator](modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the decision on each representative input. It writes these answers into a separate Scala file. For a state and event pair without a handler or expectation, the only possible answer is the declared default. The suite exercises one valid input for each such pair, including events on a new case.

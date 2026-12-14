@@ -41,7 +41,7 @@ object Compare:
             "Incompatible public schema. " + detail,
             "Supply --migration with a mapping for existing states, events and pending requests."
           ))
-        case None => compare(prior, current, budget, None)
+        case None => compare(old, current, budget, None)
 
   private def incompatible(a: Schema, b: Schema): Option[String] =
     def publicShapes(s: Schema): Map[String, Shape] =
@@ -62,7 +62,7 @@ object Compare:
   )
 
   private[vow] def migrated(mapping: Migration, budget: Int): Either[Problem, Report] =
-    compare(mapping.old, mapping.next, budget, Some(mapping))
+    compare(mapping.previous, mapping.next, budget, Some(mapping))
 
   private[vow] def inputs(old: Plan, next: Plan, migration: Option[Migration]): Examples.Inputs =
     val pivots = (Examples.pivots(old) ++ Examples.pivots(next) ++ migration.toList.flatMap(
@@ -76,11 +76,12 @@ object Compare:
     new Examples.Inputs(old.schema, routes.toSet, pivots)
 
   private def compare(
-      old: Plan,
+      previous: Verify.Checked,
       next: Plan,
       budget: Int,
       migration: Option[Migration]
   ): Either[Problem, Report] =
+    val old    = previous.plan
     val spaces = inputs(old, next, migration).spaces
     val total  = spaces.map(_.size).sum
     if total > budget then
@@ -116,8 +117,37 @@ object Compare:
       )
       val label =
         migration.map(_ => s"${old.module.text}.${old.process} v${old.version} -> v${next.version}")
-      val broken = if migration.isDefined then deltas.nonEmpty else deltas.exists(_.breaksClaim)
-      Right(Report(review.toList ++ changes, total.toInt, broken, label))
+      val regressions = previous.runs.flatMap: run =>
+        run.decisions.iterator.zipWithIndex.flatMap { case (step, index) =>
+          val mapped   = migration.fold(step.cell)(_.cell(step.cell))
+          val expected = migration.fold(step.outcome)(_.outcome(step.outcome))
+          val actual   = mapped.decide(next)
+          Option.when(actual != expected):
+            List(
+              s"BROKEN EXPECTATION | ${run.label} step ${index + 1}",
+              "  Input: " + mapped.render(next.schema, run.keys),
+              "  Expected: " + expected.render(next.schema, run.keys),
+              "  After:  " + actual.render(next.schema, run.keys)
+            ).mkString("\n")
+        }.nextOption()
+      val examples = reviewExamples(old, next)
+      val broken = regressions.nonEmpty || (if migration.isDefined then deltas.nonEmpty
+                                            else deltas.exists(_.breaksClaim))
+      Right(Report(review.toList ++ examples ++ regressions ++ changes, total.toInt, broken, label))
+
+  private def reviewExamples(old: Plan, next: Plan): List[String] =
+    def examples(plan: Plan) =
+      plan.scenarios.flatMap: scenario =>
+        val data = scenario.steps.map(step => step.input -> step.expected)
+        scenario.name.map(n => n.text -> (scenario.initial, scenario.keys, data))
+      .toMap
+    val before = examples(old)
+    val after  = examples(next)
+    (before.keySet ++ after.keySet).toList.sorted.flatMap: name =>
+      (before.get(name), after.get(name)) match
+        case (Some(_), None) => Some(s"REVIEW | Previous example '$name' is no longer declared.")
+        case (None, Some(_)) => Some(s"REVIEW | New example '$name'.")
+        case (a, b)          => Option.unless(a == b)(s"REVIEW | Example '$name' changed.")
 
   private type History = List[Record]
   private type Key     = Option[Record]

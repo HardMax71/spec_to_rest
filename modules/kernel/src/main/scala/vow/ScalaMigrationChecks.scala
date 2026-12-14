@@ -9,8 +9,9 @@ private[vow] object ScalaMigrationChecks:
       at: Name,
       budget: Int
   ): Either[Problem, ScalaTarget.Module] =
-    val inputs    = Compare.inputs(mapping.old, mapping.next, Some(mapping))
-    val replays   = compared + inputs.defaults
+    val inputs = Compare.inputs(mapping.old, mapping.next, Some(mapping))
+    val replays =
+      compared + inputs.defaults + mapping.previous.runs.map(_.decisions.size.toLong).sum
     val keys      = 2
     val remaining = budget.toLong - replays - keys
     def limit: Problem =
@@ -28,7 +29,9 @@ private[vow] object ScalaMigrationChecks:
         val suite = new Suite(mapping)
         val tests =
           Iterator.range(0, keys).map(suite.key) ++ records.iterator.map(suite.projection) ++
-            inputs.testCases.map(suite.replay)
+            inputs.testCases.map(suite.replay) ++ mapping.previous.runs.iterator.flatMap(
+              suite.named
+            )
         Right(suite.render(total, tests))
 
   private type Sample = (Group, Record)
@@ -85,6 +88,15 @@ private[vow] object ScalaMigrationChecks:
       val result = suite.expected(mapping.outcome(cell.decide(old)))
       s"    replay(${prior.state(cell)}, ${prior.record("Event", cell.input)}, $result)"
 
+    def named(run: Scenario.Run): Iterator[String] =
+      val saved  = new suite.Data(old.schema, "Previous", "P", run.keys)
+      val target = new suite.Data(next.schema, suite.decision, "D", run.keys)
+      run.decisions.iterator.zipWithIndex.map: (step, index) =>
+        val result = suite.expected(mapping.outcome(step.outcome), target)
+        val state  = saved.state(step.cell)
+        val event  = saved.record("Event", step.cell.input)
+        s"""    replay($state, $event, $result, " | ${run.label} step ${index + 1}")"""
+
     def render(total: Long, examples: Iterator[String]): ScalaTarget.Module =
       val name = ScalaMigration.moduleName(mapping)
       val imports = s"""
@@ -102,10 +114,10 @@ private[vow] object ScalaMigrationChecks:
            |    if !actual.contains(expected) then
            |      sys.error(s"$label | $$kind $$input | expected Some($$expected) | got $$actual")
            |
-           |  private def replay(previous: Option[P.State], input: P.Event, expected: D.Decision): Unit =
+           |  private def replay(previous: Option[P.State], input: P.Event, expected: D.Decision, example: String = ""): Unit =
            |    val saved = previous.map(s => U.state(s).getOrElse(sys.error(s"$label | cannot convert $$s")))
            |    val event = U.event(input).getOrElse(sys.error(s"$label | cannot convert $$input"))
            |    val actual = D.decide(saved, event)
            |    if actual != expected then
-           |      sys.error(s"$label | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
+           |      sys.error(s"$label$$example | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
       suite.render(name, s"$total migration", examples, helpers, imports, guard)
