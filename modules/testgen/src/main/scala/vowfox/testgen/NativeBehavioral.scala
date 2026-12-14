@@ -115,7 +115,7 @@ private[testgen] object NativeBehavioral:
         ),
         setup,
         ExpectedStatus.Success
-      ))).left.map(TestSkip(name, kind, _))
+      ))).map(_.covering(name, kind)).left.map(TestSkip(name, kind, _))
 
     private def negative(index: Int, atom: expr): Result =
       val kind = s"requires[$index]"
@@ -148,7 +148,7 @@ private[testgen] object NativeBehavioral:
             else "guard"
           positive.flatMap(_ => SeedPlan.derive(op, ir, Some(atom))).flatMap(fixture)
             .map(setup => test(s"${label}_$index", setup, ExpectedStatus.Conflict))
-      result.left.map(TestSkip(name, kind, _))
+      result.map(_.covering(name, kind)).left.map(TestSkip(name, kind, _))
 
     private def transition(td: transition_decl, r: transition_rule): Result =
       val kind    = s"transition[${trlFrom(r)}_to_${trlTo(r)}]"

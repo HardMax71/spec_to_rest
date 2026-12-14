@@ -4,21 +4,34 @@ import io.circe.Json
 import io.circe.Printer
 import vowfox.codegen.EmittedFile
 import vowfox.ir.Naming
+import vowfox.ir.SourceFiles
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.svcName
 import vowfox.profile.ProfiledService
 
-object TestEmit:
+import java.nio.file.Path
+import scala.jdk.CollectionConverters.*
 
-  def emit(profiled: ProfiledService): List[EmittedFile] =
-    if profiled.profile.framework == "express" then emitTs(profiled)
-    else if profiled.profile.framework == "chi" then emitGo(profiled)
-    else emitPython(profiled)
+object TestEmit:
+  def sources(entry: String, files: SourceFiles): SourceFiles =
+    val root = Path.of(entry).toAbsolutePath.normalize()
+    val base = root.getParent
+    SourceFiles.from: span =>
+      val source = files.fileFor(span).fold(root)(file => Path.of(file).toAbsolutePath.normalize())
+      Some(base.relativize(source).iterator().asScala.mkString("/"))
+
+  def emit(profiled: ProfiledService, files: SourceFiles = SourceFiles.empty): List[EmittedFile] =
+    val service = profiled.copy(ir = TransitionContracts.lower(profiled.ir).getOrElse(profiled.ir))
+    if service.profile.framework == "express" then emitTs(service, files)
+    else if service.profile.framework == "chi" then emitGo(service, files)
+    else emitPython(service, files)
 
   // One wiring skeleton for both native suites: strategies file, the three
   // test modules, and the skips JSON, in the harness's path layout. The
   // per-language suite outputs and module renderers arrive as values.
   private def emitNative(
       profiled: ProfiledService,
+      files: SourceFiles,
       harness: HarnessTemplates,
       strategy: StrategyBackend,
       renderStrategies: List[StrategySpec] => String,
@@ -49,13 +62,15 @@ object TestEmit:
           harness.structuralTestPath(serviceSnake),
           renderStructural(structuralOut.tests)
         ),
-        EmittedFile(harness.skipsPath, skipsJson)
+        EmittedFile(harness.skipsPath, skipsJson),
+        ClauseManifest.file(profiled, behavioralOut, files)
       )
 
-  private def emitGo(profiled: ProfiledService): List[EmittedFile] =
+  private def emitGo(profiled: ProfiledService, files: SourceFiles): List[EmittedFile] =
     val ir = profiled.ir
     emitNative(
       profiled,
+      files,
       GoTestHarness,
       GoRapidStrategy,
       renderGoStrategiesFile,
@@ -81,10 +96,11 @@ object TestEmit:
         sb.append(s"\treturn ${spec.body}\n}\n\n")
     sb.toString.stripTrailing + "\n"
 
-  private def emitTs(profiled: ProfiledService): List[EmittedFile] =
+  private def emitTs(profiled: ProfiledService, files: SourceFiles): List[EmittedFile] =
     val ir = profiled.ir
     emitNative(
       profiled,
+      files,
       TsVitestHarness,
       TsFastCheckStrategy,
       renderTsStrategiesFile,
@@ -127,7 +143,7 @@ object TestEmit:
         sb.append(s"  return ${spec.body};\n}\n\n")
     sb.toString
 
-  private def emitPython(profiled: ProfiledService): List[EmittedFile] =
+  private def emitPython(profiled: ProfiledService, files: SourceFiles): List[EmittedFile] =
     val ir            = profiled.ir
     val serviceSnake  = Naming.toSnakeCase(svcName(ir))
     val harness       = TestBackend.harnessFor(profiled)
@@ -152,7 +168,8 @@ object TestEmit:
         EmittedFile(harness.behavioralTestPath(serviceSnake), behavioralPy),
         EmittedFile(harness.statefulTestPath(serviceSnake), statefulOut.file),
         EmittedFile(harness.structuralTestPath(serviceSnake), structuralOut.file),
-        EmittedFile(harness.skipsPath, skipsJson)
+        EmittedFile(harness.skipsPath, skipsJson),
+        ClauseManifest.file(profiled, behavioralOut, files)
       )
 
   private def renderStrategiesFile(specs: List[StrategySpec]): String =
@@ -252,7 +269,7 @@ object TestEmit:
           |        "(see tests/_testgen_skips.json)"
           |    )
           |""".stripMargin.replace("\\\"", "\"")
-    else header + strategyImport + tests.map(_.body).mkString("\n\n")
+    else header + strategyImport + SampleEvents.python + tests.map(_.body).mkString("\n\n")
 
   private val skipPrinter = Printer.spaces2.copy(colonLeft = "")
 
