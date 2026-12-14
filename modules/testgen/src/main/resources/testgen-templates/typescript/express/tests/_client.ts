@@ -19,7 +19,7 @@ async function request(
   path: string,
   body?: unknown,
 ): Promise<ClientResponse> {
-  const init: RequestInit = { method };
+  const init: RequestInit = { method, redirect: "manual" };
   const headers: Record<string, string> = {};
   if (ADMIN_TOKEN !== "") {
     headers["authorization"] = `Bearer ${ADMIN_TOKEN}`;

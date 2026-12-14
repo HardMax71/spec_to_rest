@@ -1,7 +1,10 @@
 package vowfox.testgen
 
+import vowfox.codegen.AdminModel
 import vowfox.codegen.go.GoLit
 import vowfox.ir.HttpMethods
+import vowfox.ir.Naming
+import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledOperation
 import vowfox.profile.ProfiledService
@@ -24,100 +27,130 @@ private[testgen] object NativeTarget:
 final private[testgen] case class NativeStepOp(
     name: String,
     pop: ProfiledOperation,
-    args: List[(String, String)]
+    args: List[(String, String)],
+    keys: List[(String, String, Boolean)],
+    guards: List[String],
+    effects: List[String]
 )
 
-private[testgen] object NativeBehavioral:
+final private[testgen] case class NativeTrace(
+    steps: List[NativeStepOp],
+    invariants: List[(String, String, String)],
+    observations: List[(String, String)],
+    seeds: List[(String, String)],
+    skips: List[TestSkip]
+):
+  def supported: Boolean =
+    steps.nonEmpty && (invariants.nonEmpty || observations.nonEmpty || steps.exists(
+      _.effects.nonEmpty
+    ))
 
-  def emitFor(profiled: ProfiledService, t: NativeTarget)(
-      buildPositiveTest: PositiveTestSpec => GeneratedTest
-  ): BehavioralOutput =
-    val ir = profiled.ir
-    val collected = profiled.operations.flatMap: pop =>
-      if StubOps.isStub(profiled, pop) then
-        List(Left(TestSkip(pop.operationName, "operation", StubOps.skipReason(pop))))
-      else if pop.requiresAuth.nonEmpty then
-        List(Left(TestSkip(pop.operationName, "operation", StubOps.authSkipReason(pop))))
-      else
-        svcOperations(ir).find(o => operName(o) == pop.operationName) match
-          case Some(opDecl) =>
-            val ensures =
-              Behavioral.ensuresTests(
-                pop,
-                opDecl,
-                ir,
-                coveredByTransit = Set.empty,
-                t.expr,
-                t.testNamePrefix
-              )(
-                TestFormat.inputArbs(pop, ir, t.strategy)
-              )(buildPositiveTest)
-            ensures :+
-              Left(
-                TestSkip(
-                  operName(opDecl),
-                  s"behavioral_${t.tag}_pending",
-                  "negative/invariant/temporal/transition behavioral tests are not " +
-                    s"yet emitted by the ${t.expr.languageName} backend (#420); these " +
-                    "remain covered by the Python oracle suite"
-                )
-              )
-          case None => Nil
-    BehavioralOutput(
-      tests = collected.collect { case Right(gt) => gt },
-      skips = collected.collect { case Left(sk) => sk }
-    )
-
-// Rule/invariant selection shared by the native stateful emitters: which
-// operations become dispatch rules, which global invariants are assertable,
-// and the pending-skip for bundle id-flow / transitions / temporals. Python
-// `Stateful` stays the byte-identical oracle.
 private[testgen] object NativeStateful:
+  def collect(profiled: ProfiledService, t: NativeTarget): NativeTrace =
+    val ir          = TransitionContracts.lower(profiled.ir).getOrElse(profiled.ir)
+    val skips       = scala.collection.mutable.ListBuffer.empty[TestSkip]
+    val invCtx      = TestCtx.forInvariants(ir)
+    val stateNames  = irStateFieldNames(ir).toSet
+    val transitions = svcTransitions(ir).flatMap(trnRules).map(trlVia).toSet
+    val intKeys     = StateKeys.intKeyed(ir).toSet
+    def translate(op: String, kind: String, e: expr, ctx: TestCtx): Option[String] =
+      t.expr.translate(e, ctx) match
+        case Translated.Emit(text) => Some(text)
+        case Translated.Skip(reason, _) =>
+          skips += TestSkip(op, kind, reason)
+          None
+    val candidates = profiled.operations.flatMap: pop =>
+      val name = pop.operationName
+      val inputs =
+        if StubOps.isStub(profiled, pop) then Left(StubOps.skipReason(pop))
+        else if pop.requiresAuth.nonEmpty then Left(StubOps.authSkipReason(pop))
+        else TestFormat.inputArbs(pop, ir, t.strategy)
+      inputs match
+        case Left(reason) =>
+          skips += TestSkip(name, "stateful_rule", reason)
+          None
+        case Right(args) =>
+          svcOperations(ir).find(o => operName(o) == name).flatMap: op =>
+            val requires = flattenAndAll(operRequires(op))
+            val keys = requires.flatMap(keyExistencePair).collect:
+              case (arg, state) if stateNames(state) && args.exists(_._1 == arg) =>
+                (arg, state, intKeys(state))
+            val ctx = TestCtx.fromOperation(
+              op,
+              ir,
+              CaptureMode.PreState,
+              StubOps.bareBodyOutput(pop, op),
+              pop.dafnyMethod.isDefined
+            )
+            def clauses(label: String, expressions: List[expr]): List[String] =
+              expressions.zipWithIndex.flatMap((e, i) =>
+                translate(name, s"stateful_$label[$i]", e, ctx)
+              )
+            val guards     = if transitions(name) then clauses("requires", requires) else Nil
+            val effects    = if transitions(name) then clauses("ensures", operEnsures(op)) else Nil
+            val incomplete = guards.size != requires.size || effects.size != operEnsures(op).size
+            if transitions(name) && incomplete then
+              skips += TestSkip(
+                name,
+                "stateful_rule",
+                "cannot evaluate the complete transition contract"
+              )
+              None
+            else Some(NativeStepOp(name, pop, args, keys.distinct, guards, effects))
 
-  def collect(
-      profiled: ProfiledService,
-      t: NativeTarget
-  ): (List[NativeStepOp], List[(String, String, String)], List[TestSkip]) =
-    val ir        = profiled.ir
-    val skips     = scala.collection.mutable.ListBuffer.empty[TestSkip]
-    val opsByName = svcOperations(ir).map(o => operName(o) -> o).toMap
-
-    val stepOps = profiled.operations.flatMap: pop =>
-      if StubOps.isStub(profiled, pop) then
-        skips += TestSkip(pop.operationName, "stateful_rule", StubOps.skipReason(pop))
-        None
-      else if pop.requiresAuth.nonEmpty then
-        skips += TestSkip(pop.operationName, "stateful_rule", StubOps.authSkipReason(pop))
-        None
-      else
-        TestFormat.inputArbs(pop, ir, t.strategy) match
-          case Left(reason) =>
-            skips += TestSkip(pop.operationName, "stateful_rule", reason)
-            None
-          case Right(args) if opsByName.contains(pop.operationName) =>
-            Some(NativeStepOp(pop.operationName, pop, args))
-          case _ => None
-
-    val invCtx = TestCtx.forInvariants(ir)
-    val invariants =
-      svcInvariants(ir).zipWithIndex.flatMap: (inv, idx) =>
-        val name = invName(inv).getOrElse(s"anon_$idx")
-        t.expr.translate(invBody(inv), invCtx) match
-          case Translated.Skip(reason, _) =>
-            skips += TestSkip("<invariants>", s"stateful_invariant[$name]", reason)
-            None
-          case Translated.Emit(text) =>
-            Some((name, TestFormat.prettyOneLine(invBody(inv)), text))
-
-    if svcTemporals(ir).nonEmpty || svcTransitions(ir).nonEmpty then
-      skips += TestSkip(
-        "<stateful>",
-        s"stateful_${t.tag}_pending",
-        "bundle id-flow, transitions and temporals are not yet modelled by the " +
-          s"${t.expr.languageName} stateful backend (#420); covered by the Python oracle suite"
-      )
-
-    (stepOps, invariants, skips.toList)
+    val invariants = svcInvariants(ir).zipWithIndex.flatMap: (inv, idx) =>
+      val name = TestFormat.invName(inv, idx)
+      translate("<invariants>", s"stateful_invariant[$name]", invBody(inv), invCtx)
+        .map(text => (name, TestFormat.prettyOneLine(invBody(inv)), text))
+    val temporal = svcTemporals(ir).flatMap: decl =>
+      val name  = tmpName(decl)
+      val label = s"stateful_temporal[$name]"
+      tmpBody(decl) match
+        case TbAlways(e) =>
+          translate("<temporals>", label, e, invCtx).map(text => (name, false, e, text))
+        case TbEventually(e) =>
+          translate("<temporals>", label, e, invCtx).map(text => (name, true, e, text))
+        case _ =>
+          skips += TestSkip(
+            "<temporals>",
+            label,
+            "a finite sample cannot establish fairness or an unsupported temporal expression"
+          )
+          None
+    val always = temporal.collect { case (name, false, e, text) =>
+      (name, s"always(${TestFormat.prettyOneLine(e)})", text)
+    }
+    val observations = temporal.collect { case (name, true, _, text) => (name, text) }
+    val bindings =
+      svcOperations(ir).map(op => operName(op) -> AdminModel.seedBindings(op, ir)).toMap
+    val enabled = candidates.filter(s => transitions(s.name))
+    val rows    = enabled.flatMap(s => bindings.getOrElse(s.name, Nil))
+    val seedable = if svcInvariants(ir).nonEmpty then Nil
+    else
+      rows.map(_.entity).distinct.flatMap: entity =>
+        val strategy = Strategies.specForEntity(entity, ir, t.strategy)
+        Option.when(strategy.skipped.isEmpty && entInvariants(entity).isEmpty)(
+          entName(entity) -> t.strategy.call(strategy.functionName)
+        )
+    val steps = candidates.filter: step =>
+      val required = bindings.getOrElse(step.name, Nil)
+      val oneKeyPerEntity =
+        required.groupBy(r => entName(r.entity)).values.forall(_.map(_.input).distinct.size == 1)
+      val allowed = !transitions(step.name) || (required.nonEmpty && oneKeyPerEntity &&
+        required.forall(row => seedable.exists(_._1 == entName(row.entity))))
+      if !allowed then
+        skips += TestSkip(
+          step.name,
+          "stateful_rule",
+          if !oneKeyPerEntity then "cannot seed multiple keys for the same entity"
+          else "cannot seed the required transition rows while preserving all invariants"
+        )
+      allowed
+    val used = steps.filter(s => transitions(s.name))
+      .flatMap(s => bindings.getOrElse(s.name, Nil)).map(r => entName(r.entity)).toSet
+    val seeds =
+      seedable.collect { case (name, draw) if used(name) => Naming.toSnakeCase(name) -> draw }
+    NativeTrace(steps, invariants ++ always, observations, seeds, skips.toList)
 
 // Structural-lite selection shared by the native structural emitters: every
 // non-stub operation with generatable inputs becomes a no-5xx fuzz test.

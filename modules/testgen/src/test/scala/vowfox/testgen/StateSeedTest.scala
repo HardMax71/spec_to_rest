@@ -3,6 +3,8 @@ package vowfox.testgen
 import cats.effect.IO
 import munit.CatsEffectSuite
 import vowfox.ir.TransitionContracts
+import vowfox.ir.generated.VowfoxGenerated.operName
+import vowfox.ir.generated.VowfoxGenerated.svcOperations
 import vowfox.parser.testutil.SpecFixtures
 import vowfox.profile.ProfiledService
 
@@ -70,6 +72,18 @@ class StateSeedTest extends CatsEffectSuite:
       assert(test.body.contains("""assume(row["id"] != a)"""), test.body)
       assert(test.body.contains("""row["active"] = True"""))
       assert(test.body.contains("""row["active"] = False"""))
+
+  test("enum exclusions intersect before choosing the fixture value"):
+    IO.blocking(Files.readString(Paths.get("fixtures/runtime/lending.spec"))).flatMap: source =>
+      val spec = source.replace("READY, HELD", "READY, HELD, LOST").replace(
+        "requires: book_id in books",
+        "requires: book_id in books and books[book_id].status != HELD and books[book_id].status != READY"
+      )
+      SpecFixtures.buildFromSource("enum exclusions", spec).map: ir =>
+        val lookup = svcOperations(ir).find(o => operName(o) == "Lookup").getOrElse(fail("lookup"))
+        val plan   = SeedPlan.derive(lookup, ir).fold(reason => fail(reason), identity)
+        val field  = SeedPlan.Slot.Field("books", "book_id", "status")
+        assertEquals(plan.assignments.get(field).map(TestFormat.prettyOneLine), Some("LOST"))
 
   test("a predicate named client cannot replace the HTTP client, including in a rejection"):
     IO.blocking(Files.readString(Paths.get("fixtures/runtime/lending.spec"))).flatMap: src =>

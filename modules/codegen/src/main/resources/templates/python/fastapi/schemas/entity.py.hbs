@@ -4,7 +4,7 @@ from {{this.module}} import {{join this.names ", "}}
 {{#if stdlibImports.length}}
 
 {{/if}}
-from pydantic import {{#if needsPatternAdapter}}AfterValidator, {{/if}}BaseModel, ConfigDict{{#if needsField}}, Field{{/if}}{{#if needsSecretStr}}, SecretStr{{/if}}{{#if needsPatternAdapter}}, TypeAdapter{{/if}}
+from pydantic import {{#if needsPatternAdapter}}AfterValidator, {{/if}}BaseModel, ConfigDict{{#if needsField}}, Field{{/if}}{{#if needsSecretStr}}, SecretStr{{/if}}{{#if needsPatternAdapter}}, TypeAdapter{{/if}}{{#if readDates.length}}, field_validator{{/if}}
 {{#each enumLiteralAliases}}
 
 {{this}}
@@ -26,6 +26,16 @@ class {{entity.readSchemaName}}(BaseModel):
 {{#each readFields}}
     {{this.columnName}}: {{this.validationType}}{{{this.fieldSuffix}}}
 {{/each}}
+{{#if readDates.length}}
+
+    @field_validator({{#each readDates}}"{{this}}"{{#unless @last}}, {{/unless}}{{/each}})
+    @classmethod
+    def _stored_utc(cls, value: datetime | None) -> datetime | None:
+        # SQLite and MySQL return naive datetimes for UTC columns.
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+{{/if}}
 
 
 class {{entity.updateSchemaName}}(BaseModel):
