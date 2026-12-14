@@ -7,9 +7,7 @@ object Idempotency:
   val tableName = "vowfox_idempotency"
 
   def operations(ir: ServiceIRFull): Set[String] =
-    svcConventions(ir).toList.flatMap(cvdRules).collect {
-      case ConventionRuleFull(op, `property`, None, CvOk(PvBool(true)), _) => op
-    }.toSet
+    OperationFlags.enabled(ir, property)
 
   def table: table_spec =
     TableSpec(

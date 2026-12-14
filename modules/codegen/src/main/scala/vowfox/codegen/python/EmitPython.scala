@@ -102,6 +102,7 @@ final private case class EnrichedOperation(
     operationName: String,
     handlerName: String,
     routeThroughKernel: Boolean,
+    subscriptionPath: Option[String],
     idempotencyKey: Boolean,
     kind: String,
     method: String,
@@ -192,6 +193,7 @@ object EmitPython:
     files += EmittedFile("app/config.py", engine.renderAny(templates.config, ctx))
     files += EmittedFile("app/security.py", SecurityPython.emit(profiled))
     files += EmittedFile("app/database.py", engine.renderAny(templates.database, ctx))
+    if ctx.hasWebhooks then files += EmittedFile("app/webhooks.py", templates.webhooks)
     if profiled.operations.exists(_.idempotencyKey) then
       files += EmittedFile("app/idempotency.py", templates.idempotency)
     files += EmittedFile("app/redaction.py", engine.renderAny(templates.redaction, ctx))
@@ -383,7 +385,14 @@ object EmitPython:
         v,
         Some("Credential for the spec's security scheme; unset rejects requests (401)")
       )
-    files ++= EmitShared.composeAndEnvFiles(composeIn, authEnv)
+    val webhookEnv =
+      if ctx.hasWebhooks then
+        List(
+          EnvExample.Entry("WEBHOOK_URL", "", Some("Trusted HTTPS receiver for subscriptions")),
+          EnvExample.Entry("WEBHOOK_SECRET", "", Some("Base64 signing key of at least 32 bytes"))
+        )
+      else Nil
+    files ++= EmitShared.composeAndEnvFiles(composeIn, authEnv ++ webhookEnv)
     files += EmittedFile("Makefile", engine.renderAny(templates.makefile, ctx))
     files += EmittedFile(".gitignore", engine.renderAny(templates.gitignore, ctx))
     files += EmittedFile(".dockerignore", engine.renderAny(templates.dockerignore, ctx))
@@ -898,6 +907,7 @@ object EmitPython:
       operationName = op.operationName,
       handlerName = op.handlerName,
       routeThroughKernel = dafnyMethodFinal.isDefined,
+      subscriptionPath = Option.when(op.webhook)(vowfox.convention.Webhooks.path(op.handlerName)),
       idempotencyKey = op.idempotencyKey,
       kind = kindName,
       method = method,
@@ -1144,7 +1154,10 @@ object EmitPython:
           .when(operations.nonEmpty)(
             s"from app.services.$snake import ${entity.entityName}Service"
           )
-          .toList
+          .toList :::
+        Option.when(operations.exists(_.subscriptionPath.isDefined))(
+          "from app.webhooks import enqueue, subscriptions"
+        ).toList
 
     List(stdlib, thirdParty, firstParty)
       .filter(_.nonEmpty)

@@ -75,6 +75,7 @@ final case class RenderContext(
     hasScalarOps: Boolean = false,
     routerImport: String = "admin",
     authSettingLines: List[String] = Nil,
+    hasWebhooks: Boolean = false,
     needsJwt: Boolean = false,
     pins: ActionPins = ActionPins.Current
 )
@@ -92,6 +93,7 @@ object RenderContext:
       "profile"           -> ctx.profile,
       "scalarStateFields" -> ctx.scalarStateFields,
       "hasScalarOps"      -> ctx.hasScalarOps,
+      "hasWebhooks"       -> ctx.hasWebhooks,
       "needsJwt"          -> ctx.needsJwt,
       "pagination"        -> Pagination.view,
       "pins"              -> ctx.pins
@@ -132,6 +134,7 @@ object RenderContext:
         modules.sorted.mkString(", ")
       },
       authSettingLines = vowfox.codegen.python.SecurityPython.settingLines(profiled.ir),
+      hasWebhooks = profiled.operations.exists(_.webhook),
       needsJwt = AuthSchemes.needsJwt(profiled.ir)
     )
 

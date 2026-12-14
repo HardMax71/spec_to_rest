@@ -29,14 +29,28 @@ object IdempotencySupport:
               Set("request", "claims", "idempotency_key", "session")(p.name)
             )
           case _ => false
-    val enabled = service.operations.filter(_.idempotencyKey)
+    val enabled = service.operations.filter(o => o.idempotencyKey || o.webhook)
+    val hooks   = enabled.exists(_.webhook)
+    val reserved = vowfox.convention.Webhooks.tables.map(tableName).find(name =>
+      schemaTables(service.schema).count(t => tableName(t).equalsIgnoreCase(name)) != 1
+    )
     if enabled.isEmpty then None
     else if target.language != "python" || !Set("sqlite", "postgres")(target.database) then
-      Some("idempotency_key requires FastAPI with SQLite or PostgreSQL")
-    else if tables != 1 then Some(s"Reserved table name: ${Idempotency.tableName}")
+      Some("idempotency_key and webhook require FastAPI with SQLite or PostgreSQL")
+    else if hooks && reserved.isDefined then reserved.map(name => s"Reserved table name: $name")
+    else if hooks && service.endpoints.exists(ep => ep.path.startsWith("/subscriptions/")) then
+      Some("webhook reserves the /subscriptions/ path prefix")
+    else if enabled.exists(_.idempotencyKey) && tables != 1 then
+      Some(s"Reserved table name: ${Idempotency.tableName}")
     else
       enabled.collectFirst:
         case op if op.requiresAuth.size != 1 || !op.requiresAuth.forall(jwt) =>
-          s"${op.operationName}.idempotency_key needs one JWT bearer scheme with a subject"
+          s"${op.operationName} needs one JWT bearer scheme with a subject"
+        case op
+            if op.webhook && (!direct(op) || op.endpoint.bodyParams.isEmpty ||
+              svcOperations(service.ir).exists(o =>
+                operName(o) == op.operationName && operRequires(o).nonEmpty
+              )) =>
+          s"${op.operationName}.webhook requires a direct POST create with a generated id, body and no preconditions"
         case op if !direct(op) =>
           s"${op.operationName}.idempotency_key needs a direct POST create (200 or 201) with a database-generated id or a direct DELETE by key (200 or 204)"

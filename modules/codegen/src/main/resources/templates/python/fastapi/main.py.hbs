@@ -20,6 +20,9 @@ from app.database import engine
 from app.extensions import register as register_extensions
 from app.redaction import configure_logging, get_logger
 from app.routers import {{routerImport}}
+{{#if hasWebhooks}}
+from app.webhooks import deliveries
+{{/if}}
 
 configure_logging()
 
@@ -39,8 +42,16 @@ HTTP_REQUEST_DURATION = Histogram(
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+{{#if hasWebhooks}}
+    try:
+        async with deliveries():
+            yield
+    finally:
+        await engine.dispose()
+{{else}}
     yield
     await engine.dispose()
+{{/if}}
 
 
 app = FastAPI(title="{{service.name}}", version="0.1.0", lifespan=lifespan)

@@ -36,9 +36,13 @@ object AdminRouter:
               List("        )", "    )")).mkString("\n")
         s"\n$stmt"
       else ""
-    val resetRetries = if profiled.operations.exists(_.idempotencyKey) then
-      "\n    await session.execute(text(\"DELETE FROM vowfox_idempotency\"))"
-    else ""
+    val resetRetries = List(
+      Option.when(profiled.operations.exists(_.webhook))(vowfox.convention.Webhooks.outbox),
+      Option.when(profiled.operations.exists(_.webhook))(vowfox.convention.Webhooks.subscriptions),
+      Option.when(profiled.operations.exists(_.idempotencyKey))(
+        vowfox.convention.Idempotency.tableName
+      )
+    ).flatten.map(name => s"""\n    await session.execute(text("DELETE FROM $name"))""").mkString
     val deleteStatements =
       if entities.isEmpty && !hasScalars then "    pass"
       else
