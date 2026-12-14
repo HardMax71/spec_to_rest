@@ -1,6 +1,7 @@
 package vowfox.testgen
 
 import vowfox.codegen.go.GoLit
+import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.*
 import vowfox.profile.ProfiledService
 
@@ -12,49 +13,57 @@ object GoBehavioral:
   def emitFor(profiled: ProfiledService): BehavioralOutput =
     NativeBehavioral.emitFor(profiled, NativeTarget.Go)(buildPositiveTest)
 
-  private def buildPositiveTest(spec: PositiveTestSpec): GeneratedTest =
-    val ok   = spec.pop.endpoint.successStatus
-    val call = GoRender.requestCall(spec.pop, identity)
-    val viol = GoLit.str(s"ensures violated: ${spec.docstring}")
-    val sb   = new StringBuilder
-    if spec.arbs.nonEmpty then
-      sb.append(s"func ${spec.name}(t *testing.T) {\n")
-      sb.append("\tensureAdmin(t)\n")
-      sb.append("\trapid.Check(t, func(rt *rapid.T) {\n")
-      sb.append("\t\tclient.post(\"/admin/reset\")\n")
-      sb.append("\t\tpreState := adminState()\n")
-      spec.arbs.foreach: (n, a) =>
-        sb.append(s"\t\t$n := ($a).Draw(rt, ${GoLit.str(n)})\n")
-        sb.append(s"\t\t_ = $n\n")
-      sb.append(s"\t\tresponse := $call\n")
-      if spec.nonTrivialRequires then
-        sb.append(s"\t\tif response.Status() != $ok {\n\t\t\treturn\n\t\t}\n")
-      sb.append(
-        s"\t\tif response.Status() != $ok {\n\t\t\trt.Fatalf(\"expected status %d, got %d\", $ok, response.Status())\n\t\t}\n"
-      )
-      sb.append("\t\tresponseData := response.JSON()\n")
-      sb.append("\t\tpostState := adminState()\n")
-      sb.append("\t\t_ = preState\n\t\t_ = postState\n\t\t_ = responseData\n")
-      sb.append(s"\t\tif !_truthy(${spec.assertion}) {\n\t\t\trt.Fatalf($viol)\n\t\t}\n")
-      sb.append("\t})\n")
-      sb.append("}\n")
-    else
-      sb.append(s"func ${spec.name}(t *testing.T) {\n")
-      sb.append("\tensureAdmin(t)\n")
-      sb.append("\tclient.post(\"/admin/reset\")\n")
-      sb.append("\tpreState := adminState()\n")
-      sb.append(s"\tresponse := $call\n")
-      if spec.nonTrivialRequires then
-        sb.append(s"\tif response.Status() != $ok {\n\t\treturn\n\t}\n")
-      sb.append(
-        s"\tif response.Status() != $ok {\n\t\tt.Fatalf(\"expected status %d, got %d\", $ok, response.Status())\n\t}\n"
-      )
-      sb.append("\tresponseData := response.JSON()\n")
-      sb.append("\tpostState := adminState()\n")
-      sb.append("\t_ = preState\n\t_ = postState\n\t_ = responseData\n")
-      sb.append(s"\tif !_truthy(${spec.assertion}) {\n\t\tt.Fatalf($viol)\n\t}\n")
-      sb.append("}\n")
-    GeneratedTest(name = spec.name, body = sb.toString, skipReason = None)
+  private def buildPositiveTest(c: NativeCase): GeneratedTest =
+    val spec   = c.test
+    val random = spec.arbs.nonEmpty
+    val t      = if random then "rt" else "t"
+    val pad    = if random then "\t\t" else "\t"
+    val sb     = new StringBuilder
+    def line(s: String): Unit =
+      sb.append(s"$pad$s\n")
+      ()
+    def check(condition: String, reason: String): Unit =
+      line(s"if !($condition) { $t.Fatal(${GoLit.str(reason)}) }")
+    sb.append(s"func ${spec.name}(t *testing.T) {\n\tensureAdmin(t)\n")
+    if random then sb.append("\trapid.Check(t, func(rt *rapid.T) {\n")
+    check("client.post(\"/admin/reset\").Status() == 204", "reset failed")
+    spec.arbs.foreach: (n, a) =>
+      line(s"$n := ($a).Draw(rt, ${GoLit.str(n)})")
+      line(s"_ = $n")
+    c.setup.values.foreach:
+      case (SeedPlan.Slot.Input(n), v) => line(s"$n := $v")
+      case _                           => ()
+    c.setup.seeds.zipWithIndex.foreach: (row, i) =>
+      c.setup.values.foreach:
+        case (SeedPlan.Slot.Field(s, k, n), v) if s == row.state && k == row.input =>
+          line(s"fixture$i.(map[string]any)[${GoLit.str(n)}] = $v")
+        case _ => ()
+      val path = GoLit.str(s"/admin/seed/${Naming.toSnakeCase(entName(row.entity))}")
+      line(s"seed$i := client.post($path, fixture$i)")
+      if random then line(s"if seed$i.Status() == 400 || seed$i.Status() == 422 { rt.Skip() }")
+      check(s"seed$i.Status() == 201", s"could not seed ${row.state}")
+      line(s"${row.input} := _field(seed$i.JSON(), ${GoLit.str(row.key)})")
+    line("preState := adminState()")
+    c.setup.checks.foreach(v =>
+      check(s"_truthy($v)", "seed does not satisfy the expected precondition")
+    )
+    line(s"response := ${GoRender.requestCall(spec.pop, identity)}")
+    val expected = c.status match
+      case ExpectedStatus.Success    => s"response.Status() == ${spec.pop.endpoint.successStatus}"
+      case ExpectedStatus.Conflict   => "response.Status() == 409"
+      case ExpectedStatus.MissingKey => "response.Status() >= 400 && response.Status() < 500"
+    if spec.nonTrivialRequires then
+      line("if response.Status() >= 400 && response.Status() < 500 { return }")
+    line(
+      s"""if !($expected) { $t.Fatalf("unexpected status for ${spec.name}: %d", response.Status()) }"""
+    )
+    line("responseData := response.JSON()")
+    line("postState := adminState()")
+    line("_, _, _ = preState, postState, responseData")
+    line(s"if !_truthy(${spec.assertion}) { $t.Fatal(${GoLit.str(spec.docstring)}) }")
+    if random then sb.append("\t})\n")
+    sb.append("}\n")
+    GeneratedTest(spec.name, sb.toString)
 
   private def behavioralSkipPlaceholder(ir: ServiceIRFull): String =
     s"""|//go:build conformance

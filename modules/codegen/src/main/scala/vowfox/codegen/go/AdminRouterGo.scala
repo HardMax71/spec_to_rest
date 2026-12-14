@@ -1,6 +1,7 @@
 package vowfox.codegen.go
 
 import vowfox.codegen.AdminModel
+import vowfox.codegen.KernelTypes
 import vowfox.convention.ScalarState
 import vowfox.ir.Naming
 import vowfox.ir.generated.VowfoxGenerated.entFields
@@ -72,12 +73,23 @@ object AdminRouterGo:
                    |\t\t}""".stripMargin
               case shape =>
                 val keyCol = Naming.toColumnName(p.keyFieldName)
+                val entity = entities.find(e => entName(e) == p.entityName)
+                def column(name: String): String =
+                  val value = s"row[${GoLit.str(Naming.toColumnName(name))}]"
+                  KernelTypes.fieldKind(ir, p.entityName, name) match
+                    case Some(KernelTypes.Kind.Scalar("bool") | KernelTypes.Kind.OptOf(
+                          KernelTypes.Kind.Scalar("bool")
+                        )) => s"asBool($value)"
+                    case _ => value
                 val valExpr = shape match
                   case AdminModel.ProjectionValue.PrimitiveField(name) =>
-                    s"row[${GoLit.str(Naming.toColumnName(name))}]"
-                  case _ => "row"
-                val srcTbl = entities
-                  .find(e => entName(e) == p.entityName)
+                    column(name)
+                  case _ =>
+                    val fields = entity.toList.flatMap(entFields).map(fldName)
+                    val names  = if fields.contains("id") then fields else "id" :: fields
+                    names.map(n => s"${GoLit.str(Naming.toColumnName(n))}: ${column(n)}")
+                      .mkString("map[string]any{", ", ", "}")
+                val srcTbl = entity
                   .map(tbl)
                   .getOrElse(Naming.toTableName(p.entityName))
                 shape match
@@ -92,7 +104,7 @@ object AdminRouterGo:
                        |\t\t\t}
                        |\t\t\txs := make([]any, 0, len(rows))
                        |\t\t\tfor _, row := range rows {
-                       |\t\t\t\txs = append(xs, row)
+                       |\t\t\t\txs = append(xs, $valExpr)
                        |\t\t\t}
                        |\t\t\tstate[${GoLit.str(stfName(f))}] = xs
                        |\t\t}""".stripMargin
@@ -113,6 +125,12 @@ object AdminRouterGo:
             s"\t\tstate[${GoLit.str(stfName(f))}] = nil"
       .mkString("\n")
 
+    val needsBool    = stateAssigns.contains("asBool(")
+    val driverImport = if needsBool then "\t\"database/sql/driver\"\n" else ""
+    val boolConversion =
+      if needsBool then
+        "func asBool(v any) any {\n\tb, err := driver.Bool.ConvertValue(v)\n\tif err != nil { return v }\n\treturn b\n}\n\n"
+      else ""
     val seedTargets = AdminModel.seedTargets(ir)
     val seedHandlers = seedTargets
       .map(e => seedHandler(e, isPg))
@@ -129,7 +147,7 @@ object AdminRouterGo:
         |
         |import (
         |\t"context"
-        |\t"encoding/json"
+        |${driverImport}\t"encoding/json"
         |\t"fmt"
         |\t"net/http"
         |\t"strings"
@@ -153,7 +171,7 @@ object AdminRouterGo:
         |\treturn strings.Join(ps, ", ")
         |}
         |
-        |func normalize(v any) any {
+        |${boolConversion}func normalize(v any) any {
         |\tswitch x := v.(type) {
         |\tcase []byte:
         |\t\treturn normalizeText(string(x))
