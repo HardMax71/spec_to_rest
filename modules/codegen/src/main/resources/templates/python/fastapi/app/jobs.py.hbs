@@ -10,7 +10,7 @@ from uuid import uuid4
 from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
+from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import async_session_factory
@@ -123,7 +123,9 @@ async def process_one(operation: str, execute: Handler) -> bool:
             async with session.begin_nested():
                 reply = (await execute(session, row.payload)).model_dump_json()
         except Exception as exc:
-            if isinstance(exc, DBAPIError) and not isinstance(exc, IntegrityError):
+            if isinstance(exc, OperationalError) or (
+                isinstance(exc, DBAPIError) and exc.connection_invalidated
+            ):
                 raise
             # The savepoint removed every write, including a partially flushed entity.
             outcome, reply = "failed", ""

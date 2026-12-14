@@ -8,6 +8,7 @@ import jwt
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
+from sqlalchemy.exc import DataError
 
 from app.database import engine
 from app.jobs import process_one, worker
@@ -83,7 +84,7 @@ async def run():
 
         async def reject(self, body):
             await original(self, body)
-            raise ValueError("private failure")
+            raise DataError(None, None, ValueError("private failure"))
 
         failure = (await submit(key="reject")).headers["location"]
         with patch.object(LoanService, "create_loan", reject):
