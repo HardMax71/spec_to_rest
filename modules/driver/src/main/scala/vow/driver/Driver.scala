@@ -6,6 +6,7 @@ import cats.syntax.all.*
 import vow.Compare
 import vow.Problem
 import vow.Resolve
+import vow.ScalaChecks
 import vow.ScalaTarget
 import vow.Verify
 import vow.syntax.Parser
@@ -23,8 +24,9 @@ final case class Response(status: Int, text: String):
 object Driver:
   final private case class Input(path: String, text: String):
     def failure(issues: List[Problem]): Response =
-      val lines  = text.linesIterator.toVector
-      val status = if issues.forall(p => Set("V202", "V301", "V304").contains(p.code)) then 3 else 1
+      val lines = text.linesIterator.toVector
+      val status =
+        if issues.forall(p => Set("V202", "V206", "V301", "V304").contains(p.code)) then 3 else 1
       val details = issues.sortBy(p => (p.at.line, p.at.column)).map: p =>
         val line   = lines.lift(p.at.line - 1).getOrElse("").replace('\t', ' ')
         val start  = (p.at.column - 70).max(0).min(line.length)
@@ -65,20 +67,30 @@ object Driver:
         yield Response(if report.broken then 1 else 0, report.render)
       compared.merge
 
-  def build(path: String, budget: Int, output: String, experimental: Boolean): IO[Response] =
+  enum Artifact(val status: String) derives CanEqual:
+    case Decision     extends Artifact("BUILT")
+    case Experimental extends Artifact("EXPERIMENTAL")
+    case Tests        extends Artifact("GENERATED")
+
+    def emit(checked: Verify.Checked, budget: Int): Either[List[Problem], ScalaTarget.Module] =
+      this match
+        case Tests        => ScalaChecks.emit(checked, budget)
+        case Decision     => ScalaTarget.emit(checked, experimental = false)
+        case Experimental => ScalaTarget.emit(checked, experimental = true)
+
+  def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =
     read(path).flatMap: input =>
       val result =
         for
           checked <- input.checked(budget)
-          module  <- ScalaTarget.emit(checked, experimental).leftMap(input.failure)
+          module  <- artifact.emit(checked, budget).leftMap(input.failure)
         yield (checked, module)
       result match
         case Left(error) => IO.pure(error)
         case Right((checked, module)) =>
           publish(output, module).map: destination =>
-            val status    = if experimental then "EXPERIMENTAL" else "BUILT"
             val remaining = checked.unresolved.map(_.message)
-            Response(0, (s"$status $destination" :: remaining).mkString("\n"))
+            Response(0, (s"${artifact.status} $destination" :: remaining).mkString("\n"))
 
   private def publish(output: String, module: ScalaTarget.Module): IO[Path] =
     val allocate = IO.blocking:

@@ -63,6 +63,27 @@ The caller supplies yesterday's pending reservation, observes a timeout, rejects
 
 The standalone `vow` executable needs no JVM, Scala toolchain or external solver. Generated code uses only the Scala standard library. Keep generated files in a dedicated output directory. Successful builds replace the module of the same name. Failed checks leave earlier files in place.
 
+## Check the compiled decision
+
+The [returns rule](examples/refunds.vow) sends a refund to review when the amount equals the limit. Would the compiled code still do that if a comparison changed from `<` to `<=`?
+
+`emit-tests` writes a Scala test file using expected results from the reference evaluator. Compile it alongside the decision you want to test. No hand-written caller is required.
+
+```sh
+./vow build examples/refunds.vow
+./vow emit-tests examples/refunds.vow
+scala-cli --power package --native --native-version 0.5.10 \
+  --scala 3.6.3 --server=false --jvm system \
+  out/RefundDecision.scala out/RefundDecisionChecks.scala -o out/check-refunds
+./out/check-refunds
+```
+
+```text
+OK Shop.Returns.Refund v1 | 34 decision tests passed
+```
+
+The test executable stops at the first discrepancy and shows the previous state, incoming event, expected decision and actual decision. Keep the tests separate from the production application. [What these tests cover](VERIFICATION.md#checking-generated-code)
+
 ## Next steps
 
 - [Read the language and command reference](LANGUAGE.md).

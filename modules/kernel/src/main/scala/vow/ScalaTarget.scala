@@ -19,12 +19,13 @@ object ScalaTarget:
       |notify notifyAll ordinal productArity productElement productElementName productElementNames
       |productIterator productPrefix synchronized toString wait""".stripMargin.split("\\s+").toSet
 
-  private def fieldName(field: Field): String =
+  private[vow] def fieldName(field: Field): String =
     if reservedFields(field.name) then s"f_${field.name}" else field.name
 
-  final private class Renderer(plan: Plan, name: String):
-    private val schema   = plan.schema
-    private val handlers = plan.rules.filterNot(_.expectation)
+  private[vow] def tag(shape: Shape): String =
+    shape.name.replace('.', '_')
+
+  final private[vow] class Names(schema: Schema, name: String):
     private val reservedTypes = Set(
       "State",
       "Event",
@@ -40,8 +41,13 @@ object ScalaTarget:
       name
     ) ++ schema.states.map(_.name)
 
-    private def typeName(kind: String): String =
+    def typeName(kind: String): String =
       if reservedTypes(kind) then s"T_$kind" else kind
+
+  final private class Renderer(plan: Plan, name: String):
+    private val schema   = plan.schema
+    private val handlers = plan.rules.filterNot(_.expectation)
+    private val names    = new Names(schema, name)
 
     def module(checked: Verify.Checked, experimental: Boolean): String =
       val status  = if experimental then "EXPERIMENTAL" else "CHECKED"
@@ -73,7 +79,7 @@ object ScalaTarget:
 
     private def domains: List[String] =
       val declarations = schema.domains.toList.sortBy(_._1).flatMap: (kind, shape) =>
-        val t = typeName(kind)
+        val t = names.typeName(kind)
         val (base, constructor) = shape match
           case Domain.Key              => ("String", "value => Option(value).filter(_.nonEmpty)")
           case Domain.Range(low, high) => ("Int", s"bounded($low, $high)")
@@ -90,9 +96,6 @@ object ScalaTarget:
           "    Option.when(low <= value && value <= high)(value)"
         )
 
-    private def tag(shape: Shape): String =
-      shape.name.replace('.', '_')
-
     private def call(shape: Shape, fields: Vector[String]): String =
       tag(shape) + (if fields.isEmpty then "" else fields.mkString("(", ", ", ")"))
 
@@ -100,7 +103,7 @@ object ScalaTarget:
       if variants.isEmpty then List("", s"  sealed trait $group")
       else
         List("", s"  enum $group derives CanEqual:") ++ variants.map: variant =>
-          val fields = variant.fields.map(f => s"${fieldName(f)}: ${typeName(f.kind)}")
+          val fields = variant.fields.map(f => s"${fieldName(f)}: ${names.typeName(f.kind)}")
           "    case " + call(variant, fields)
 
     private def branches(rule: Rule): List[String] =

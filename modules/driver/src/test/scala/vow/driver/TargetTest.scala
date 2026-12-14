@@ -2,6 +2,7 @@ package vow.driver
 
 import cats.effect.IO
 import munit.CatsEffectSuite
+import vow.ScalaChecks
 import vow.ScalaTarget
 import vow.Verify
 
@@ -24,7 +25,12 @@ class TargetTest extends CatsEffectSuite:
   private def library(cls: Class[?]): String =
     Path.of(cls.getProtectionDomain.getCodeSource.getLocation.toURI).toString
 
-  private def compile(files: List[String], output: Path, libraries: String): Unit =
+  private val libraries =
+    List(classOf[Option[?]], classOf[scala.deriving.Mirror]).map(library).mkString(
+      File.pathSeparator
+    )
+
+  private def compile(files: List[String], output: Path): Unit =
     val options = List(
       "-d",
       output.toString,
@@ -39,14 +45,22 @@ class TargetTest extends CatsEffectSuite:
     val result = dotty.tools.dotc.Main.process((options ++ files).toArray)
     assert(!result.hasErrors, "Generated modules must compile against the Scala libraries alone.")
 
-  private def run(command: Seq[String], standalone: Boolean = false): String =
-    val builder = new ProcessBuilder(command.asJava).redirectError(ProcessBuilder.Redirect.INHERIT)
+  private def run(
+      command: Seq[String],
+      standalone: Boolean = false,
+      expectFailure: Boolean = false
+  ): String =
+    val builder = new ProcessBuilder(command.asJava)
+    val _ = if expectFailure then builder.redirectErrorStream(true)
+    else builder.redirectError(ProcessBuilder.Redirect.INHERIT)
     if standalone then
       builder.environment().clear()
       val _ = builder.environment().put("PATH", "/nonexistent")
     val process = builder.start()
     val result  = new String(process.getInputStream.readAllBytes(), StandardCharsets.UTF_8)
-    assertEquals(process.waitFor(), 0, s"${command.head} failed:\n$result")
+    val status  = process.waitFor()
+    if expectFailure then assertNotEquals(status, 0, result)
+    else assertEquals(status, 0, s"${command.head} failed:\n$result")
     result.trim
 
   final private case class Fixture(file: Path, checked: Verify.Checked):
@@ -71,44 +85,52 @@ class TargetTest extends CatsEffectSuite:
             run(List(vow, "diff", before.file.toString, after.file.toString), standalone = true)
       ordered.last
 
-  private def generate(fixture: Fixture): String =
-    val module =
-      ScalaTarget.emit(fixture.checked, false).fold(errors => fail(errors.mkString(", ")), identity)
-    List("java.", "javax.", "scala.jdk.", ".read(", "def from(").foreach: forbidden =>
-      assert(!module.source.contains(forbidden), s"${module.filename} contains $forbidden")
+  private def generate(fixture: Fixture): List[String] =
     // Different modules can declare the same process name.
     val output =
       Files.createDirectory(fixture.file.resolveSibling(fixture.file.getFileName.toString + ".out"))
-    val file = output.resolve(module.filename)
-    nativeCompiler match
-      case Some(vow) =>
-        val _ = run(
-          List(vow, "build", fixture.file.toString, "--out", output.toString),
-          standalone = true
-        )
-        assertEquals(Files.readString(file), module.source)
-      case None =>
-        val _ = Files.writeString(file, module.source)
-    file.toString
+    val targets = List(
+      "build"      -> ScalaTarget.emit(fixture.checked, false),
+      "emit-tests" -> ScalaChecks.emit(fixture.checked, Verify.DefaultBudget)
+    )
+    targets.map: (command, result) =>
+      val module = result.fold(errors => fail(errors.mkString(", ")), identity)
+      List("java.", "javax.", "scala.jdk.", ".read(", "def from(").foreach: forbidden =>
+        assert(!module.source.contains(forbidden), s"${module.filename} contains $forbidden")
+      val file = output.resolve(module.filename)
+      nativeCompiler match
+        case Some(vow) =>
+          val _ = run(
+            List(vow, command, fixture.file.toString, "--out", output.toString),
+            standalone = true
+          )
+          assertEquals(Files.readString(file), module.source)
+        case None =>
+          val _ = Files.writeString(file, module.source)
+      file.toString
 
-  private def testApps(folder: Path, demos: List[Path]): List[String] =
+  private def testApps(folder: Path, demos: List[Path], fixtures: List[Fixture]): List[String] =
     val callers = demos.sortBy(_.getFileName.toString) :+ resources.resolve("GeneratedApi.scala")
     val calls = callers.map: app =>
       val name = app.getFileName.toString.stripSuffix(".scala")
       s"    $name.main(args)"
-    val entry = "object TestApps:\n  def main(args: Array[String]): Unit =\n" + calls.mkString("\n")
-    val main  = Files.writeString(folder.resolve("TestApps.scala"), entry)
+    val checks = fixtures.map: fixture =>
+      val (module, process) = fixture.identity
+      s"    vow.generated.$module.${process}DecisionChecks.verify()"
+    val entry = "object TestApps:\n  def main(args: Array[String]): Unit =\n" +
+      (checks ++ calls).mkString("\n")
+    val main = Files.writeString(folder.resolve("TestApps.scala"), entry)
     (main :: callers).map(_.toString)
 
-  private def checkCallers(files: List[String], folder: Path): Unit =
-    val libraries = List(classOf[Option[?]], classOf[scala.deriving.Mirror]).map(library).mkString(
-      File.pathSeparator
-    )
-    val expected = Files.readString(resources.resolve("TestApps.expected")).trim
-    compile(files, folder, libraries)
+  private def onJvm(folder: Path, main: String, expectFailure: Boolean = false): String =
     val java      = Path.of(sys.props("java.home"), "bin", "java").toString
     val classpath = folder.toString + File.pathSeparator + libraries
-    assertEquals(run(List(java, "-cp", classpath, "TestApps")), expected)
+    run(List(java, "-cp", classpath, main), expectFailure = expectFailure)
+
+  private def checkCallers(files: List[String], folder: Path): Unit =
+    val expected = Files.readString(resources.resolve("TestApps.expected")).trim
+    compile(files, folder)
+    assertEquals(onJvm(folder, "TestApps"), expected)
     nativeCompiler.foreach: _ =>
       val exe = folder.resolve("test-apps").toString
       val options = List(
@@ -131,6 +153,30 @@ class TargetTest extends CatsEffectSuite:
       val _ = run(options ++ files)
       assertEquals(run(List(exe), standalone = true), expected)
 
+  test("the emitted checks reject a compiled module with two requests reversed"):
+    Samples.scratch.use: folder =>
+      Samples.read(resources.resolve("ordered.vow").toString).flatMap: input =>
+        IO.blocking:
+          val fixture  = latest(List(input), folder).head
+          val files    = generate(fixture)
+          val decision = Path.of(files.head)
+          val source   = Files.readString(decision)
+          val left     = "Request.Log_Entry(saved.left)"
+          val right    = "Request.Log_Entry(saved.right)"
+          val broken   = source.replace(s"$left, $right", s"$right, $left")
+          assertNotEquals(broken, source)
+          val _ = Files.writeString(decision, broken)
+          compile(files, folder)
+          val failure =
+            onJvm(folder, "vow.generated.Test.Order.PairDecisionChecks", expectFailure = true)
+          List(
+            "Held(1,2)",
+            "Command_Finish",
+            "expected Commit(Closed,List(Log_Entry(1), Log_Entry(2)))",
+            "got Commit(Closed,List(Log_Entry(2), Log_Entry(1)))"
+          ).foreach: part =>
+            assert(failure.contains(part), failure)
+
   test("compile checked decisions and run the test applications"):
     Samples.scratch.use: folder =>
       Samples.corpus.flatMap: corpus =>
@@ -138,9 +184,10 @@ class TargetTest extends CatsEffectSuite:
           assertEquals(corpus.size, 19)
           val examples = Using.resource(Files.walk(Path.of("examples"))): stream =>
             stream.iterator().asScala.filter(p => Files.isRegularFile(p)).toList
-          val demos = examples.filter(_.toString.endsWith("Demo.scala"))
-          val specs =
-            examples.filter(_.toString.endsWith(".vow")) :+ resources.resolve("collisions.vow")
-          val inputs = specs.map(p => Files.readString(p)) ++ corpus
-          val files  = latest(inputs, folder).map(generate)
-          checkCallers(testApps(folder, demos) ++ files, folder)
+          val demos    = examples.filter(_.toString.endsWith("Demo.scala"))
+          val extras   = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
+          val specs    = (examples ++ extras).filter(_.toString.endsWith(".vow"))
+          val inputs   = specs.map(p => Files.readString(p)) ++ corpus
+          val fixtures = latest(inputs, folder)
+          val files    = fixtures.flatMap(generate)
+          checkCallers(testApps(folder, demos, fixtures) ++ files, folder)

@@ -71,8 +71,10 @@ object Compare:
         space.cells.foreach: c =>
           val before = c.decide(old)
           val after  = c.decide(next)
-          before.state.filter(s => !c.state.contains(s)).foreach: to =>
-            val _ = edges += c.state -> (c.input -> to)
+          before match
+            case Outcome.Commit(to, _) if !c.state.contains(to) =>
+              val _ = edges += c.state -> (c.input -> to)
+            case _ => ()
           if before != after then
             val claimed = old.rulesFor(c.route).exists(r => r.expectation && c.choose(r).isDefined)
             val _       = differences += Difference(c, before, after, claimed)

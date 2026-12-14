@@ -53,10 +53,19 @@ An `expect` clause uses the same patterns and guard syntax. For **every** matchi
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow build file.vow [-o directory]` | Write one Scala 3 source file in `out` or the given directory. The long option is `--out`. |
 | `vow build file.vow --experimental` | Generate a separately named experimental module. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
+| `vow emit-tests file.vow [-o directory]` | Write a separate Scala test file for a fully checked process. It leaves the decision module untouched. |
 
 Every command accepts `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. The budget counts cases, not seconds.
 
 Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema or broken expectation. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
+
+## Generating tests
+
+For `process Refund`, `emit-tests` writes `RefundDecisionChecks.scala` in the same Scala package as `RefundDecision`. Compile both files and run the test object's `main` method, or call `RefundDecisionChecks.verify()` from a test suite. [Run the complete example](README.md#check-the-compiled-decision).
+
+The command only generates tests. Running them checks the version and verification label before comparing decisions. A mismatch fails the run. Use a separate output directory per version to keep older modules and their checks together.
+
+The test budget includes all representative inputs from `check` and one input for every state and event pair handled solely by the default rejection. If these extra inputs exceed the budget, `V206` reports the required total. Generation stops without replacing an earlier test file.
 
 ## Calling a decision from Scala
 

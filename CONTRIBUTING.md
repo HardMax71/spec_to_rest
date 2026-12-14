@@ -17,7 +17,7 @@ After changing code generation, run the same native checks as CI. This requires 
 sbt -Dvow.native=target/vow driver/nativeImage validate
 ```
 
-The test discovers `.vow` files under `examples/`, checks the research corpus, compares consecutive versions and compiles the newest version of each module and process together. Each module gets its own output directory. The native compiler and test executable run without Java on `PATH`.
+The test discovers `.vow` files under `examples/` and in the driver's test resources, checks the research corpus and compares consecutive versions. It compiles the newest version of each module and process with its emitted checks. Each module gets its own output directory. The native compiler and test executable run without Java on `PATH`.
 
 To add a test application, put a file named `NameDemo.scala` under `examples/` with a matching `object NameDemo` and a `main` method. Keep assertions in the application. Add its output to [TestApps.expected](modules/driver/src/test/resources/TestApps.expected) in filename order. Both backends must produce the same output.
 

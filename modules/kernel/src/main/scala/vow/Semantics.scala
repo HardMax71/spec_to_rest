@@ -8,14 +8,15 @@ final private[vow] case class Record(shape: Shape, values: Vector[Int]) derives 
       s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
 
-final private[vow] case class Outcome(
-    state: Option[Record],
-    requests: List[Record],
-    rejection: Option[String]
-) derives CanEqual:
+private[vow] enum Outcome derives CanEqual:
+  case Commit(next: Record, requests: List[Record])
+  case Reject(reason: String)
+
   def render(schema: Schema): String =
-    val decision = rejection.fold(state.fold("start")(_.render(schema)))("reject " + _)
-    requests.foldLeft(decision)((s, r) => s + " emit " + r.render(schema))
+    this match
+      case Reject(code) => "reject " + code
+      case Commit(next, requests) =>
+        requests.foldLeft(next.render(schema))((s, r) => s + " emit " + r.render(schema))
 
 final private[vow] class Cell(val route: Route, val values: Vector[Int]):
   def state: Option[Record] =
@@ -37,8 +38,8 @@ final private[vow] class Cell(val route: Route, val values: Vector[Int]):
 
   def outcome(action: Action): Outcome =
     action match
-      case Action.Move(next, effects) => Outcome(Some(record(next)), effects.map(record), None)
-      case Action.Reject(code)        => Outcome(state, Nil, Some(code))
+      case Action.Move(next, effects) => Outcome.Commit(record(next), effects.map(record))
+      case Action.Reject(code)        => Outcome.Reject(code)
 
   def matches(rule: Rule): Boolean =
     rule.tests.forall(t => t.op.holds(read(t.left), read(t.right)))

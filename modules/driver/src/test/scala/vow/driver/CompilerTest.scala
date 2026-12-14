@@ -102,6 +102,26 @@ class CompilerTest extends CatsEffectSuite:
         assert(module.contains("EXPERIMENTAL"))
         assert(module.contains("V202"))
 
+  test("test emission includes fallback routes and preserves earlier checks on failure"):
+    Samples.scratch.use: folder =>
+      val fixture = "modules/driver/src/test/resources/ordered.vow"
+      val path    = folder.resolve("PairDecisionChecks.scala").toString
+      val args    = List("emit-tests", fixture, "-o", folder.toString, "--budget")
+      for
+        _       <- Main.execute(args :+ "12").map(_.status).assertEquals(0)
+        suite   <- Samples.read(path)
+        limited <- Main.execute(args :+ "11")
+        unknown <- Main.execute(args :+ "1")
+        _       <- Samples.read(path).assertEquals(suite)
+      yield
+        assertEquals(suite.linesIterator.count(_.startsWith("    expect(")), 12)
+        assert(suite.contains("12 decision tests passed"))
+        assert(!suite.contains("java."))
+        assertEquals(limited.status, 3)
+        assert(limited.ascii.contains("V206"))
+        assertEquals(unknown.status, 3)
+        assert(unknown.ascii.contains("V202"))
+
   test("rebuilding a module produces identical bytes"):
     Samples.scratch.use: folder =>
       val args = List("build", Samples.second, "-o", folder.toString)

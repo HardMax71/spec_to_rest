@@ -15,7 +15,8 @@ object Main extends IOApp:
   private val output =
     Opts.option[String]("out", "Output directory (default: out).", short = "o").withDefault("out")
   private val experiment =
-    Opts.flag("experimental", "Label a test module and allow unresolved checks.").orFalse
+    Opts.flag("experimental", "Label a test module and allow unresolved checks.").orFalse.map:
+      enabled => if enabled then Driver.Artifact.Experimental else Driver.Artifact.Decision
 
   private val cli: Command[IO[Response]] =
     Command("vow", "Check, compare and build edition 1 business processes.") {
@@ -30,7 +31,11 @@ object Main extends IOApp:
       val build = Opts.subcommand("build", "Generate a Scala 3 decision module.") {
         (source, budget, output, experiment).mapN(Driver.build)
       }
-      check.orElse(diff).orElse(build)
+      val tests =
+        Opts.subcommand("emit-tests", "Generate standalone Scala checks for a decision module.") {
+          (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
+        }
+      check.orElse(diff).orElse(build).orElse(tests)
     }
 
   private[driver] def execute(args: List[String]): IO[Response] =

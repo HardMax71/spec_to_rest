@@ -26,6 +26,14 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
 
+## Checking generated code
+
+The [test generator](modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the decision on each representative input. It writes these answers into a separate Scala file. For a state and event pair without a handler or expectation, the only possible answer is the declared default. The suite exercises one valid input for each such pair, including events on a new case.
+
+The test calls the public constructors and checks that they preserve the sampled values. It then calls the compiled `decide` function and compares the entire result, including the next state, the order and arguments of every outgoing request, and the rejection reason. A regression test deliberately swaps two requests in generated code and verifies that the suite reports the mismatch.
+
+This comparison can catch mistakes in code generation that checking the source alone would miss. Both paths share the resolved program, so a mistake in resolution can affect both. Keep independently written examples and expectations. A passing run establishes agreement on the tested inputs. It cannot certify arbitrary edits to the target or recover an unstated business requirement.
+
 ## Comparing releases
 
 [The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, constructor names, field names, types and order. A schema difference stops the comparison and asks for a migration decision. Renumbering a module version alone leaves behavior unchanged.
