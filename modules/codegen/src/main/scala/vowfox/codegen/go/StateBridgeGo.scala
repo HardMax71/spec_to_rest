@@ -663,7 +663,8 @@ object StateBridgeGo:
       persist ++= "\t\t\t\t\treturn err\n\t\t\t\t}\n"
       persist ++= "\t\t\t} else {\n"
       val (preK, exprK) =
-        fromDafnyParts(kindFor(profiled, e.entityName, rKey), rKey, "value", "\t\t\t\t")
+        if r.generatedKey then (Nil, "key")
+        else fromDafnyParts(kindFor(profiled, e.entityName, rKey), rKey, "value", "\t\t\t\t")
       preK.foreach(l => persist ++= s"$l\n")
       persist ++= s"\t\t\t\trow.${pascal(rKey.fieldName)} = $exprK\n"
       if rKey.columnName == "id" && keyType == "int64" then persist ++= checkIdentity("\t\t\t\t")

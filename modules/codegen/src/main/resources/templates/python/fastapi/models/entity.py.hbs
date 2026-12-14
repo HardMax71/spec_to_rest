@@ -30,12 +30,12 @@ class {{entity.modelClassName}}(Base):
         if value is None:
             return None
         if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
-        return value.astimezone(timezone.utc)
+            return value.replace(tzinfo={{utc.value}})
+        return value.astimezone({{utc.value}})
 {{else}}
         if value is None or value.tzinfo is None:
             return value
         # The ORM stores naive timestamps. Preserve the instant before dropping the offset.
-        return value.astimezone(timezone.utc).replace(tzinfo=None)
+        return value.astimezone({{utc.value}}).replace(tzinfo=None)
 {{/if}}
 {{/if}}

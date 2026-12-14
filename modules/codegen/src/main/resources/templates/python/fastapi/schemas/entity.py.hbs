@@ -33,7 +33,7 @@ class {{entity.readSchemaName}}(BaseModel):
     def _stored_utc(cls, value: datetime | None) -> datetime | None:
         # SQLite and MySQL return naive datetimes for UTC columns.
         if value is not None and value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
+            return value.replace(tzinfo={{utc.value}})
         return value
 {{/if}}
 

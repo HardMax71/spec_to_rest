@@ -428,6 +428,7 @@ object StateBridge:
       persistLines += s"            ${snake}_row = ${snake}_rows.get(${snake}_key)"
       persistLines += s"            if ${snake}_row is None:"
       persistLines += s"                session.add($model("
+      if r.generatedKey then persistLines += s"                    id=${snake}_key,"
       for f <- e.fields do
         persistLines += s"                    ${f.columnName}=${fromDafnyFieldExpr(kindFor(profiled, e.entityName, f), f, s"${snake}_value")},"
       persistLines += "                ))"
@@ -527,21 +528,22 @@ object StateBridge:
            |
            |def _value_or_none(value: Any, conv: Any) -> Any:
            |    return conv(value.value) if isinstance(value, module_.Option_Some) else None""".stripMargin
+    val utc = UtcImports(profiled.operations.exists(_.uploads.nonEmpty))
     val datetimeHelpers =
       if !needsDatetime then ""
       else
-        """|
+        s"""|
            |
            |
            |def _epoch(value: datetime) -> int:
            |    if value.tzinfo is None:
-           |        return int(value.replace(tzinfo=timezone.utc).timestamp())
+           |        return int(value.replace(tzinfo=${utc.value}).timestamp())
            |    return int(value.timestamp())
            |
            |
            |def _from_epoch(value: Any) -> datetime:
            |    # Use naive UTC here. The model restores the offset for TIMESTAMPTZ.
-           |    return datetime.fromtimestamp(int(value), tz=timezone.utc).replace(tzinfo=None)""".stripMargin
+           |    return datetime.fromtimestamp(int(value), tz=${utc.value}).replace(tzinfo=None)""".stripMargin
 
     val nestedHelpers =
       nestedEntities.map { ne =>
@@ -561,7 +563,7 @@ object StateBridge:
       }.mkString
 
     val datetimeImport =
-      (if needsDatetime then "\nfrom datetime import datetime, timezone" else "") +
+      (if needsDatetime then s"\nfrom datetime import ${utc.withDatetime}" else "") +
         "\nfrom typing import Any\n"
     val bridgedEntities = planned.relations.map(_.entity) ++ nestedEntities
     val usesEnum = bridgedEntities.exists(e =>

@@ -6,7 +6,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import {{utc.withDatetime}}
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -142,7 +142,7 @@ async def deliver_one(client: httpx.AsyncClient) -> bool:
         })).one_or_none()
     if row is None:
         return False
-    stamp = datetime.now(timezone.utc)
+    stamp = datetime.now({{utc.value}})
     headers = {
         "Content-Type": "application/json",
         "webhook-id": row.event_id,

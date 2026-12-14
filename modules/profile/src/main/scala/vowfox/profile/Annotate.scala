@@ -40,8 +40,9 @@ object Annotate:
       )
     }
 
-    val hooks = vowfox.convention.Webhooks.operations(ir)
-    val keyed = vowfox.convention.Idempotency.operations(ir)
+    val hooks   = vowfox.convention.Webhooks.operations(ir)
+    val uploads = vowfox.convention.UploadBinding.bindings(ir)
+    val keyed   = vowfox.convention.Idempotency.operations(ir)
     val operations = svcOperations(ir).map { op =>
       val classification = classificationMap(operName(op))
       val endpoint       = endpointMap(operName(op))
@@ -52,7 +53,11 @@ object Annotate:
         endpoint,
         profile,
         ctx
-      ).copy(webhook = hooks(operName(op)), idempotencyKey = keyed(operName(op)))
+      ).copy(
+        webhook = hooks(operName(op)),
+        idempotencyKey = keyed(operName(op)),
+        uploads = uploads.getOrElse(operName(op), Nil)
+      )
     }
 
     ProfiledService(ir, profile, endpoints, schema, entities, operations)
@@ -67,7 +72,7 @@ object Annotate:
       profiled.copy(operations =
         profiled.operations.map: op =>
           bindings.get(op.operationName) match
-            case Some(callable) if !op.webhook && !op.idempotencyKey =>
+            case Some(callable) if !op.webhook && !op.idempotencyKey && op.uploads.isEmpty =>
               op.copy(
                 dafnyMethod = Some(callable),
                 dafnyCandidates = candidates.getOrElse(op.operationName, Nil)
@@ -98,6 +103,14 @@ object Annotate:
       schemaFileName = s"$snakeName.py",
       routerFileName = s"$pluralSnake.py",
       fields = profiledFlds
+    )
+
+  def generatedKey(profile: DeploymentProfile): ProfiledField =
+    profileField(
+      "id",
+      NamedTypeF("Int", None),
+      profile,
+      TypeContext(Set.empty, Set.empty, Map.empty)
     )
 
   private def profileField(

@@ -527,7 +527,9 @@ object StateBridgeTs:
       persist ++= s"        await tx.$client.update({ where: { id: row.id }, data });\n"
       persist ++= "      } else {\n"
       persist ++= s"        await tx.$client.create({\n"
-      persist ++= s"          data: { ${rKey.fieldName}: ${fromDafnyExpr(profiled.ir, e.entityName, rKey, "value")}, ...data },\n"
+      val insertKey = if r.generatedKey then "BigInt(key)"
+      else fromDafnyExpr(profiled.ir, e.entityName, rKey, "value")
+      persist ++= s"          data: { ${rKey.fieldName}: $insertKey, ...data },\n"
       persist ++= "        });\n"
       persist ++= "      }\n"
       persist ++= "    }\n"

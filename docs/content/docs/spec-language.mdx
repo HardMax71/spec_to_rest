@@ -420,6 +420,7 @@ Each property applies to a specific target kind.
 <TypeTable
   type={{
     http_method: { type: 'enum', description: 'GET, POST, PUT, PATCH or DELETE.' },
+    upload: { type: 'string', description: 'Bind an input to a file part with one allowed media type.' },
     webhook: { type: 'Bool', description: 'Let callers subscribe to events from their own authenticated creates.' },
     idempotency_key: { type: 'Bool', description: 'Accept a retry key on a supported authenticated create or delete. Off by default.' },
     http_path: { type: 'string', description: 'Start with a slash. Each {param} must name an input.' },
@@ -429,6 +430,46 @@ Each property applies to a specific target kind.
     test_strategy: { type: 'enum', description: 'Choose "live" or "redacted" for an operation input, as in Borrow.reader.test_strategy = "live".' },
   }}
 />
+
+### Uploading a scan
+
+Suppose a librarian adds a PDF with an optional cover and several attachments.
+The scan has a title and page count. The client sends those as text fields
+in the same `multipart/form-data` request as the files. Put these bindings
+in the service's `conventions` block.
+
+```text
+CreateScan.upload "file" = "application/pdf"
+CreateScan.upload "cover" = "image/png"
+CreateScan.upload "extras" = "application/octet-stream"
+```
+
+| Input and entity field | File parts | Stored and returned value |
+| --- | --- | --- |
+| `file: String` | Exactly one | Base64 text |
+| `cover: Option[String]` | Zero or one | Base64 text or `null` if omitted |
+| `extras: Seq[String]` | One to four with the same name | An ordered JSON array of Base64 strings |
+
+An empty file becomes the empty string. Filenames are discarded. The handler
+checks each part's declared media type, which cannot establish what the file
+actually contains. Validate untrusted content before rendering or processing
+it. Each file can contain up to 1 MiB. The whole request, including boundaries,
+can use up to 8 MiB.
+
+A malformed multipart body or a part count over the parser limit returns 400.
+Oversize files and requests return 413. A wrong media type returns 415.
+Within the parser limits, missing, duplicate or invalid fields return 422.
+Validation runs before the write.
+
+The [scan example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/uploads.spec)
+uses a direct FastAPI create with a database-generated ID. Install Python 3.11
+or later for multipart parsing. SQLite and PostgreSQL
+support this binding. Match each input to an entity field of the same name
+and type. Use POST with status 200 or 201 and require at least one file.
+Use the types shown directly. Upload fields do not accept aliases.
+Ordinary fields must be required `String`, `Int` or `Bool` values.
+Omit defaults, sensitive fields, preconditions and idempotency keys on this
+operation. Other operations continue to accept JSON.
 
 ### Notifying a receiver after a write
 

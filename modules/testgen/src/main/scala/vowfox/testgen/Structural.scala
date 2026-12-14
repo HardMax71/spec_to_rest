@@ -106,7 +106,13 @@ object Structural:
       val stateFieldsList = stateFields.toList
       operEnsures(opDecl).zipWithIndex.flatMap: (clause, idx) =>
         val inelig = structuralIneligibility(clause, outputNamesList, stateFieldsList)
-        if inelig.isDefined then
+        if pop.uploads.exists(binding => free_vars(clause).contains(binding.field)) then
+          List(Left(TestSkip(
+            pop.operationName,
+            s"structural_ensures[$idx]",
+            "Binary part values are compared after Base64 conversion in behavioral tests"
+          )))
+        else if inelig.isDefined then
           val reason = inelig match
             case Some(SceReferencesPrePrime()) =>
               "ensures references pre()/prime() — covered by behavioral/stateful layers"
@@ -117,7 +123,8 @@ object Structural:
             case None => "ensures not eligible for structural check"
           List(Left(TestSkip(operName(opDecl), s"structural_ensures[$idx]", reason)))
         else
-          val ctx = TestCtx.fromOperation(opDecl, ir, CaptureMode.PostState)
+          val bare = if pop.uploads.nonEmpty then StubOps.bareBodyOutput(pop, opDecl) else None
+          val ctx  = TestCtx.fromOperation(opDecl, ir, CaptureMode.PostState, bare)
           ExprToPython.translate(clause, ctx) match
             case Translated.Skip(reason, _) =>
               List(Left(TestSkip(operName(opDecl), s"structural_ensures[$idx]", reason)))

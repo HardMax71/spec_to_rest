@@ -90,6 +90,7 @@ final case class ProfiledOperation(
     // empty = public
     requiresAuth: List[String] = Nil,
     idempotencyKey: Boolean = false,
+    uploads: List[vowfox.convention.UploadBinding] = Nil,
     webhook: Boolean = false
 )
 
