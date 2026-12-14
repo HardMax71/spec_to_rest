@@ -279,12 +279,15 @@ object EmitPython:
               .exists(_.validationType.contains(alias)) ||
             entityOps.exists(_.queryParamsWithTypes.exists(_.domainType.contains(alias)))
           }
+      val readDates =
+        readFieldViews.filter(_.domainType.stripSuffix(" | None") == "datetime").map(_.columnName)
       val schemaStdlib =
         collectSchemaStdlibImports(
           entity,
           customRequestSchemas,
           nonIdFieldViews,
-          enumAliasDefs.nonEmpty
+          enumAliasDefs.nonEmpty,
+          readDates.nonEmpty
         )
       val needsSecretStr =
         nonIdFields.exists(f => SensitiveFields.isSensitive(f.columnName)) ||
@@ -300,6 +303,7 @@ object EmitPython:
         ("enumLiteralAliases"   -> enumAliasDefs) +
         ("nonIdFields"          -> nonIdFieldViews) +
         ("readFields"           -> readFieldViews) +
+        ("readDates"            -> readDates) +
         ("customRequestSchemas" -> customRequestSchemas) +
         ("needsSecretStr"       -> needsSecretStr) +
         ("needsPatternAdapter" -> (nonIdFieldViews ++ customRequestSchemas.flatMap(_.fields))
@@ -1048,7 +1052,8 @@ object EmitPython:
       entity: ProfiledEntity,
       customRequestSchemas: List[CustomRequestSchema],
       entityFieldViews: List[SchemaFieldView],
-      hasEnumAliases: Boolean
+      hasEnumAliases: Boolean,
+      timestampResponse: Boolean
   ): List[StdlibImport] =
     val stdlibByModule = mutable.Map.empty[String, mutable.Set[String]]
     for field <- entity.fields do mergeStdlibImport(stdlibByModule, field.domainType)
@@ -1056,6 +1061,8 @@ object EmitPython:
     for view <- allViews do mergeStdlibImport(stdlibByModule, view.domainType)
     if allViews.exists(_.validationType.startsWith("Annotated[")) then
       stdlibByModule.getOrElseUpdate("typing", mutable.Set.empty) += "Annotated"
+    if timestampResponse then
+      stdlibByModule.getOrElseUpdate("datetime", mutable.Set.empty) += "timezone"
     if hasEnumAliases then
       val existing = stdlibByModule.getOrElseUpdate("typing", mutable.Set.empty)
       existing += "Literal"

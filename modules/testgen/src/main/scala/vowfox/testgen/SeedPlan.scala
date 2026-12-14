@@ -1,5 +1,6 @@
 package vowfox.testgen
 
+import cats.data.NonEmptyList
 import cats.syntax.all.*
 import vowfox.codegen.AdminModel
 import vowfox.codegen.AdminModel.SeedBinding
@@ -18,7 +19,20 @@ private[testgen] object SeedPlan:
     case Input(name: String)
     case Field(state: String, input: String, name: String)
 
-  private type Facts = List[(Slot, expr)]
+  private type Choices = NonEmptyList[expr]
+  private type Facts   = List[(Slot, Choices)]
+  private type Domains = Map[Slot, Choices]
+
+  private def constrain(known: Domains, facts: Facts): Either[String, Domains] =
+    facts.foldLeftM(known):
+      case (acc, (slot, values)) =>
+        val allowed = acc.get(slot).fold(values.toList)(existing =>
+          existing.toList.filter(value => values.toList.contains(value))
+        )
+        NonEmptyList.fromList(allowed).toRight(
+          s"infeasible precondition, conflicting values for $slot"
+        )
+          .map(v => acc.updated(slot, v))
 
   def derive(
       op: operation_decl,
@@ -44,19 +58,17 @@ private[testgen] object SeedPlan:
              (),
              "unsupported guard, no independent requirement"
            )
-      facts <- retained.traverse(solver.solve(_))
-      assignments <- facts.flatten.foldLeftM(Map.empty[Slot, expr]):
-                       case (acc, (slot, value)) =>
-                         Either.cond(
-                           acc.get(slot).forall(v => stripSpans(v) == stripSpans(value)),
-                           acc.updated(slot, value),
-                           s"infeasible precondition, conflicting values for $slot"
-                         )
-      rejected <-
-        reject.toList.traverse(r => solver.solve(r, positive = false, known = assignments))
-    yield SeedPlan(rows, assignments ++ rejected.flatten, checks)
+      facts    <- retained.traverse(solver.solve(_))
+      known    <- constrain(Map.empty, facts.flatten)
+      rejected <- reject.toList.traverse(r => solver.solve(r, positive = false, known = known))
+      allowed  <- constrain(known, rejected.flatten)
+    yield SeedPlan(rows, allowed.view.mapValues(_.head).toMap, checks)
 
-  private class Solver(rows: List[SeedBinding], inputs: Set[String], ir: ServiceIRFull):
+  private class Solver(
+      rows: List[SeedBinding],
+      inputs: Set[String],
+      ir: ServiceIRFull
+  ):
     private val members = svcEnums(ir).flatMap(enmVariants).toSet
     private val keys    = rows.map(_.input).toSet
 
@@ -76,25 +88,35 @@ private[testgen] object SeedPlan:
       case IdentifierF(m, _) if positive && members(m) && !inputs(m) => Some(e)
       case _                                                         => None
 
+    private def otherVariants(target: Slot, rhs: expr): Option[Choices] =
+      target match
+        case Slot.Field(state, input, field) =>
+          for
+            member   <- literal(rhs, true).collect { case IdentifierF(name, _) => name }
+            row      <- rows.find(r => r.state == state && r.input == input)
+            decl     <- entFields(row.entity).find(f => fldName(f) == field)
+            variants <- enumValuesForField(decl, svcEnums(ir), svcTypeAliases(ir))
+            if variants.contains(member)
+            others <- NonEmptyList.fromList(variants.filter(v => v != member && !inputs(v)))
+          yield others.map(v => IdentifierF(v, None))
+        case _ => None
+
     private def equality(lhs: expr, rhs: expr, positive: Boolean): Option[Facts] =
       for
         target <- slot(lhs)
-        value  <- literal(rhs, positive)
+        value <- literal(rhs, positive).map(v => NonEmptyList.one(stripSpans(v)))
+                   .orElse(Option.unless(positive)(otherVariants(target, rhs)).flatten)
       yield List(target -> value)
 
     def solve(
         e: expr,
         positive: Boolean = true,
         seen: Set[String] = Set.empty,
-        known: Map[Slot, expr] = Map.empty
+        known: Domains = Map.empty
     ): Either[String, Facts] =
       val unsupported = s"unsupported fixture for ${TestFormat.prettyOneLine(e)}"
       def consistent(facts: Facts): Either[String, Facts] =
-        Either.cond(
-          facts.forall((s, v) => known.get(s).forall(w => stripSpans(v) == stripSpans(w))),
-          facts,
-          "infeasible guard rejection, another condition requires the same value"
-        )
+        constrain(known, facts).map(_ => facts)
       e match
         case BoolLitF(v, _) =>
           Either.cond(v == positive, Nil, "infeasible precondition, constant false")
@@ -135,5 +157,6 @@ private[testgen] object SeedPlan:
             ) =>
           Right(Nil)
         case _ =>
-          slot(e).map(target => List(target -> BoolLitF(positive, None))).toRight(unsupported)
+          slot(e).map(target => List(target -> NonEmptyList.one[expr](BoolLitF(positive, None))))
+            .toRight(unsupported)
             .flatMap(consistent)

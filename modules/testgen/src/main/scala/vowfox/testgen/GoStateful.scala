@@ -11,54 +11,81 @@ import vowfox.profile.ProfiledService
 object GoStateful:
 
   def emitFor(profiled: ProfiledService): StatefulOutput =
-    val ir                           = profiled.ir
-    val (stepOps, invariants, skips) = NativeStateful.collect(profiled, NativeTarget.Go)
+    val trace = NativeStateful.collect(profiled, NativeTarget.Go)
     val file =
-      if stepOps.isEmpty || invariants.isEmpty then skipPlaceholder(ir)
-      else renderModule(ir, stepOps, invariants)
-    StatefulOutput(file = file, skips = skips)
+      if trace.supported then renderModule(profiled.ir, trace) else skipPlaceholder(profiled.ir)
+    StatefulOutput(file, trace.skips)
 
-  private def renderModule(
-      ir: ServiceIRFull,
-      stepOps: List[NativeStepOp],
-      invariants: List[(String, String, String)]
-  ): String =
-    val opNames = stepOps.map(s => GoLit.str(s.name)).mkString(", ")
-
-    val dispatchCases = stepOps
-      .map: s =>
-        val draws = s.args
-          .map((n, a) => s"\t\t\t\t$n := ($a).Draw(rt, ${GoLit.str(n)})\n\t\t\t\t_ = $n")
-          .mkString("\n")
-        val drawBlock = if s.args.isEmpty then "" else draws + "\n"
-        s"\t\t\tcase ${GoLit.str(s.name)}:\n$drawBlock\t\t\t\t${GoRender.requestCall(s.pop, identity)}"
-      .mkString("\n")
-
-    val invChecks = invariants
-      .map: (name, pretty, text) =>
-        val viol = GoLit.str(s"invariant violated: $name ($pretty)")
-        s"\t\t\tif !_truthy($text) {\n\t\t\t\trt.Fatalf($viol)\n\t\t\t}"
-      .mkString("\n")
-
+  private def dispatch(s: NativeStepOp): String =
     val sb = new StringBuilder
+    sb.append(s"\t\t\tcase ${GoLit.str(s.name)}:\n")
+    def line(text: String): Unit =
+      sb.append(s"\t\t\t\t$text\n")
+      ()
+    s.args.foreach: (name, arb) =>
+      line(s"$name := ($arb).Draw(rt, ${GoLit.str(name)})")
+      line(s"_ = $name")
+    s.keys.foreach: (key, state, isInt) =>
+      val selected = if isInt then "value, ok := _toI(keys[0]); if ok { " + key + " = value }"
+      else s"$key = keys[0]"
+      line(
+        s"if keys := _quantDomain(_field(preState, ${GoLit.str(state)})); len(keys) > 0 { $selected }"
+      )
+    val success = s"response.Status() == ${s.pop.endpoint.successStatus}"
+    line(s"response := ${GoRender.requestCall(s.pop, identity)}")
+    line("postState = adminState()")
+    line("if response.Status() >= 500 { rt.Fatal(\"server error during sequence\") }")
+    if s.guards.nonEmpty then
+      val condition = s.guards.map(expr => s"_truthy($expr)").mkString(" && ")
+      line(
+        s"if ($condition) != ($success) { rt.Fatal(\"transition outcome disagrees with guard\") }"
+      )
+    if s.effects.nonEmpty then
+      line(s"if $success {")
+      line("\tresponseData := response.JSON(); _ = responseData")
+      s.effects.foreach: effect =>
+        line(
+          s"\tif !_truthy($effect) { rt.Fatal(${GoLit.str("transition postcondition failed: " + s.name)}) }"
+        )
+      line(
+        "} else if !_eq(preState, postState) { rt.Fatal(\"rejected transition changed state\") }"
+      )
+    sb.toString
+
+  private def renderModule(ir: ServiceIRFull, trace: NativeTrace): String =
+    val names = trace.steps.map(s => GoLit.str(s.name)).mkString(", ")
+    val sb    = new StringBuilder
     sb.append(s"func Test${GoIdent.sanitize(svcName(ir))}StatefulInvariants(t *testing.T) {\n")
-    sb.append("\tensureAdmin(t)\n")
-    sb.append("\trapid.Check(t, func(rt *rapid.T) {\n")
-    sb.append("\t\tclient.post(\"/admin/reset\")\n")
+    sb.append("\tensureAdmin(t)\n\trapid.Check(t, func(rt *rapid.T) {\n")
+    sb.append(
+      "\t\tif client.post(\"/admin/reset\").Status() != 204 { rt.Fatal(\"reset failed\") }\n"
+    )
+    trace.seeds.foreach: (name, draw) =>
+      val path = GoLit.str("/admin/seed/" + name)
+      sb.append(
+        s"\t\tif client.post($path, ($draw).Draw(rt, $path)).Status() != 201 { rt.Fatal(\"seed failed\") }\n"
+      )
+    sb.append("\t\tpostState := adminState()\n")
+    trace.observations.zipWithIndex.foreach: (obs, i) =>
+      sb.append(s"\t\tseen$i := _truthy(${obs._2})\n")
     sb.append(
       "\t\tnSteps := int(rapid.Int64Range(1, int64(confStepCount())).Draw(rt, \"steps\"))\n"
     )
     sb.append("\t\tfor i := 0; i < nSteps; i++ {\n")
-    sb.append(s"\t\t\top := rapid.SampledFrom([]string{$opNames}).Draw(rt, \"op\")\n")
+    sb.append("\t\t\tpreState := postState; _ = preState\n")
+    sb.append(s"\t\t\top := rapid.SampledFrom([]string{$names}).Draw(rt, \"op\")\n")
     sb.append("\t\t\tswitch op {\n")
-    sb.append(dispatchCases)
-    sb.append("\n\t\t\t}\n")
-    sb.append("\t\t\tpostState := adminState()\n")
-    sb.append("\t\t\t_ = postState\n")
-    sb.append(invChecks)
-    sb.append("\n\t\t}\n")
-    sb.append("\t})\n")
-    sb.append("}\n")
+    trace.steps.foreach(step => sb.append(dispatch(step)))
+    sb.append("\t\t\t}\n")
+    trace.invariants.foreach: (name, pretty, text) =>
+      val message = GoLit.str(s"invariant violated: $name ($pretty)")
+      sb.append(s"\t\t\tif !_truthy($text) { rt.Fatal($message) }\n")
+    trace.observations.zipWithIndex.foreach: (obs, i) =>
+      sb.append(s"\t\t\tseen$i = seen$i || _truthy(${obs._2})\n")
+    sb.append("\t\t}\n")
+    trace.observations.zipWithIndex.foreach: (obs, i) =>
+      sb.append(s"\t\trt.Log(${GoLit.str("eventually " + obs._1 + " observed:")}, seen$i)\n")
+    sb.append("\t})\n}\n")
     GoRender.module(sb.toString)
 
   private def skipPlaceholder(ir: ServiceIRFull): String =

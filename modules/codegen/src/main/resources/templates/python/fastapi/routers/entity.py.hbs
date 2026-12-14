@@ -31,6 +31,9 @@ _{{this.handlerName}}_uploads = Uploads(
     responses={
         400: {"description": "Duplicate Idempotency-Key"},
         401: {"description": "Missing or invalid caller identity"},
+{{#if (eq this.routeKind "delete")}}
+        404: {"description": "Resource not found"},
+{{/if}}
         409: {"description": "Key reused with different input"},
     },
 )

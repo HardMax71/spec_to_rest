@@ -34,19 +34,25 @@ object Behavioral:
   def emitFor(profiled: ProfiledService): BehavioralOutput =
     val ir         = profiled.ir
     val transition = StateMachineTests.transitionEmission(profiled, ir)
-    val perOp = profiled.operations.flatMap: pop =>
+    val perOp      = forOperations(profiled, ir)((pop, op) => testsForOperation(pop, op, ir, transition))
+    output(perOp ++ transition.results)
+
+  private[testgen] def output(collected: List[Either[TestSkip, GeneratedTest]]): BehavioralOutput =
+    BehavioralOutput(
+      tests = collected.collect { case Right(t) => t },
+      skips = collected.collect { case Left(s) => s }
+    )
+
+  private[testgen] def forOperations(profiled: ProfiledService, ir: ServiceIRFull)(
+      run: (ProfiledOperation, operation_decl) => List[Either[TestSkip, GeneratedTest]]
+  ): List[Either[TestSkip, GeneratedTest]] =
+    profiled.operations.flatMap: pop =>
       if StubOps.isStub(profiled, pop) then
         List(Left(TestSkip(pop.operationName, "operation", StubOps.skipReason(pop))))
       else if pop.requiresAuth.nonEmpty then
         List(Left(TestSkip(pop.operationName, "operation", StubOps.authSkipReason(pop))))
       else
-        svcOperations(ir).find(o => operName(o) == pop.operationName) match
-          case Some(opDecl) => testsForOperation(pop, opDecl, ir, transition)
-          case None         => Nil
-    val collected = perOp ++ transition.results
-    val tests     = collected.collect { case Right(t) => t }
-    val skips     = collected.collect { case Left(s) => s }
-    BehavioralOutput(tests = tests, skips = skips)
+        svcOperations(ir).find(o => operName(o) == pop.operationName).toList.flatMap(run(pop, _))
 
   private def testsForOperation(
       pop: ProfiledOperation,

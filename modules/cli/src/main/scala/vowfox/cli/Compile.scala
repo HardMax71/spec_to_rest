@@ -90,7 +90,13 @@ object Compile:
         else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sourceFiles)
       gate.flatMap {
         case ExitStatus.Ok => Check.generationGate(ir, opts.target, specFile, log)
-        case failed        => IO.pure(failed)
+        case failed =>
+          IO.delay(
+            log.error(
+              s"$specFile: code generation blocked by the verification gate (exit ${failed.code}); " +
+                "re-run with --ignore-verify to generate without verifying"
+            )
+          ).as(failed)
       }.flatMap:
         case ok if ok == ExitStatus.Ok =>
           val strictGate =
@@ -111,13 +117,7 @@ object Compile:
             case strictOk if strictOk == ExitStatus.Ok =>
               emitProject(specFile, ir, sourceFiles, opts, log)
             case strictCode => IO.pure(strictCode)
-        case gateCode =>
-          IO.delay(
-            log.error(
-              s"$specFile: code generation blocked by the verification gate (exit ${gateCode.code}); " +
-                "re-run with --ignore-verify to generate without verifying"
-            )
-          ).as(gateCode)
+        case gateCode => IO.pure(gateCode)
 
   private def emitProject(
       specFile: String,
