@@ -38,15 +38,52 @@ private[vow] object CommitmentChange:
             !same(before.evidence, after.evidence, evidence.args)
           then Some("The required receipt changed.")
           else
-            old.schema.states.collectFirst:
-              case prior if !preserved(before, after, prior, states(prior)) =>
-                s"Mapping ${prior.name} to ${states(prior).shape.name} changes the outstanding terms."
+            deadlineChange(before, after, states, evidence, s => translated(s, _.inputs)).orElse:
+              old.schema.states.collectFirst:
+                case prior if !preserved(before, after, prior, states(prior)) =>
+                  s"Mapping ${prior.name} to ${states(prior).shape.name} changes the outstanding terms."
       error.map(reason => Finding(name, Some(reason)))
     val added = next.commitments.filterNot(d => previous(d.name.text)).map: duty =>
-      val name     = duty.name.text
-      val existing = old.schema.states.find(s => duty.pending.contains(states(s).shape))
-      Finding(name, existing.map(state => s"Existing ${state.name} would acquire a new duty."))
+      val name = duty.name.text
+      val violation = old.schema.states.collectFirst:
+        case state if duty.pending.contains(states(state).shape) =>
+          s"Existing ${state.name} would acquire a new duty."
+        case state if duty.deadline.exists(_.status(states(state).shape).isDefined) =>
+          s"Existing ${state.name} would acquire a settlement without a receipt."
+      Finding(name, violation)
     lost ++ added
+
+  private def deadlineChange(
+      before: Commitment,
+      after: Commitment,
+      states: Map[Shape, Construct],
+      evidence: Construct,
+      input: Shape => Construct
+  ): Option[String] =
+    def copies(from: Shape, target: Construct, field: Field): Boolean =
+      target.args.lift(target.shape.fields.indexOf(field)).contains(
+        Atom.Slot(from.fields.indexOf(field))
+      )
+    (before.deadline, after.deadline) match
+      case (None, None) => None
+      case (Some(old), Some(next)) =>
+        val tick = input(old.clock)
+        if old.due != next.due || old.inclusive != next.inclusive then
+          Some("The deadline field or cutoff boundary changed.")
+        else if tick.shape != next.clock || sourceEvent(old.clock) != sourceEvent(tick.shape) ||
+          old.reading != next.reading || !copies(old.clock, tick, old.reading)
+        then Some(s"Keep the clock event ${old.clock.name} and its reading '${old.reading.name}'.")
+        else if old.stamp != next.stamp || !copies(before.receipt, evidence, old.stamp) then
+          Some(s"Keep the trusted receipt time '${old.stamp.name}' from ${before.receipt.name}.")
+        else
+          states.keys.toList.sortBy(_.name).collectFirst:
+            case prior if old.status(prior) != next.status(states(prior).shape) =>
+              s"Mapping ${prior.name} to ${states(prior).shape.name} changes the deadline status."
+            case prior
+                if old.status(prior).exists(_ != Deadline.Status.Overdue) &&
+                  !old.audit.forall(copies(prior, states(prior), _)) =>
+              s"Mapping ${prior.name} to ${states(prior).shape.name} changes the settlement evidence."
+      case _ => Some("The deadline declaration was added or removed.")
 
   private def sourceEvent(event: Shape): String =
     event.owner.fold(event.name)(port => port + event.name.dropWhile(_ != '.'))

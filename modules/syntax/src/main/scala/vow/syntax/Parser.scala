@@ -111,6 +111,7 @@ object Parser:
       val definition = Option(d.choice()) match
         case Some(options) =>
           Source.Definition.Choice(options.NAME().asScala.toList.map(t => name(t.getSymbol)))
+        case None if Option(d.instant).isDefined => Source.Definition.Instant
         case None =>
           Option(d.low).fold[Source.Definition](Source.Definition.Key)(lo =>
             Source.Definition.Range(name(lo), name(d.high))
@@ -164,7 +165,19 @@ object Parser:
       event(c.trigger),
       c.local().asScala.toList.map(t => name(t.getStart)),
       c.states.asScala.toList.map(name),
-      event(c.receipt)
+      event(c.receipt),
+      Option(c.deadline()).map(d =>
+        Source.Deadline(
+          name(d.due.getStart),
+          d.boundary.getText == "inclusive",
+          event(d.clock),
+          name(d.reading.getStart),
+          name(d.expired),
+          name(d.stamp.getStart),
+          name(d.timely),
+          name(d.late)
+        )
+      )
     )
 
   private def variant(v: VowParser.VariantContext): Source.Variant =

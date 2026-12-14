@@ -41,6 +41,23 @@ class RepresentativeTest extends CatsEffectSuite:
           all.map(profile(_, points)).toSet
         )
 
+  test("instant representatives cover every ordering and tie across the full millisecond range"):
+    IO:
+      val samples = space(Domain.Instant, 3, List(1, 8))
+      val values  = List(0L, 1L, 1700000000000L, Long.MaxValue - 1, Long.MaxValue)
+      val expected =
+        for
+          due   <- values
+          stamp <- values
+          now   <- values
+        yield Vector(stamp <= due, now <= due, now <= stamp, due <= stamp, due <= now, stamp <= now)
+      val actual = samples.cells.map: cell =>
+        def le(a: Int, b: Int): Boolean =
+          Comparison.Le.holds(cell.values(a), cell.values(b))
+        Vector(le(1, 0), le(2, 0), le(2, 1), le(0, 1), le(0, 2), le(1, 2))
+      assertEquals(samples.size, BigInt(27))
+      assertEquals(actual.toSet, expected.toSet)
+
   test("every equality pattern among three opaque keys remains observable"):
     IO:
       val samples = space(Domain.Key, 3, Nil).cells

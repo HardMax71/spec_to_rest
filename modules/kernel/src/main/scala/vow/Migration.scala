@@ -79,6 +79,7 @@ object Migration:
 
   private def restriction(before: Domain, after: Domain): Option[String] =
     (before, after) match
+      case (Domain.Instant, Domain.Instant)                                           => None
       case (Domain.Key, Domain.Key)                                                   => None
       case (Domain.Range(lo, hi), Domain.Range(low, high)) if low <= lo && hi <= high => None
       case (Domain.Choice(old), Domain.Choice(current)) =>

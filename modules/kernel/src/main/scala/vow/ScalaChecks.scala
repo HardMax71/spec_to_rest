@@ -64,6 +64,7 @@ object ScalaChecks:
           )
           id
         value match
+          case Scalar.Moment(ms)     => checked(ms.toString, s"${ms}L")
           case Scalar.Member(member) => s"$alias.$t.$member"
           case Scalar.Number(n)      => checked(n.toString, n.toString)
           case Scalar.Key(index) =>

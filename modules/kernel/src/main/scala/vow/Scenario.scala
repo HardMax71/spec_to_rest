@@ -73,12 +73,22 @@ object Scenario:
       val kind = field.kind
       if arg.text.startsWith("@") && schema.domains(kind) == Domain.Key then
         Scalar.Key(keys.getOrElseUpdate(arg.text, keys.size)).validNec
+      else if arg.text.headOption.exists(_.isDigit) && arg.text.endsWith("ms") then
+        if schema.domains(kind) != Domain.Instant then
+          arg.error("V129", s"A timestamp cannot provide a $kind value.").invalidNec
+        else
+          arg.text.stripSuffix("ms").toLongOption.map(Scalar.Moment.apply)
+            .toValidNec(arg.error(
+              "V129",
+              "Expected milliseconds between 0 and 9223372036854775807."
+            ))
       else if arg.text.headOption.exists(_.isDigit) then
         resolver.literal(arg, kind).map(Scalar.Number.apply)
       else if arg.text.headOption.exists(_.isUpper) then
         resolver.member(arg, kind).map(Scalar.Member.apply)
       else
         val example = schema.domains(kind) match
+          case Domain.Instant         => "1700000000000ms"
           case Domain.Key             => "@A12"
           case Domain.Range(low, _)   => low.toString
           case Domain.Choice(members) => members.head

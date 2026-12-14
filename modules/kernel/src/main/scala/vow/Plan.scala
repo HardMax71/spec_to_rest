@@ -2,16 +2,19 @@ package vow
 
 enum Domain derives CanEqual:
   case Key
+  case Instant
   case Range(low: Int, high: Int)
   case Choice(members: Vector[String])
 
   def describe: String =
     this match
+      case Instant          => "instant"
       case Key              => "key"
       case Range(low, high) => s"Int[$low..$high]"
       case Choice(members)  => members.mkString(" | ")
 
 enum Scalar derives CanEqual:
+  case Moment(millis: Long)
   case Number(value: Int)
   case Key(index: Int)
   case Member(name: String)
@@ -46,14 +49,18 @@ enum Comparison(val symbol: String) derives CanEqual:
   case Ge extends Comparison(">=")
 
   def holds(left: Scalar, right: Scalar): Boolean =
-    (this, left, right) match
-      case (Eq, a, b)                               => a == b
-      case (Ne, a, b)                               => a != b
-      case (Lt, Scalar.Number(a), Scalar.Number(b)) => a < b
-      case (Le, Scalar.Number(a), Scalar.Number(b)) => a <= b
-      case (Gt, Scalar.Number(a), Scalar.Number(b)) => a > b
-      case (Ge, Scalar.Number(a), Scalar.Number(b)) => a >= b
-      case _                                        => false
+    def compare(a: Long, b: Long): Boolean =
+      this match
+        case Eq => a == b
+        case Ne => a != b
+        case Lt => a < b
+        case Le => a <= b
+        case Gt => a > b
+        case Ge => a >= b
+    (left, right) match
+      case (Scalar.Moment(a), Scalar.Moment(b)) => compare(a, b)
+      case (Scalar.Number(a), Scalar.Number(b)) => compare(a, b)
+      case _                                    => (this == Eq && left == right) || (this == Ne && left != right)
 
 final case class Test(left: Atom, op: Comparison, right: Atom)
 final case class Construct(shape: Shape, args: Vector[Atom])

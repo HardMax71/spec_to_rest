@@ -6,6 +6,7 @@ final private[vow] case class Record(shape: Shape, values: Vector[Scalar]) deriv
       val text = v match
         case Scalar.Key(index) =>
           keys.lift(index).getOrElse(schema.sampleKey(f.kind, index))
+        case Scalar.Moment(ms)    => s"${ms}ms"
         case Scalar.Number(value) => value.toString
         case Scalar.Member(name)  => name
       s"${f.name}=$text"
@@ -102,6 +103,7 @@ private[vow] object Examples:
   final class Space(route: Route, schema: Schema, pivots: List[Int]):
     private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map: (name, count) =>
       val values = schema.domains(name) match
+        case Domain.Instant          => Vector.tabulate(count)(i => Scalar.Moment(i.toLong))
         case Domain.Key              => Vector.tabulate(count)(Scalar.Key.apply)
         case Domain.Choice(members)  => members.map(Scalar.Member.apply)
         case Domain.Range(low, high) => range(low, high, count, pivots).map(Scalar.Number.apply)

@@ -24,10 +24,11 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 1. Collect integer constants from tests and outputs. A comparison uses constants from both versions and any migration rules.
 2. For each bounded integer type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
-3. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
-4. For a named choice, use all declared members. A state with three possible channels and two possible formats paired with an event carrying one of three channels has 18 combinations. The checker includes mismatches between the two channels.
-5. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
-6. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
+3. For an instant type with `n` fields, take millisecond values from zero through `n - 1`. Rank the distinct timestamps in any input from earliest to latest. Equal timestamps receive the same rank. Every comparison and field copy respects these ranks because rules and migrations cannot use fixed timestamps or arithmetic. Concrete examples run separately with their exact values.
+4. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
+5. For a named choice, use all declared members. A state with three possible channels and two possible formats paired with an event carrying one of three channels has 18 combinations. The checker includes mismatches between the two channels.
+6. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
+7. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
 
 Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
 
@@ -36,12 +37,20 @@ Arithmetic, string operations, implicit clocks or external lookups would invalid
 The [commitment checker](modules/kernel/src/main/scala/vow/Commitment.scala) reads an open duty from a saved state as its name and a tuple of protected terms. Outside the pending states it reads no duty. It checks the following local conditions for every representative input.
 
 1. The declared issue must commit a pending state with the terms from the issuing state and event. Other attempts to issue must be rejected.
-2. A matching receipt must commit a state without that duty. Wrong terms, early receipts and duplicate receipts while closed require rejection.
+2. A matching receipt must commit a state without that duty. Wrong terms, receipts before issue and duplicate receipts while closed require rejection.
 3. Every other step must preserve the open duty and its exact terms, or preserve its absence. Rejection retains the prior state.
 
 The checker includes the issue route and the receipt route for **every** pending state even if the author omitted a handler. Default rejection cannot satisfy a required issue or settlement. Other omitted routes reject and therefore preserve the duty. Comparing terms needs only the typed equalities covered by the representative inputs. The checker includes hypothetical saved states, so a counterexample need not be reachable from the opening event.
 
 By induction, once issued, the original terms survive any finite prefix without a matching receipt. The [Isabelle lemmas](proofs/Decision_Coverage.thy) `keep_until_receipt` and `settle_after_upgrade` establish that implication and its extension across one upgrade, assuming the local rules and preservation of the open terms. These are safety and conditional response guarantees. They establish no time bound or eventual arrival of external evidence.
+
+### What the clock can establish
+
+The [deadline checker](modules/kernel/src/main/scala/vow/Deadline.scala) adds the due time to the terms that must survive every step while open. The receipt only has to match the explicit `keep` fields. The checker enumerates the clock event in each pending state even if the program lacks a handler there. The first reading past the boundary must move the case to the overdue state. All other checks must reject. No other event may set or clear the overdue marker while the duty remains open.
+
+Every matching receipt must settle according to the declared timestamp and original deadline. The two possible results retain the terms, due time and receipt timestamp. The checker also refuses transitions that fabricate a settlement or rewrite that record. A required side effect such as a support request needs a separate expectation.
+
+The Isabelle lemmas `deadline_boundary`, `clock_replay` and `receipt_after_checks` cover equality at the cutoff and the consequences of the local rules. After a finite sequence of checks an open case is overdue exactly when it was already overdue or some reading crossed the boundary. The classification of a subsequent matching receipt is independent of those checks. Neither result requires the readings to increase. They assume the host supplies the saved state and timestamp values. There is no guarantee of clock accuracy, timer delivery or receipt authenticity.
 
 ## What an example establishes
 
@@ -63,7 +72,7 @@ The test calls the public constructors and checks that they preserve the sampled
 
 The [migration test generator](modules/kernel/src/main/scala/vow/ScalaMigrationChecks.scala) records expected values with the reference evaluator before the converter is compiled. It exercises the converter in two ways.
 
-- **Direct conversions** check two case keys and every old state, event and request alternative. Start with low bounds, one symbolic identity per key type and the first member of each choice. Vary one field at a time to test the high bound, a second identity or every remaining choice. Include distinct records from the old inputs and outcomes as well. This catches a swapped field in a queued request even if no current rule emits that request.
+- **Direct conversions** check two case keys and every old state, event and request alternative. Start with low bounds, zero milliseconds for each instant, one symbolic identity per key type and the first member of each choice. Vary one field at a time to test the high bound, the maximum timestamp, a second identity or every remaining choice. Include distinct records from the old inputs and outcomes as well. This catches a swapped field in a queued request even if no current rule emits that request.
 - **Decision replays** pass old states and events through the compiled converter, then call the new decision. The expected answer comes from running the old decision in the reference evaluator and translating its outcome there. Replay all comparison inputs and one input per skipped default pair. A failed conversion stops the run, so a failed state conversion cannot become a fresh case.
 
 This comparison can catch mistakes in code generation that checking the source alone would miss. Both paths share the resolved program, so a mistake in resolution can affect both. Keep independently written examples and expectations. A passing run establishes agreement on the tested inputs. It cannot certify arbitrary edits to the target or recover an unstated business requirement.
@@ -88,6 +97,8 @@ For each old state and event, including the start of a new case, the compiler co
 2. Translate the old state and event first, then run the new decision.
 
 [Commitment comparison](modules/kernel/src/main/scala/vow/CommitmentChange.scala) checks the source events and traces the protected fields through the mapping. It compares field positions symbolically, so two terms of the same type cannot be swapped even if a particular sample gives them equal values. Imported events retain their declaring port through local aliases. The [commitment tests](modules/driver/src/test/scala/vow/driver/CommitmentTest.scala) include a coordinated swap of all inputs and saved fields, a changed receipt source and a deleted declaration.
+
+The same comparison checks the clock source, exact boundary, timestamp fields and the meaning of each mapped state. Mapping `DeliveredLate` to `Delivered` would change history even if both states rejected all future events. The [deadline tests](modules/driver/src/test/scala/vow/driver/DeadlineTest.scala) cover that case and swaps of same-typed timestamps.
 
 `PRESERVED` requires equal results on both paths and preservation of the commitments. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
 

@@ -80,7 +80,8 @@ object Resolve:
 
   private[vow] def domain(d: Source.Domain): Checked[(String, Domain)] =
     val kind = d.definition match
-      case Source.Definition.Key => Domain.Key.validNec[Problem]
+      case Source.Definition.Instant => Domain.Instant.validNec[Problem]
+      case Source.Definition.Key     => Domain.Key.validNec[Problem]
       case Source.Definition.Choice(members) =>
         unique(members).as(Domain.Choice(members.map(_.text).sorted.toVector))
       case Source.Definition.Range(lo, hi) =>
@@ -197,7 +198,7 @@ object Resolve:
             if compare == Comparison.Eq || compare == Comparison.Ne then compare.validNec[Problem]
             else
               layout.domains(kind) match
-                case Domain.Range(_, _) => compare.validNec[Problem]
+                case Domain.Instant | Domain.Range(_, _) => compare.validNec[Problem]
                 case Domain.Key =>
                   t.op.error("V108", s"Key $kind supports only == and !=.").invalidNec
                 case Domain.Choice(_) =>
@@ -217,6 +218,12 @@ object Resolve:
             Atom.Slot(index),
             n.error("V110", s"Expected $expected, found $actual in '${n.text}'.")
           )
+        case None if n.text.headOption.exists(_.isDigit) && n.text.endsWith("ms") =>
+          n.error(
+            "V129",
+            "Timestamp literals belong in examples and histories.",
+            "Use a typed instant field in a decision or migration."
+          ).invalidNec
         case None if n.text.headOption.exists(_.isDigit) =>
           literal(n, expected).map(Atom.Number.apply)
         case None if n.text.headOption.exists(_.isUpper) =>
@@ -247,7 +254,12 @@ object Resolve:
     private[vow] def literal(n: Name, expected: String): Checked[Int] =
       layout.domains(expected) match
         case Domain.Choice(members) => unknownMember(n, expected, members).invalidNec
-        case Domain.Key             => n.error("V112", s"A number cannot provide a $expected key.").invalidNec
+        case Domain.Instant => n.error(
+            "V129",
+            s"Expected an instant of type $expected, found a number.",
+            "Supply a typed field, or use a timestamp such as 1700000000000ms in a history."
+          ).invalidNec
+        case Domain.Key => n.error("V112", s"A number cannot provide a $expected key.").invalidNec
         case Domain.Range(lo, hi) =>
           number(n).andThen: value =>
             Validated.condNec(

@@ -20,6 +20,7 @@ object Source:
   )
   enum Definition derives CanEqual:
     case Key
+    case Instant
     case Range(low: Name, high: Name)
     case Choice(members: List[Name])
   final case class Domain(name: Name, definition: Definition)
@@ -57,13 +58,25 @@ object Source:
       digest: String
   )
 
+  final case class Deadline(
+      due: Name,
+      inclusive: Boolean,
+      clock: Name,
+      reading: Name,
+      overdue: Name,
+      stamp: Name,
+      timely: Name,
+      late: Name
+  )
+
   final case class Commitment(
       name: Name,
       origin: Option[Name],
       trigger: Name,
       terms: List[Name],
       pending: List[Name],
-      receipt: Name
+      receipt: Name,
+      deadline: Option[Deadline]
   )
 
   final case class File(

@@ -132,4 +132,43 @@ proof -
   show ?thesis using pending receipt by (auto intro: settle)
 qed
 
+definition within_deadline :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool"
+where
+  "within_deadline inclusive t limit = (if inclusive then t \<le> limit else t < limit)"
+
+lemma deadline_boundary:
+  "within_deadline inclusive limit limit = inclusive"
+  by (simp add: within_deadline_def)
+
+lemma clock_replay:
+  assumes keep: "\<And>s t. due s = Some limit \<Longrightarrow> due (fst (tick s t)) = Some limit"
+    and flag: "\<And>s t. due s = Some limit \<Longrightarrow>
+      alerted (fst (tick s t)) = (alerted s \<or> \<not> within_deadline inclusive t limit)"
+    and initial: "due s = Some limit"
+  shows "due (fst (replay tick s ticks)) = Some limit \<and>
+    alerted (fst (replay tick s ticks)) =
+      (alerted s \<or> (\<exists>t\<in>set ticks. \<not> within_deadline inclusive t limit))"
+  using initial
+proof (induction ticks arbitrary: s)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons t ts)
+  have carry: "due (fst (tick s t)) = Some limit" by (rule keep[OF Cons.prems])
+  show ?case using Cons.IH[OF carry] flag[OF Cons.prems, of t]
+    by (auto simp add: Let_def)
+qed
+
+lemma receipt_after_checks:
+  assumes keep: "\<And>s t. due s = Some limit \<Longrightarrow> due (fst (tick s t)) = Some limit"
+    and classify: "\<And>s. due s = Some limit \<Longrightarrow>
+      outcome (settle s r) = within_deadline inclusive (stamp r) limit"
+    and initial: "due s = Some limit"
+  shows "outcome (settle (fst (replay tick s ticks)) r) = outcome (settle s r)"
+proof -
+  have carried: "due (fst (replay tick s ticks)) = Some limit"
+    by (rule keep_until_receipt[where matches="\<lambda>_ _. False"]) (auto intro: keep initial)
+  show ?thesis using classify[OF carried] classify[OF initial] by simp
+qed
+
 end

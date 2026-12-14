@@ -33,6 +33,7 @@ The desk captures the limit when a claim opens. A later policy change cannot alt
 
 - `edition 1` selects the grammar. Module versions are positive integers. A dotted module name and the process name identify the decision across releases.
 - `key Claim` introduces a distinct identity type. Its constructor accepts nonempty strings. Keys of the same type support equality and inequality. The host chooses which case an event concerns and supplies its saved state.
+- `instant Time` declares a distinct type of Unix timestamps in milliseconds, from `0ms` to `9223372036854775807ms`. Compare two fields of the same instant type with any comparison operator. Use concrete timestamps only in examples and histories. The host supplies all timestamps used by the decision.
 - `Int[1..50000]` includes both endpoints. Bounds and literals are nonnegative 32-bit integers. Two named ranges have distinct types even when their bounds coincide. An integer literal takes its type from a field and must lie in range.
 - `source` lists the events the host can supply. `sink` lists requests the host can receive. A declaration gives the field names, types and public field order.
 - A pattern binds every named field once. `revision as reply` introduces a new local name. In a result, `revision = reply` assigns that value. A bare field uses its own name. Bindings and assignments may be written in any order.
@@ -83,7 +84,7 @@ type Cents = Int[1..1000000]
 
 A library may import another library. All paths start at the directory containing the process, including imports inside a library. The compiler stays within this directory and reads local files only. Each build can use one version of each module. Cycles fail with the import path in the diagnostic.
 
-Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports its own keys, integer types, named choices, sources and sinks. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
+Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports its own keys, instant types, integer types, named choices, sources and sinks. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
 
 For example, [`Store.Counter`](examples/store/Store/Counter.v1.vowlib) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
 
@@ -121,7 +122,7 @@ Place the declaration after the process and before any named examples. It constr
 - `issue on Desk.Approve` requires the opening event on a fresh case to establish the duty. To issue it later, write a clause such as `issue in Review on Manager.Approve`. Every well-typed input on that route must succeed. The same issue event in any other state must be rejected.
 - `keep` names one or more immutable terms. Each name must identify exactly one field of the issuing state or event. Every pending state and the receipt must have fields with those same names and types. They can have other fields in any order.
 - `pending` lists the states where the duty is outstanding. The issuing state must be outside this list. Other events can move an open case between pending states, provided the terms stay equal. They cannot silently create or clear a duty.
-- `settle on Bank.Paid` requires the handler to leave the pending states when all terms match. A mismatched receipt or a receipt with no open duty must be rejected. A request to a sink cannot serve as a receipt.
+- `settle on Bank.Paid` requires the handler to leave the pending states when all fields in `keep` match. A mismatched receipt or a receipt with no open duty must be rejected. A request to a sink cannot serve as a receipt.
 
 Use an authoritative issue event. If the business can decline a request, distinguish the request from the approval. Each declaration tracks one outstanding duty per case. Several duties can be open at once. Each requires a separate receipt event. Receipt events cannot also issue duties.
 
@@ -129,7 +130,37 @@ Use an authoritative issue event. If the business can decline a request, disting
 
 ### Time and evidence
 
-In the example, `Clock.Overdue` is an input. An `expect` rule requires escalation when it arrives. The commitment still requires payment evidence afterwards. The compiler checks these responses across arbitrarily many intervening events. It cannot guarantee that the host sends the timer or that the bank pays.
+In the credit example the host decides when a payment is overdue. The compiler can check what happens on `Clock.Overdue`, but has no dates to compare. When timing is part of the policy, supply the due time at issue and declare how to judge the evidence.
+
+The [delivery process](examples/deliveries/v2.vow) receives both the time the courier signed and the time the desk observed the signature. The contract uses the signature time.
+
+```text
+commitment Deliver {
+  issue on Desk.Accept
+  keep parcel
+  pending Waiting | Escalated
+  settle on Courier.Signed
+  deadline due inclusive {
+    check on Clock.Tick at now overdue Escalated
+    receipt at occurred timely Delivered late DeliveredLate
+  }
+}
+```
+
+`due` comes from the issuing state or event. The compiler includes it in the outstanding terms automatically. Leave it out of `keep` so the courier only needs to identify the parcel. Each pending state must retain the original parcel and due time. The deadline, clock reading and receipt timestamp must share one instant type.
+
+| Boundary | First check requiring escalation | Timely receipt |
+| --- | --- | --- |
+| `inclusive` | `now > due` | `occurred <= due` |
+| `exclusive` | `now >= due` | `occurred < due` |
+
+Write handlers for both the clock and the receipt. The declaration checks them independently.
+
+- Use a separate check event for each deadline. The first qualifying check must enter the overdue state. Reject checks before expiry, after escalation or without an open duty. Use an `expect` rule for any required request to support.
+- Accept matching receipts in every pending state, including the overdue state. A delivery can be timely even if the receipt arrives after escalation. A late delivery remains late even if no check has arrived.
+- Choose two distinct settled states outside the issuing and pending states. Both must save the protected fields, due time and trusted timestamp under their original names. Later steps may update other fields but must preserve that outcome and its evidence. Only a matching receipt may create either outcome.
+
+`V130` reports an invalid deadline declaration. `V210` shows a violating input. The host computes due dates, schedules and delivers checks, and decides which timestamps to trust. The compiler neither reads a clock nor assumes that readings increase or that a signature predates its observation.
 
 The host must authenticate receipts, correlate the case and deduplicate deliveries. If a case can issue another duty after settlement, include a fresh identifier in the protected terms so that an old receipt cannot settle a new duty. This edition supports full settlement only. It has no built-in calendar, partial credits, waivers or cross-case receipt allocation.
 
@@ -147,7 +178,7 @@ expect RepeatedApproval {
 
 This example uses [the returns process](examples/refunds.vow). Example names must be unique within the file. Start from a fresh case by omitting `in`, or supply a fully populated state with `in`. Each example starts independently.
 
-- Supply every field by name. Use a named choice such as `Letter`, an integer within its declared range or a symbolic key such as `@A12`. Keys contain one or more ASCII letters or digits after `@`. Reusing the same key of a given type refers to the same identity within the example. Choose fictional values since the compiler prints them in diagnostics and embeds them in generated tests.
+- Supply every field by name. Use a named choice such as `Letter`, an integer within its declared range, a timestamp such as `1700000000000ms` or a symbolic key such as `@A12`. Keys contain one or more ASCII letters or digits after `@`. Reusing the same key of a given type refers to the same identity within the example. Choose fictional values since the compiler prints them in diagnostics and embeds them in generated tests.
 - Give every event an answer after `->`. A move states the complete next state and all requested work in order. A rejection names the reason, keeps the state and requests nothing.
 - `vow check` replays each named example. Error `V208` identifies the first failing step in each example and shows both answers. `vow build` includes the examples in the generated tests. `vow diff` replays the prior examples against a candidate and reports added, edited or removed examples for review.
 
@@ -201,7 +232,7 @@ The header names both versions in increasing order. Both files must declare the 
 - Use `state` for persisted states, `source` for old events and `sink` for pending requests. Each rule maps one old alternative to one new alternative in the same category.
 - Omit a rule when the name, declaring port, field names, order and named types are unchanged. Here `Closed` and `Desk.Open` carry over automatically. An empty process body requests this check for every alternative.
 - Bind every old field once. Use `book as id` to rename a binding. Supply every new field once. A bare name copies the same field. Use `copy = id` to change the name or `renewals = 0` to set a numeric default.
-- Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. A key can only come from a key of that type.
+- Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. Keys and instants must come from fields of the same named type.
 - Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
 - Give distinct old alternatives distinct destinations. Edition 1 has no conditional migrations, calculations or external lookups.
 
@@ -210,6 +241,8 @@ A migration fails if **any** decision on the old inputs changes, including a dec
 ### Preserving a commitment
 
 Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](examples/credits/upgrade.migration) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt reports `BROKEN COMMITMENT` and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
+
+For a deadline, preserve the boundary, clock event and reading, trusted receipt field and recorded outcomes. The [delivery upgrade](examples/deliveries/upgrade.migration) renames the overdue state and reorders its fields. Swapping the signature and observation times would change the business meaning even though both have type `Time`. The compiler rejects that mapping.
 
 ### Adding a choice
 
@@ -287,6 +320,8 @@ val opened = Notice.decide(None, Notice.Event.Desk_Open(Notice.Channel.Letter))
 ```
 
 Store the member name when persisting a choice. Adding a member can change the numeric positions in the generated enum.
+
+An instant constructor such as `DeliveryDecision.Time(1700000000000L)` accepts a Scala `Long` and returns `None` for negative values. A checked timestamp can be passed directly to a function taking a `Long`. The host can recover the original due time from a pending commitment when rescheduling checks after a restart.
 
 A process with commitments also exposes a `Commitment` enum and `pending(state)`. Query the committed state, or keep the prior state after a rejection. For example, this function retrieves the open credit from a saved case.
 

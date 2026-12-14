@@ -6,8 +6,9 @@ object Inspect:
     val imports  = plan.dependencies.map(pin => "import " + pin.render)
     val bindings = schema.aliases.toList.sortBy(_._1).map((kind, local) => s"  $local = $kind")
     val types = schema.domains.toList.sortBy(_._1).map:
-      case (kind, Domain.Key) => s"key $kind"
-      case (kind, domain)     => s"type $kind = ${domain.describe}"
+      case (kind, Domain.Instant) => s"instant $kind"
+      case (kind, Domain.Key)     => s"key $kind"
+      case (kind, domain)         => s"type $kind = ${domain.describe}"
     def declarations(group: String, shapes: List[Shape]): List[String] =
       shapes.map: shape =>
         val fields = shape.fields.map(field => s"${field.name}: ${field.kind}")

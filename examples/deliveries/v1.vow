@@ -1,0 +1,47 @@
+edition 1
+module Dispatch.Parcels version 1
+
+key Shipment
+key Parcel
+instant Time
+
+source Desk = Accept(parcel: Parcel, due: Time)
+source Clock = Tick(now: Time)
+source Courier = Signed(parcel: Parcel, occurred: Time, observed: Time)
+sink Support = Trace(parcel: Parcel)
+
+process Delivery by Shipment {
+  state Waiting(parcel: Parcel, due: Time)
+      | Review(parcel: Parcel, due: Time)
+      | Delivered(parcel: Parcel, due: Time, occurred: Time)
+      | DeliveredLate(parcel: Parcel, due: Time, occurred: Time)
+
+  start Desk.Accept(parcel, due) -> Waiting(parcel, due)
+
+  in Waiting(parcel, due) {
+    on Clock.Tick(now) when now > due -> Review(parcel, due) emit Support.Trace(parcel)
+    expect Clock.Tick(now) when now > due -> Review(parcel, due) emit Support.Trace(parcel)
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred <= due
+      -> Delivered(parcel, due, occurred)
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred > due
+      -> DeliveredLate(parcel, due, occurred)
+  }
+  in Review(parcel, due) {
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred <= due
+      -> Delivered(parcel, due, occurred)
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred > due
+      -> DeliveredLate(parcel, due, occurred)
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Deliver {
+  issue on Desk.Accept
+  keep parcel
+  pending Waiting | Review
+  settle on Courier.Signed
+  deadline due inclusive {
+    check on Clock.Tick at now overdue Review
+    receipt at occurred timely Delivered late DeliveredLate
+  }
+}

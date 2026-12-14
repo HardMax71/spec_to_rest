@@ -86,6 +86,16 @@ Watch `pending Reimburse(account=@A, amount=1200)` survive the escalation and th
 
 Try changing the `on Clock.Overdue` action and its matching expectation to close the case with `-> Paid`. The [commitment](LANGUAGE.md#commitments) still catches the missing payment evidence.
 
+## Was the delivery late?
+
+A courier delivers a parcel exactly at the cutoff. The signed receipt reaches the desk four milliseconds later, after support has already been alerted. Should the record show a late delivery?
+
+```sh
+./vow run examples/deliveries/v2.vow
+```
+
+The [delivery policy](examples/deliveries/v2.vow) counts the cutoff as on time and trusts the courier's `occurred` timestamp. The first example ends in `Delivered`. The second ends in `DeliveredLate` even though no timer fired. Try using `observed` in place of `occurred` in all four `when` guards. The checker shows where that decision conflicts with the contract. [How deadlines work](LANGUAGE.md#time-and-evidence)
+
 ## Share definitions across processes
 
 A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vowlib) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vowlib).

@@ -43,6 +43,7 @@ private[vow] object ScalaMigrationChecks:
       shapes.iterator.flatMap: shape =>
         val choices = shape.fields.map: field =>
           schema.domains(field.kind) match
+            case Domain.Instant          => Vector(Scalar.Moment(0L), Scalar.Moment(Long.MaxValue))
             case Domain.Key              => Vector(Scalar.Key(0), Scalar.Key(1))
             case Domain.Range(low, high) => Vector(Scalar.Number(low), Scalar.Number(high)).distinct
             case Domain.Choice(members)  => members.map(Scalar.Member.apply)

@@ -127,6 +127,7 @@ object ScalaTarget:
             s"  val $t: $base => Option[$t] = $constructor"
           )
         shape match
+          case Domain.Instant          => opaque("scala.Long", "value => Option.when(value >= 0L)(value)")
           case Domain.Key              => opaque("String", "value => Option(value).filter(_.nonEmpty)")
           case Domain.Range(low, high) => opaque("Int", s"bounded($low, $high)")
           case Domain.Choice(members) =>
