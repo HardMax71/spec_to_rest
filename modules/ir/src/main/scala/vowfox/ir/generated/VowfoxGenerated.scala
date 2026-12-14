@@ -17892,24 +17892,27 @@ object VowfoxGenerated {
       case true => parseHttpMethodPv(e)
       case false => prop == "http_status_success" match {
           case true => parseHttpStatusPv(e)
-          case false => prop == "http_path" match {
-              case true => parseHttpPathPv(e)
-              case false => prop == "http_header" match {
-                  case true => parseHttpHeaderPv(e)
-                  case false => prop == "db_table" match {
-                      case true => parseNonEmptyStringPv(e)
-                      case false => prop == "db_timestamps" match {
-                          case true => parseBoolPv(e)
-                          case false => prop == "plural" match {
-                              case true => parseNonEmptyStringPv(e)
-                              case false => prop == "partial_index" match {
+          case false => prop == "http_status_failure" match {
+              case true => parseHttpStatusPv(e)
+              case false => prop == "http_path" match {
+                  case true => parseHttpPathPv(e)
+                  case false => prop == "http_header" match {
+                      case true => parseHttpHeaderPv(e)
+                      case false => prop == "db_table" match {
+                          case true => parseNonEmptyStringPv(e)
+                          case false => prop == "db_timestamps" match {
+                              case true => parseBoolPv(e)
+                              case false => prop == "plural" match {
                                   case true => parseNonEmptyStringPv(e)
                                   case false => prop ==
-                                      "test_strategy" match {
-                                      case true => parseTestStrategyPv(e)
-                                      case false => prop == "strategy" match {
-                                          case true  => parseStrategyPv(e)
-                                          case false => CvUnknown(e)
+                                      "partial_index" match {
+                                      case true => parseNonEmptyStringPv(e)
+                                      case false => prop == "test_strategy" match {
+                                          case true => parseTestStrategyPv(e)
+                                          case false => prop == "strategy" match {
+                                              case true  => parseStrategyPv(e)
+                                              case false => CvUnknown(e)
+                                            }
                                         }
                                     }
                                 }

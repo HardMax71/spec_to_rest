@@ -61,7 +61,7 @@ final case class PyScalarOp(
     successStatus: Int,
     guardConds: List[String],
     valuesArgs: String,
-    guardPretty: String,
+    conflictStatus: Int,
     authDependency: Option[String]
 )
 
@@ -124,8 +124,9 @@ final private case class EnrichedOperation(
     kernelCallArgs: List[String],
     kernelCandidates: List[KernelCandidateView],
     kernelGuardName: String,
-    kernelGuardStatus: Int,
-    kernelGuardDetail: String,
+    missingStatus: Int,
+    conflictStatus: Int,
+    requiresKey: Boolean,
     kernelHasState: Boolean,
     kernelHasInv: Boolean,
     kernelScopeAssign: String,
@@ -856,11 +857,6 @@ object EmitPython:
               .zip(binds)
               .map((f, b) => s"\"${f.fieldName}\": ${kernelFromDafny(f.domainType, b)}")
             (binds.mkString(", "), s"{${pairs.mkString(", ")}}")
-    val kernelGuardStatus = routeKind match
-      case _: RkRead | _: RkRedirect | _: RkDelete => 404
-      case _                                       => 409
-    val kernelGuardDetail =
-      if kernelGuardStatus == 404 then "not found" else "precondition failed"
 
     val (kernelSigParts, _) = kernelSignatureAndArgs(endpoint, requestBodyType, typeLookup)
 
@@ -946,8 +942,9 @@ object EmitPython:
       kernelCallArgs = kernelAllArgs,
       kernelCandidates = kernelCandidates,
       kernelGuardName = s"Requires${op.operationName}",
-      kernelGuardStatus = kernelGuardStatus,
-      kernelGuardDetail = kernelGuardDetail,
+      missingStatus = op.endpoint.guards.missing,
+      conflictStatus = op.endpoint.guards.conflict,
+      requiresKey = op.endpoint.guards.requiresKey,
       kernelHasState = kernelCtx.hasState,
       kernelHasInv = kernelCtx.hasInv,
       kernelScopeAssign = kernelScopeAssign,
@@ -1021,7 +1018,7 @@ object EmitPython:
       successStatus = ep.successStatus,
       guardConds = guardConds,
       valuesArgs = valuesArgs,
-      guardPretty = v.guardPretty,
+      conflictStatus = v.operation.endpoint.guards.conflict,
       authDependency = Option.when(v.operation.requiresAuth.nonEmpty)(
         SecurityPython.dependencyName(v.operation.requiresAuth)
       )

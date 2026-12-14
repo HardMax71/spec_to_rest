@@ -31,6 +31,9 @@ func TestReopenGuard(t *testing.T) {
 		}
 	}
 	svc := NewTodoService(db, nil)
+	if _, err := svc.Reopen(ctx, 99); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expected missing key, got %v", err)
+	}
 	if _, err := svc.Reopen(ctx, 1); !errors.Is(err, ErrKernelPrecondition) {
 		t.Fatalf("expected precondition failure, got %v", err)
 	}

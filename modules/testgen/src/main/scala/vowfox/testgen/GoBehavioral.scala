@@ -50,8 +50,8 @@ object GoBehavioral:
     line(s"response := ${GoRender.requestCall(spec.pop, identity)}")
     val expected = c.status match
       case ExpectedStatus.Success    => s"response.Status() == ${spec.pop.endpoint.successStatus}"
-      case ExpectedStatus.Conflict   => "response.Status() == 409"
-      case ExpectedStatus.MissingKey => "response.Status() >= 400 && response.Status() < 500"
+      case ExpectedStatus.Conflict   => s"response.Status() == ${spec.pop.endpoint.guards.conflict}"
+      case ExpectedStatus.MissingKey => s"response.Status() == ${spec.pop.endpoint.guards.missing}"
     if spec.nonTrivialRequires then
       line("if response.Status() >= 400 && response.Status() < 500 { return }")
     line(

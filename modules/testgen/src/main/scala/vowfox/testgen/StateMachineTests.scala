@@ -373,7 +373,9 @@ private[testgen] object StateMachineTests:
         sb.append(s"    response = ${TestFormat.requestCallExpr(pop)}\n")
         sb.append("    post_state = state_snapshot(_INT_KEYED_STATE)\n")
         if rejected then
-          sb.append("    assert response.status_code == 409, response.text\n")
+          sb.append(
+            s"    assert response.status_code == ${pop.endpoint.guards.conflict}, response.text\n"
+          )
           sb.append("    assert post_state == pre_state\n")
         else
           val state  = ExprToPython.pyString(binding.state)
