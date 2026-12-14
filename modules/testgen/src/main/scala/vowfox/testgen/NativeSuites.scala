@@ -205,7 +205,9 @@ private[testgen] object GoRender:
     s"client.$method($target$bodyExpr)"
 
   def module(bodies: String): String =
-    val stdlib     = (if bodies.contains("fmt.") then List("\t\"fmt\"") else Nil) :+ "\t\"testing\""
+    val extra = if bodies.contains("os.OpenFile(") then List("\t\"os\"") else Nil
+    val stdlib =
+      extra ++ (if bodies.contains("fmt.") then List("\t\"fmt\"") else Nil) :+ "\t\"testing\""
     val thirdParty = if bodies.contains("rapid.") then List("\t\"pgregory.net/rapid\"") else Nil
     val importBlock =
       if thirdParty.isEmpty then stdlib.mkString("\n")

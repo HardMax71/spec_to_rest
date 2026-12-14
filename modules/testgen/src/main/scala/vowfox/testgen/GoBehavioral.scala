@@ -22,8 +22,10 @@ object GoBehavioral:
     def line(s: String): Unit =
       sb.append(s"$pad$s\n")
       ()
+    def record(outcome: String): String =
+      s"recordSample(${GoLit.str(spec.name)}, ${GoLit.str(outcome)})"
     def check(condition: String, reason: String): Unit =
-      line(s"if !($condition) { $t.Fatal(${GoLit.str(reason)}) }")
+      line(s"if !($condition) { ${record("failed")}; $t.Fatal(${GoLit.str(reason)}) }")
     sb.append(s"func ${spec.name}(t *testing.T) {\n\tensureAdmin(t)\n")
     if random then sb.append("\trapid.Check(t, func(rt *rapid.T) {\n")
     check("client.post(\"/admin/reset\").Status() == 204", "reset failed")
@@ -40,7 +42,10 @@ object GoBehavioral:
         case _ => ()
       val path = GoLit.str(s"/admin/seed/${Naming.toSnakeCase(entName(row.entity))}")
       line(s"seed$i := client.post($path, fixture$i)")
-      if random then line(s"if seed$i.Status() == 400 || seed$i.Status() == 422 { rt.Skip() }")
+      if random then
+        line(
+          s"if seed$i.Status() == 400 || seed$i.Status() == 422 { ${record("filtered")}; rt.Skip() }"
+        )
       check(s"seed$i.Status() == 201", s"could not seed ${row.state}")
       line(s"${row.input} := _field(seed$i.JSON(), ${GoLit.str(row.key)})")
     line("preState := adminState()")
@@ -53,14 +58,17 @@ object GoBehavioral:
       case ExpectedStatus.Conflict   => s"response.Status() == ${spec.pop.endpoint.guards.conflict}"
       case ExpectedStatus.MissingKey => s"response.Status() == ${spec.pop.endpoint.guards.missing}"
     if spec.nonTrivialRequires then
-      line("if response.Status() >= 400 && response.Status() < 500 { return }")
+      line(
+        s"if response.Status() >= 400 && response.Status() < 500 { ${record("filtered")}; return }"
+      )
     line(
-      s"""if !($expected) { $t.Fatalf("unexpected status for ${spec.name}: %d", response.Status()) }"""
+      s"""if !($expected) { ${record("failed")}; $t.Fatalf("unexpected status for ${spec.name}: %d", response.Status()) }"""
     )
     line("responseData := response.JSON()")
     line("postState := adminState()")
     line("_, _, _ = preState, postState, responseData")
-    line(s"if !_truthy(${spec.assertion}) { $t.Fatal(${GoLit.str(spec.docstring)}) }")
+    check(s"_truthy(${spec.assertion})", spec.docstring)
+    line(record("executed"))
     if random then sb.append("\t})\n")
     sb.append("}\n")
     GeneratedTest(spec.name, sb.toString)
@@ -87,4 +95,4 @@ object GoBehavioral:
 
   def renderModule(ir: ServiceIRFull, tests: List[GeneratedTest]): String =
     if tests.isEmpty then behavioralSkipPlaceholder(ir)
-    else GoRender.module(tests.map(_.body).mkString("\n"))
+    else GoRender.module(SampleEvents.go + tests.map(_.body).mkString("\n"))

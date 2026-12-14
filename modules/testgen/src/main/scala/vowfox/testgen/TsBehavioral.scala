@@ -25,10 +25,14 @@ object TsBehavioral:
       val draws  = spec.arbs.map(_._2).mkString(", ")
       val params = spec.arbs.map(_._1).mkString(", ")
       sb.append(s"  await fc.assert(\n    fc.asyncProperty($draws, async ($params) => {\n")
+    line("let _sampleDiscarded = false;")
+    line("try {")
     line("expect((await client.post(\"/admin/reset\")).status).toBe(204);")
     c.setup.values.foreach:
       case (SeedPlan.Slot.Input(n), v) => line(s"const $n = $v;")
       case _                           => ()
+    def record(outcome: String): String =
+      s"recordSample(${TsLit.str(spec.name)}, ${TsLit.str(outcome)});"
     c.setup.seeds.zipWithIndex.foreach: (row, i) =>
       val fixes = c.setup.values.collect:
         case (SeedPlan.Slot.Field(s, k, n), v) if s == row.state && k == row.input =>
@@ -36,7 +40,10 @@ object TsBehavioral:
       val payload = (s"...fixture$i" :: fixes).mkString("{ ", ", ", " }")
       val path    = TsLit.str(s"/admin/seed/${Naming.toSnakeCase(entName(row.entity))}")
       line(s"const seed$i = await client.post($path, $payload);")
-      if random then line(s"fc.pre(seed$i.status !== 400 && seed$i.status !== 422);")
+      if random then
+        line(
+          s"if (seed$i.status === 400 || seed$i.status === 422) { _sampleDiscarded = true; ${record("filtered")} fc.pre(false); }"
+        )
       line(s"expect(seed$i.status).toBe(201);")
       line(s"const ${row.input} = ((await seed$i.json()) as any)[${TsLit.str(row.key)}];")
     line(
@@ -45,6 +52,9 @@ object TsBehavioral:
     c.setup.checks.foreach(v => line(s"expect($v).toBeTruthy();"))
     line(s"const response = await ${TsRender.requestCall(spec.pop, identity)};")
     if spec.nonTrivialRequires then
+      line(
+        s"if (response.status >= 400 && response.status < 500) { _sampleDiscarded = true; ${record("filtered")} }"
+      )
       if random then line("fc.pre(response.status < 400 || response.status >= 500);")
       else line("if (response.status >= 400 && response.status < 500) return;")
     c.status match
@@ -59,6 +69,8 @@ object TsBehavioral:
       "const postState = stateSnapshot(await (await client.get(\"/admin/state\")).json()) as any;"
     )
     line(s"if (!(${spec.assertion})) { throw new Error(${TsLit.str(spec.docstring)}); }")
+    line(s"} catch (error) { if (!_sampleDiscarded) ${record("failed")} throw error; }")
+    line(record("executed"))
     if random then sb.append("    }),\n    { numRuns: NUM_RUNS },\n  );\n")
     sb.append("});\n")
     GeneratedTest(spec.name, sb.toString)
@@ -94,6 +106,7 @@ object TsBehavioral:
     TsRender.predicatesImport(ir, bodies).foreach(sb.append)
     TsRender.strategiesImport(ir, bodies).foreach(sb.append)
     sb.append("\n")
+    sb.append(SampleEvents.ts)
     sb.append(TsRender.NumRunsPreamble)
     sb.append(bodies)
     sb.toString

@@ -1,29 +1,33 @@
 package vowfox.testgen
 
 import cats.effect.IO
+import io.circe.parser.parse
 import munit.CatsEffectSuite
+import vowfox.profile.ProfiledService
 
 class TestEmitTest extends CatsEffectSuite:
 
-  test("TestEmit output is byte-identical across every fastapi dialect"):
+  test(
+    "Apart from the target in the manifest, TestEmit output is byte-identical across every fastapi dialect"
+  ):
     for
       pg <- SynthFixture.load("url_shortener", "python-fastapi-postgres")
       sl <- SynthFixture.load("url_shortener", "python-fastapi-sqlite")
       my <- SynthFixture.load("url_shortener", "python-fastapi-mysql")
     yield
-      val ref = TestEmit.emit(pg).map(f => f.path -> f.content).toMap
-      assertEquals(
-        TestEmit.emit(sl).map(f => f.path -> f.content).toMap,
-        ref,
-        "sqlite testgen output diverges from postgres"
-      )
-      assertEquals(
-        TestEmit.emit(my).map(f => f.path -> f.content).toMap,
-        ref,
-        "mysql testgen output diverges from postgres"
-      )
+      def normalized(p: ProfiledService): Map[String, String] =
+        TestEmit.emit(p).map { file =>
+          if file.path != ClauseManifest.path then file.path -> file.content
+          else
+            val data = parse(file.content).fold(e => fail(e.message), identity)
+            assertEquals(data.hcursor.get[String]("target"), Right(p.profile.name))
+            file.path -> data.mapObject(_.remove("target")).noSpaces
+        }.toMap
+      val ref = normalized(pg)
+      assertEquals(normalized(sl), ref, "sqlite testgen output diverges from postgres")
+      assertEquals(normalized(my), ref, "mysql testgen output diverges from postgres")
 
-  test("emit produces 12 files at the locked paths"):
+  test("emit produces 13 files at the locked paths"):
     SynthFixture.load("url_shortener").map: profiled =>
       val files = TestEmit.emit(profiled)
       val paths = files.map(_.path).toSet
@@ -41,6 +45,7 @@ class TestEmitTest extends CatsEffectSuite:
           "tests/test_structural_url_shortener.py",
           "tests/run_conformance.py",
           "tests/_testgen_skips.json",
+          ClauseManifest.path,
           "pytest.ini"
         )
       )
