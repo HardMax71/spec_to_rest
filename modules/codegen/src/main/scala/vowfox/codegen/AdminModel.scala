@@ -96,9 +96,9 @@ object AdminModel:
       case (Some(kn), Some(vn)) if entityList.exists(e => entName(e) == vn) =>
         for
           entity <- entityList.find(e => entName(e) == vn)
-          keyField <-
-            entFields(entity).find(f => typeName(fldType(f)).contains(kn))
-        yield Projection(vn, fldName(keyField), ProjectionValue.EntityRow)
+          key <- if kn == "Int" && hasGeneratedKey(entity, ir) then Some("id")
+                 else entFields(entity).find(f => typeName(fldType(f)).contains(kn)).map(fldName)
+        yield Projection(vn, key, ProjectionValue.EntityRow)
       case (Some(kn), Some(vn)) =>
         entityList
           .find: e =>
@@ -118,6 +118,12 @@ object AdminModel:
               ProjectionValue.PrimitiveField(fldName(valField))
             )
       case _ => None
+
+  def hasGeneratedKey(e: entity_decl, ir: ServiceIRFull): Boolean =
+    !entFields(e).exists(f => fldName(f) == "id") && svcOperations(ir).exists: op =>
+      val outputs = operOutputs(op)
+      outputs.exists(p => prmName(p) == "id" && typeName(prmType(p)).contains("Int")) &&
+      outputs.exists(p => typeName(prmType(p)).contains(entName(e)))
 
   def primaryKeyField(e: entity_decl): Option[String] =
     val fs = entFields(e)

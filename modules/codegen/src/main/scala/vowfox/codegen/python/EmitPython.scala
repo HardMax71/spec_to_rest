@@ -103,6 +103,7 @@ final private case class EnrichedOperation(
     handlerName: String,
     routeThroughKernel: Boolean,
     idempotencyKey: Boolean,
+    uploads: List[vowfox.convention.UploadBinding],
     kind: String,
     method: String,
     path: String,
@@ -192,6 +193,7 @@ object EmitPython:
     files += EmittedFile("app/config.py", engine.renderAny(templates.config, ctx))
     files += EmittedFile("app/security.py", SecurityPython.emit(profiled))
     files += EmittedFile("app/database.py", engine.renderAny(templates.database, ctx))
+    if ctx.needsUploads then files += EmittedFile("app/uploads.py", templates.uploads)
     if profiled.operations.exists(_.idempotencyKey) then
       files += EmittedFile("app/idempotency.py", templates.idempotency)
     files += EmittedFile("app/redaction.py", engine.renderAny(templates.redaction, ctx))
@@ -895,6 +897,7 @@ object EmitPython:
       handlerName = op.handlerName,
       routeThroughKernel = dafnyMethodFinal.isDefined,
       idempotencyKey = op.idempotencyKey,
+      uploads = op.uploads,
       kind = kindName,
       method = method,
       path = endpoint.path,
@@ -1096,7 +1099,8 @@ object EmitPython:
           i.module -> s"from ${i.module} import ${i.names.mkString(", ")}"
         )).sortBy(_._1).map(_._2)
 
-    val keyed = operations.exists(_.idempotencyKey)
+    val multipart = operations.exists(_.uploads.nonEmpty)
+    val keyed     = operations.exists(_.idempotencyKey)
     val fastapiNames = List(
       Some("APIRouter"),
       Option.when(operations.nonEmpty)("Depends"),
@@ -1105,7 +1109,7 @@ object EmitPython:
       ))("HTTPException"),
       Option.when(keyed)("Header"),
       Option.when(needsAnnotated)("Path"),
-      Option.when(keyed)("Request"),
+      Option.when(keyed || multipart)("Request"),
       Option.when(kinds.contains("delete"))("Response")
     ).flatten
     val thirdParty =
@@ -1137,7 +1141,8 @@ object EmitPython:
           .when(operations.nonEmpty)(
             s"from app.services.$snake import ${entity.entityName}Service"
           )
-          .toList
+          .toList :::
+        Option.when(multipart)("from app.uploads import Uploads").toList
 
     List(stdlib, thirdParty, firstParty)
       .filter(_.nonEmpty)

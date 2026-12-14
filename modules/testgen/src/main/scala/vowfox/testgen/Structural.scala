@@ -33,6 +33,12 @@ object Structural:
     val ensuresPairs =
       profiled.operations.flatMap: pop =>
         svcOperations(ir).find(o => operName(o) == pop.operationName) match
+          case Some(_) if pop.uploads.nonEmpty =>
+            List(Left(TestSkip(
+              pop.operationName,
+              "structural_ensures",
+              "Multipart input values are compared after Base64 conversion in behavioral tests"
+            )))
           case Some(opDecl) => checksForOperation(pop, opDecl, ir)
           case None         => Nil
     val ensuresChecks = ensuresPairs.collect { case Right(c) => c }

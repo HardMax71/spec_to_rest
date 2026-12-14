@@ -31,7 +31,13 @@ object StubOps:
           case SeqTypeF(_, _) => true
           case _              => false
       case _ => false
-    if (bare || seqOut) && outs.sizeIs == 1 then outs.headOption else None
+    if op.uploads.nonEmpty then
+      operOutputs(opDecl).find(p =>
+        prmType(p) match
+          case NamedTypeF(n, _) => op.targetEntity.contains(n)
+          case _                => false
+      ).map(prmName)
+    else if (bare || seqOut) && outs.sizeIs == 1 then outs.headOption else None
 
   def authSkipReason(op: ProfiledOperation): String =
     s"operation is protected by requires_auth (${op.requiresAuth.mkString(", ")}); " +

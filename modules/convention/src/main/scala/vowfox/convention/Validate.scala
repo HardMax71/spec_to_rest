@@ -46,6 +46,7 @@ object Validate:
 
   private val Registry: List[ConventionProperty] = List(
     ConventionProperty("http_method", Set(ConventionTarget.Operation), false),
+    ConventionProperty(UploadBinding.property, Set(ConventionTarget.Operation), true),
     ConventionProperty(Idempotency.property, Set(ConventionTarget.Operation), false),
     ConventionProperty("http_path", Set(ConventionTarget.Operation), false),
     ConventionProperty("http_status_success", Set(ConventionTarget.Operation), false),
@@ -285,6 +286,7 @@ object Validate:
                   "idempotency_key is an operation property and does not take a qualifier",
                   diagnostics
                 )
+              UploadBinding.error(rule, ir).foreach(message => err(rule, message, diagnostics))
               validateIrContext(rule, ir, diagnostics)
 
         detectEntityFieldCollisions(rules, ir, diagnostics)

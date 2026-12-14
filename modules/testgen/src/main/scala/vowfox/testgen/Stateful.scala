@@ -145,7 +145,10 @@ object Stateful:
       val createOpsForEntity = byEntity(entityName).map(_._2)
       val createOpNames      = createOpsForEntity.map(_.operationName).toSet
       entitiesConcrete.find(e => entName(e) == entityName).flatMap: entity =>
-        primaryKey(entity).map: pk =>
+        val key = if vowfox.codegen.AdminModel.hasGeneratedKey(entity, ir) then
+          Some(FieldDeclFull("id", NamedTypeF("Int", None), None, None))
+        else primaryKey(entity)
+        key.map: pk =>
           val perStatus = perStatusBundlesFor(entity, ir, createOpNames)
           perStatus match
             case Some((td, enumValues, initialByOp)) =>
@@ -594,7 +597,8 @@ object Stateful:
       case head :: Nil => Some(head)
       case _           => None
 
-    val matchingEb = targetEbBundles.orElse(pkFieldNameMatch).orElse(uniqueTypeMatch)
+    val matchingEb = if pop.uploads.nonEmpty then None
+    else targetEbBundles.orElse(pkFieldNameMatch).orElse(uniqueTypeMatch)
 
     matchingEb match
       case Some(eb) =>
@@ -640,7 +644,14 @@ object Stateful:
           .find(o => operName(o) == pop.operationName)
           .map(o => flattenEnsures(operRequires(o)))
           .getOrElse(Nil)
-        Strategies.expressionForInput(paramType, ir, ctx, overrides, paramName, atoms) match
+        TestFormat.inputStrategy(pop, paramName)(Strategies.expressionForInput(
+          paramType,
+          ir,
+          ctx,
+          overrides,
+          paramName,
+          atoms
+        )) match
           case StrategyExpr.Code(text) => InputBinding.Generated(text)
           case StrategyExpr.Skip(r)    => InputBinding.Skip(r)
 

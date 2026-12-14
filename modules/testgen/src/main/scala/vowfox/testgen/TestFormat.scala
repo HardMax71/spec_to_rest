@@ -17,7 +17,8 @@ private[testgen] object TestFormat:
 
   def pythonPredicates(blocks: List[String]): String =
     val clock = if blocks.exists(_.contains("_operation_epoch()")) then ", _operation_epoch" else ""
-    s"from tests.predicates import is_valid_email, is_valid_uri$clock"
+    val files = if blocks.exists(_.contains("base64.b64decode(")) then "import base64\n" else ""
+    s"${files}from tests.predicates import is_valid_email, is_valid_uri$clock"
 
   def escapeDocstring(s: String): String =
     s.replace("\\", "\\\\").replace("\"\"\"", "\\\"\\\"\\\"")
@@ -65,6 +66,29 @@ private[testgen] object TestFormat:
         case Some(reason) => Left(reason)
         case None         => Right(pairs.collect { case (n, StrategyExpr.Code(t)) => (n, t) })
 
+  def inputStrategy(pop: ProfiledOperation, name: String)(default: => StrategyExpr): StrategyExpr =
+    pop.uploads.find(_.field == name) match
+      case None => default
+      case Some(binding) =>
+        val data = """st.binary(max_size=256).map(lambda b: base64.b64encode(b).decode("ascii"))"""
+        StrategyExpr.Code(binding.cardinality match
+          case "many"     => s"st.lists($data, min_size=1, max_size=4)"
+          case "optional" => s"st.one_of(st.none(), $data)"
+          case _          => data
+        )
+
+  private def multipartBody(pop: ProfiledOperation): String =
+    val parts = pop.endpoint.bodyParams.map: p =>
+      val key = ExprToPython.pyString(p.name)
+      pop.uploads.find(_.field == p.name) match
+        case None => s"($key, (None, str(${p.name})))"
+        case Some(binding) =>
+          val values =
+            if binding.cardinality == "many" then binding.field else s"[${binding.field}]"
+          val media = ExprToPython.pyString(binding.media)
+          s"""*[(${key}, ("part", base64.b64decode(_blob), $media)) for _blob in $values if _blob is not None]"""
+    s", files=[${parts.mkString(", ")}]"
+
   def requestCallExpr(pop: ProfiledOperation): String =
     val ep              = pop.endpoint
     val method          = HttpMethods.lower(ep.method)
@@ -73,6 +97,7 @@ private[testgen] object TestFormat:
     val pathExpr        = pythonPathLiteral(ep)
     val bodyExpr =
       if bodyParamNames.isEmpty then ""
+      else if pop.uploads.nonEmpty then multipartBody(pop)
       else
         val pairs =
           bodyParamNames.map(n => s"${ExprToPython.pyString(n)}: $n").mkString(", ")

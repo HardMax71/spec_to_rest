@@ -39,11 +39,12 @@ object Check:
   ): IO[ExitStatus] =
     val failure = if vowfox.ir.RelationClosure.firstUse(ir).isDefined then
       Some(vowfox.ir.RelationClosure.unsupported)
-    else if vowfox.convention.Idempotency.operations(ir).nonEmpty then
-      vowfox.codegen.IdempotencySupport.unsupported(vowfox.profile.Annotate.buildProfiledService(
-        ir,
-        target
-      ))
+    else if vowfox.convention.Idempotency.operations(ir).nonEmpty ||
+      vowfox.convention.UploadBinding.bindings(ir).nonEmpty
+    then
+      val service = vowfox.profile.Annotate.buildProfiledService(ir, target)
+      vowfox.codegen.IdempotencySupport.unsupported(service)
+        .orElse(vowfox.codegen.UploadSupport.unsupported(service))
     else None
     failure match
       case None          => IO.pure(ExitStatus.Ok)
