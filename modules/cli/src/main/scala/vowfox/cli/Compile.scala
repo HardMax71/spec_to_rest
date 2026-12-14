@@ -173,7 +173,8 @@ object Compile:
             val operations = profiled.operations.map: op =>
               if implemented(op.operationName) && !plan.skeletons(op.operationName) then op
               else op.copy(dafnyMethod = None, dafnyCandidates = Nil)
-            TestEmit.emit(profiled.copy(operations = operations))
+            val testSources = TestEmit.sources(specFile, sourceFiles)
+            TestEmit.emit(profiled.copy(operations = operations), testSources)
           else Nil
           val files = baseFiles ++ testFiles
           if plan.requiredMissing.nonEmpty && !opts.synthesisPartial then

@@ -293,7 +293,7 @@ private[testgen] object StateMachineTests:
                     ir = ir,
                     nonPath = nonPath,
                     graphEncumbered = graphEncumbered
-                  )
+                  ).map(_.covering(viaName, s"transition[${trlFrom(rule)}_to_${trlTo(rule)}]"))
               val negatives = illegalFroms.toList.sorted.map: from =>
                 buildTransitionNegative(
                   entity = entity,
@@ -394,10 +394,15 @@ private[testgen] object StateMachineTests:
         case Left(_) => Nil
         case Right(positive) =>
           val success = build(s"${prefix}_to_${trlTo(rule).toLowerCase}", positive, false)
+            .covering(name, s"transition[${trlFrom(rule)}_to_${trlTo(rule)}]")
+          val terms = flattenAndAll(operRequires(effective)).distinctBy(stripSpans)
           val denied = flattenAnd(scoped).zipWithIndex.map: (term, index) =>
+            val kind = s"requires[${terms.map(stripSpans).indexOf(stripSpans(term))}]"
             PythonFixture.prepare(pop, effective, ir, Some(term))
-              .left.map(reason => TestSkip(name, s"guard[$index]", reason))
-              .map(negative => build(s"${prefix}_rejected_guard_$index", negative, true))
+              .left.map(reason => TestSkip(name, kind, reason))
+              .map(negative =>
+                build(s"${prefix}_rejected_guard_$index", negative, true).covering(name, kind)
+              )
           List(GuardCases(
             Right(success) :: denied,
             Right(positive),
@@ -616,7 +621,7 @@ private[testgen] object StateMachineTests:
     sb.append(
       "@settings(max_examples=20, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
     )
-    sb.append(s"def $testName(${signatureFor(nonPath)}):\n")
+    sb.append(s"@_sampled\ndef $testName(${signatureFor(nonPath)}):\n")
     sb.append(
       s"    \"\"\"transition ${operName(opDecl)}: $from -> $to (post-state ${trnField(td)} = $to)\"\"\"\n"
     )
@@ -668,7 +673,7 @@ private[testgen] object StateMachineTests:
     sb.append(
       "@settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
     )
-    sb.append(s"def $testName(${signatureFor(nonPath)}):\n")
+    sb.append(s"@_sampled\ndef $testName(${signatureFor(nonPath)}):\n")
     sb.append(
       s"    \"\"\"transition ${operName(opDecl)}: from=$from has no enabled rule; SUT must reject 4xx\"\"\"\n"
     )
@@ -829,7 +834,7 @@ private[testgen] object StateMachineTests:
     sb.append(
       "@settings(max_examples=10, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
     )
-    sb.append(s"def $testName($sigParams):\n")
+    sb.append(s"@_sampled\ndef $testName($sigParams):\n")
     sb.append(
       s"    \"\"\"requires '${r.stateName}[${r.inputName}].${r.fieldName} = ${r.requiredValue}' (negative): wrong status returns 4xx.\"\"\"\n"
     )

@@ -31,6 +31,48 @@ its [input producer](/pipelines/test-generation/stateful-and-structural). Look
 for schema exclusions and conditions that bypass an assertion. Finally, run
 the suite and compare the collected cases with your list.
 
+## Check which clauses ran
+
+Compile the [counter](/pipelines/test-generation) with tests enabled. Open
+`tests/_clauses.json` in the output directory. Find `Increment.ensures[0]`.
+The manifest names the deployment target. Each entry identifies a source
+range and lists any generated tests. Indexes start at zero. For each
+distinct `requires` conjunct, a generated check tries a rejection example.
+Other entries explain why the generator could not build that example. An operation's `.call` entry counts any completed
+behavioral example for that operation, including a rejection.
+
+With the service running, require the counter update in CI. Replace
+`counter` with the directory you passed to `compile --out`.
+
+```bash
+vowfox test --out counter --profile smoke \
+  --coverage results/clauses.json --require-clause 'Increment.ensures[0]'
+jq '.clauses[] | select(.status != "executed")' results/clauses.json
+```
+
+Repeat `--require-clause` for more obligations. A missing ID fails the
+gate, so review the selected indexes after editing the contract. Use
+`--fail-on-gaps` to require all clauses in the behavioral model, including
+unsupported ones. The gate excludes `outside_model` rows.
+Requesting just the report leaves the gate off. A failing runner
+still fails the command.
+
+| Result | How to read it |
+| --- | --- |
+| `executed` | At least one example completed and none failed. |
+| `failed` | A linked test failed. The runner log identifies the failing step. |
+| `filtered` | Every recorded example was discarded. |
+| `never_reached` | A check was generated but the runner recorded no sample for it. |
+| `unsupported` | The generator could not build a check. Read the reason and source location. |
+| `outside_model` | A single behavioral assertion cannot decide this clause. |
+
+Each invocation starts with an empty event file. It records only test names
+and outcomes. The report counts sampled behavioral assertions. It gives
+no credit for translating an expression, reaching a route in an HTTP fuzz
+test, observing an eventual condition or discharging a proof obligation.
+Use the [sequence tests](/pipelines/test-generation/stateful-and-structural)
+and [verification results](/pipelines/verification) for those separate questions.
+
 ## What the repository measures
 
 [SkipRateProbeTest](https://github.com/HardMax71/vowfox/blob/main/modules/testgen/src/test/scala/vowfox/testgen/SkipRateProbeTest.scala)
