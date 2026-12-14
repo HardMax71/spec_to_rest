@@ -173,6 +173,9 @@ async def _work() -> None:
                     continue
             except SQLAlchemyError:
                 _log.warning("Webhook storage unavailable. Will retry.")
+            except Exception as exc:
+                # A receiver or transport error must not terminate the worker. Never log the body.
+                _log.warning("Webhook attempt failed (%s). Will retry.", type(exc).__name__)
             await asyncio.sleep(0.5)
 
 

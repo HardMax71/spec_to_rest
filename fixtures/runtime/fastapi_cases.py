@@ -1,45 +1,60 @@
+"""Exercise one emitted project from FastApiRuntimeTest in an isolated database."""
+
+import io
 import os
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
+import zipfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
-def run_cases():
-    fixtures = Path(__file__).resolve().parent
-    root = fixtures.parents[1]
-    cases = [spec for spec in sorted(fixtures.glob("*.spec")) if spec.with_suffix(".py").is_file()]
-    if not cases:
-        raise RuntimeError("No matching FastAPI .spec and .py fixture pairs")
+@contextmanager
+def database(dialect, root):
+    if dialect == "sqlite":
+        yield "sqlite+aiosqlite:///./fixture.db"
+        return
+    bindir = Path(subprocess.check_output(["pg_config", "--bindir"], text=True, timeout=10).strip())
+    data = root / "pgdata"
+    subprocess.run([bindir / "initdb", "-D", data, "-A", "trust", "--locale=C", "-E", "UTF8"],
+                   check=True, stdout=subprocess.DEVNULL, timeout=30)
+    # Private Unix socket only. Never connect to a developer's PostgreSQL instance.
+    control = [bindir / "pg_ctl", "-D", data, "-l", root / "server.log", "-w"]
+    subprocess.run([*control, "-o", f"-h '' -k {root}", "start"], check=True, timeout=30)
+    try:
+        yield f"postgresql+asyncpg:///postgres?host={root}"
+    finally:
+        subprocess.run([*control, "-m", "fast", "stop"], check=True, timeout=30)
+
+
+def run(name, dialect, root):
+    project = root / "project"
+    with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
+        archive.extractall(project)
+    script = Path(shutil.copy(Path(__file__).with_name(f"{name}.py"), project))
     env = dict(os.environ)
     env.pop("VIRTUAL_ENV", None)
     env.pop("PYTHONPATH", None)
-    classpath = subprocess.check_output(
-        ["sbt", "-batch", "--error", "export cli/Runtime/fullClasspath"], cwd=root,
-        text=True, env=env,
-    ).strip().splitlines()[-1]
-    for spec in cases:
-        with tempfile.TemporaryDirectory() as output:
-            print(f"Testing generated API for {spec.name}", flush=True)
-            subprocess.run(
-                ["java", "-cp", classpath, "vowfox.cli.Main", "compile", str(spec),
-                 "--framework", "fastapi", "--db", "sqlite", "--out", output, "--no-tests"],
-                cwd=root, env=env, check=True,
-            )
-            script = Path(shutil.copy(spec.with_suffix(".py"), output))
-            env["JWT_SECRET"] = secrets.token_hex(32)
-            env["DATABASE_URL"] = "sqlite+aiosqlite:///./fixture.db"
-            for command in [
-                ["alembic", "upgrade", "head"],
-                ["python", script.name],
-                ["alembic", "downgrade", "base"],
-            ]:
-                subprocess.run(
-                    ["uv", "run", "--all-extras", *command], cwd=output,
-                    env=env, check=True, timeout=120,
-                )
+    env["JWT_SECRET"] = secrets.token_hex(32)
+
+    def invoke(*args):
+        subprocess.run(args, cwd=project, env=env, check=True, timeout=120)
+
+    if shutil.which("uv"):
+        invoke("uv", "sync", "--all-extras")
+    else:
+        invoke(sys.executable, "-m", "venv", ".venv")
+        invoke(".venv/bin/python", "-m", "pip", "install", "-q", ".", "httpx>=0.28,<1")
+    with database(dialect, root) as url:
+        env["DATABASE_URL"] = url
+        invoke(".venv/bin/alembic", "upgrade", "head")
+        invoke(".venv/bin/python", script.name)
+        invoke(".venv/bin/alembic", "downgrade", "base")
 
 
 if __name__ == "__main__":
-    run_cases()
+    with tempfile.TemporaryDirectory() as temporary:
+        run(sys.argv[1], sys.argv[2], Path(temporary))

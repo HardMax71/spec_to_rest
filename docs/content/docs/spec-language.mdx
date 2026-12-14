@@ -478,10 +478,11 @@ arrive again. Each attempt signs the original body with a fresh timestamp.
 
 A 2xx response acknowledges delivery. Other responses and transport failures
 schedule retries after 1, 2, 4 and 8 seconds. After five recorded failures the
-row stays in `vowfox_deliveries` with status `failed`. An interrupted sender
+row stays in `vowfox_deliveries` with `outcome` set to `failed`. An interrupted sender
 can reclaim its work after 60 seconds. Keep lifespan events enabled so the
 worker runs. The generated `openapi.yaml` describes subscription endpoints
-in `paths` and the outbound request in `webhooks`.
+in `paths` and the outbound request in `webhooks`. An admin reset removes
+all subscriptions and delivery history.
 
 ### Retrying a write
 

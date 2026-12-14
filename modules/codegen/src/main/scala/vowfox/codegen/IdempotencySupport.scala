@@ -34,9 +34,21 @@ object IdempotencySupport:
     val reserved = vowfox.convention.Webhooks.tables.map(tableName).find(name =>
       schemaTables(service.schema).count(t => tableName(t).equalsIgnoreCase(name)) != 1
     )
+    val indexNames = schemaTables(service.schema).flatMap(tableIndexes).map(indexName)
+    val reservedIndex = vowfox.convention.Webhooks.tables.flatMap(tableIndexes).map(indexName)
+      .find(name => indexNames.count(_.equalsIgnoreCase(name)) != 1)
+    val handlers = service.operations.map(_.handlerName)
     if enabled.isEmpty then None
     else if target.language != "python" || !Set("sqlite", "postgres")(target.database) then
-      Some("idempotency_key and webhook require FastAPI with SQLite or PostgreSQL")
+      val features = List(
+        Option.when(enabled.exists(_.idempotencyKey))("idempotency_key"),
+        Option.when(hooks)("webhook")
+      ).flatten
+      Some(s"${features.mkString(" and ")} supported only on FastAPI with SQLite or PostgreSQL")
+    else if hooks && handlers.distinct.size != handlers.size then
+      Some("webhook requires distinct operation names after snake case conversion")
+    else if hooks && reservedIndex.isDefined then
+      reservedIndex.map(name => s"Reserved index name: $name")
     else if hooks && reserved.isDefined then reserved.map(name => s"Reserved table name: $name")
     else if hooks && service.endpoints.exists(ep => ep.path.startsWith("/subscriptions/")) then
       Some("webhook reserves the /subscriptions/ path prefix")

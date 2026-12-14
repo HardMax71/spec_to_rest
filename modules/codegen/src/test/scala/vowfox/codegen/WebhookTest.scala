@@ -24,14 +24,24 @@ class WebhookTest extends CatsEffectSuite:
         assert(emitted("app/routers/admin.py").contains("DELETE FROM vowfox_deliveries"))
         assert(emitted("app/routers/loans.py").contains("await enqueue(session, claims,"))
         assert(!emitted("app/services/loan.py").contains("self._session.commit()"))
-        val doc    = OpenApi.buildOpenApiDocument(profile)
+        val doc = OpenApi.buildOpenApiDocument(profile)
+        assert(emitted("app/routers/admin.py").contains("DELETE FROM vowfox_subscriptions"))
+        assert(
+          doc.paths("/admin/reset").post.flatMap(_.description).exists(_.contains("subscriptions"))
+        )
         val routes = doc.paths("/subscriptions/create_loan")
-        val owner  = doc.paths("/loans").post.flatMap(_.security)
+        assert(routes.put.exists(_.operationId == "webhook.subscribe.create_loan"))
+        val owner = doc.paths("/loans").post.flatMap(_.security)
         assert(owner.nonEmpty)
         assertEquals(routes.put.flatMap(_.security), owner)
         assertEquals(routes.delete.flatMap(_.security), owner)
         val notification = doc.webhooks.flatMap(_.get("CreateLoan.succeeded")).flatMap(_.post)
         assert(notification.exists(_.responses.contains("2XX")))
+        val ids =
+          List(routes.put, routes.delete, notification, doc.paths("/loans").post).flatten.map(
+            _.operationId
+          )
+        assertEquals(ids.distinct.size, 4)
         val headers = notification.flatMap(_.parameters).toList.flatten.map(_.name).toSet
         assertEquals(headers, Set("webhook-id", "webhook-timestamp", "webhook-signature"))
 

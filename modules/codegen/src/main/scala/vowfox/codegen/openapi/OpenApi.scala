@@ -302,7 +302,8 @@ object Paths:
       GET(),
       metricsOperation
     )
-    paths("/admin/reset") = PathItemObject(post = Some(adminResetOperation))
+    paths("/admin/reset") =
+      PathItemObject(post = Some(adminResetOperation(profiled.operations.exists(_.webhook))))
     paths("/admin/state") = PathItemObject(get = Some(adminStateOperation))
     for e <- AdminModel.seedTargets(profiled.ir) do
       val snake = Naming.toSnakeCase(entName(e))
@@ -344,13 +345,15 @@ object Paths:
   private def looseObjectSchema: SchemaObject =
     SchemaObject(`type` = Some(List("object")), additionalProperties = Some(SOBBool(true)))
 
-  private def adminResetOperation: OperationObject =
+  private def adminResetOperation(hasWebhooks: Boolean): OperationObject =
     OperationObject(
       operationId = "admin_reset",
       summary = Some("Re-initialize service state"),
       description = Some(
         "Deletes all entity rows and restores scalar state fields to their " +
-          "invariant-derived seeds."
+          "invariant-derived seeds." + (if hasWebhooks then
+                                          " Clears webhook subscriptions and delivery history."
+                                        else "")
       ),
       tags = List("admin"),
       parameters = None,
@@ -545,7 +548,7 @@ object Paths:
   private def subscriptionRoutes(op: ProfiledOperation): PathItemObject =
     def endpoint(action: String): OperationObject =
       OperationObject(
-        operationId = s"${action}_${op.handlerName}",
+        operationId = s"webhook.$action.${op.handlerName}",
         summary = Some(s"${action.capitalize} to ${op.operationName} events"),
         description =
           Some("Applies to the authenticated caller and the deployment's configured receiver."),
@@ -853,7 +856,7 @@ object OpenApi extends JavaValues:
         ParameterObject(n, "header", true, None, text)
       )
       val notification = OperationObject(
-        operationId = s"receive_${op.handlerName}",
+        operationId = s"webhook.receive.${op.handlerName}",
         summary = Some(name),
         description = Some("Signed delivery after commit. Deduplicate using webhook-id."),
         tags = List("webhooks"),
