@@ -41,7 +41,8 @@ object ConcurrentScenario:
       success: Int,
       resource: Resource,
       output: Option[String],
-      advance: Json => Either[String, Option[Json]]
+      advance: Json => Either[String, Option[Json]],
+      conflict: Int = 409
   ):
     def endpoint(id: Option[Long]): String =
       resource match
@@ -61,7 +62,7 @@ object ConcurrentScenario:
 
     private[testgen] def applyResult(before: Json, result: Result): Option[Json] =
       advance(before).toOption.flatMap:
-        case None => Option.when(result.status == 409)(before)
+        case None => Option.when(result.status == conflict)(before)
         case Some(next) =>
           val outputMatches = resource match
             case Resource.Counter(_) => result.value.contains(next)
@@ -108,7 +109,8 @@ object ConcurrentScenario:
       ep.successStatus,
       resource,
       output,
-      step
+      step,
+      ep.guards.conflict
     )
 
   private def compute(expression: scalar_rhs, x: BigInt): BigInt =

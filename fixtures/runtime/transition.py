@@ -25,13 +25,20 @@ async def run():
         await db.commit()
         service = TodoService(db)
         try:
+            await service.reopen(99)
+        except HTTPException as error:
+            assert (error.status_code, error.detail) == (404, "not found")
+        else:
+            raise AssertionError("Reopened a missing todo")
+        try:
             await service.reopen(1)
         except HTTPException as error:
-            assert error.status_code == 409
+            assert (error.status_code, error.detail) == (409, "precondition failed")
         else:
             raise AssertionError("Reopened before the time guard passed")
         await service.reopen(2)
     async with sessions() as db:
+        assert await db.get(Todo, 99) is None
         rejected = await db.get(Todo, 1)
         allowed = await db.get(Todo, 2)
         wire = TodoRead.model_validate(rejected).model_dump(mode="json")

@@ -584,6 +584,12 @@ object Generator:
     // list, so the runtime guard the generated services call before the kernel
     // method can never drift from what was verified. Compiled Dafny does not
     // check `requires`, so without this a violating request corrupts or halts.
+    val requiredKeys = vowfox.ir.GuardKeys.required(ctx.ir, op)
+    if requiredKeys.nonEmpty then
+      // Inspect only simple key membership after a failed contract. Reading any
+      // other field could be undefined precisely because its row is missing.
+      val checks = requiredKeys.map(renderExpr(reqCtxG, _)).mkString(" && ")
+      sb ++= s"predicate HasKeys${operName(op)}($sigParams)\n  reads st\n{\n  $checks\n}\n"
     sb ++= s"predicate Requires${operName(op)}($sigParams)\n"
     if ctx.stateFields.nonEmpty then sb ++= "  reads st\n"
     sb ++= "{\n"
@@ -1054,10 +1060,7 @@ object Generator:
         )
 
   private def isMapStateField(ctx: Ctx, name: String): Boolean =
-    ctx.stateFields.get(name).exists {
-      case _: MapTypeF | _: RelationTypeF => true
-      case _                              => false
-    }
+    ctx.stateFields.get(name).exists(vowfox.ir.GuardKeys.keyed)
 
   private def orderConstructorArgs(
       ctx: Ctx,

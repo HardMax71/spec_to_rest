@@ -62,6 +62,7 @@ final private case class TsOperation(
     path: String,
     expressPath: String,
     successStatus: Int,
+    missingStatus: Int,
     routeKind: String,
     pathParams: List[TsPathParam],
     hasRequestBody: Boolean,
@@ -106,6 +107,7 @@ final private case class TsEntityCtx(
     needsPrismaImport: Boolean,
     needsResultCast: Boolean,
     hasListRoute: Boolean,
+    needsHttpError: Boolean,
     usesKernel: Boolean,
     kernelImports: String,
     customSchemas: List[TsCustomSchema]
@@ -131,7 +133,7 @@ final private case class TsScalarOpView(
     expressPath: String,
     successStatus: Int,
     updateSql: String,
-    guardPretty: String,
+    conflictStatus: Int,
     authMiddleware: Option[String]
 )
 
@@ -153,11 +155,12 @@ object EmitTs:
   private val NumericPrismaTypes: Set[String] = Set("Int", "BigInt", "Float", "Decimal")
 
   def emit(profiled: ProfiledService, opts: EmitOptions): List[EmittedFile] =
-    val engine      = new TemplateEngine
-    val templates   = TsTemplates.tsExpressPostgres
-    val ctx         = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
-    val packageName = npmPackageName(ctx.service.kebabName)
-    val service     = ctx.service
+    val emittedRoutes = EmitShared.Routes(opts)
+    val engine        = new TemplateEngine
+    val templates     = TsTemplates.tsExpressPostgres
+    val ctx           = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
+    val packageName   = npmPackageName(ctx.service.kebabName)
+    val service       = ctx.service
 
     val typeLookup = EmitShared.aliasResolvedDomainLookup(profiled)
     val bridgePlan = StateBridgeTs.plan(profiled)
@@ -187,7 +190,7 @@ object EmitTs:
           enrichOperation(op, entity, profiled.entities, typeLookup, db.nativeAttrs, kernelCtx)
         )
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
-      entityOps.filter(_.routeThroughKernel).foreach(op => opts.onKernelRoute(op.operationName))
+      entityOps.filter(_.routeThroughKernel).foreach(op => emittedRoutes.record(op.operationName))
       val maintained = triggerMaintainedByTable.getOrElse(entity.tableName, Set.empty)
       buildEntityCtx(
         packageName,
@@ -292,7 +295,7 @@ object EmitTs:
 
     files += EmittedFile(
       "openapi.yaml",
-      OpenApi.serialize(OpenApi.buildOpenApiDocument(profiled))
+      OpenApi.serialize(OpenApi.buildOpenApiDocument(emittedRoutes.emitted(profiled)))
     )
 
     emitPrismaMigrations(profiled, opts, templates, engine, projectCtx.db, files)
@@ -412,7 +415,7 @@ object EmitTs:
       successStatus = ep.successStatus,
       updateSql =
         s"UPDATE ${ScalarOps.TableName} SET ${ScalarOps.updateSetSql(v)} WHERE ${ScalarOps.guardWhereSql(v)}",
-      guardPretty = v.guardPretty,
+      conflictStatus = v.operation.endpoint.guards.conflict,
       authMiddleware = Option.when(v.operation.requiresAuth.nonEmpty)(
         SecurityTs.middlewareName(v.operation.requiresAuth)
       )
@@ -465,7 +468,7 @@ object EmitTs:
             |    wrap(async (_req, res) => {
             |      const result = await stateOps.${op.handlerName}();
             |      if (result === null) {
-            |        res.status(409).json({ detail: 'precondition failed: ${op.guardPretty}' });
+            |        res.status(${op.conflictStatus}).json({ detail: 'precondition failed' });
             |        return;
             |      }
             |      res.status(${op.successStatus}).json(result);
@@ -657,6 +660,9 @@ object EmitTs:
       needsPrismaImport = needsDecimal,
       needsResultCast = needsResultCast,
       hasListRoute = operations.exists(_.routeKind == "list"),
+      needsHttpError = operations.exists(o =>
+        o.missingStatus != 404 || o.pathParams.exists(_.stmt.contains("HttpError("))
+      ),
       usesKernel = operations.exists(_.routeThroughKernel),
       kernelImports = {
         val fns = operations.filter(_.routeThroughKernel).map(_.kernelServiceFn).mkString("\n")
@@ -841,12 +847,12 @@ object EmitTs:
              |      try {
              |        $nm = BigInt(req.params['$nm'] ?? '');
              |      } catch {
-             |        throw NotFound();
+             |        throw new HttpError(422, 'invalid path parameter');
              |      }""".stripMargin
         else if tsType == "number" then
           s"""      const $nm = Number(req.params['$nm']);
              |      if (!Number.isFinite($nm)) {
-             |        throw NotFound();
+             |        throw new HttpError(422, 'invalid path parameter');
              |      }""".stripMargin
         else s"      const $nm = req.params['$nm'] ?? '';"
       TsPathParam(p.name, nm, tsType, stmt)
@@ -974,6 +980,7 @@ object EmitTs:
       path = endpoint.path,
       expressPath = expressPath,
       successStatus = endpoint.successStatus,
+      missingStatus = endpoint.guards.missing,
       routeKind = EmitShared.routeKindName(routeKind),
       pathParams = pathParams,
       hasRequestBody = hasRequestBody,
@@ -1195,25 +1202,27 @@ object EmitTs:
                     s"  return { ${retFields.mkString(", ")} };"
                   )
                 )
-        val guardStatus = routeKind match
-          case "read" | "redirect" | "delete" => 404
-          case _                              => 409
-        val guardDetail = if guardStatus == 404 then "not found" else "precondition failed"
+        val guards   = op.endpoint.guards
+        val conflict = s"    throw new HttpError(${guards.conflict}, 'precondition failed');"
+        val missing = if guards.requiresKey then
+          List(
+            s"    if (!(companion.HasKeys$dafnyName($callArgs) as boolean)) {",
+            s"      throw new HttpError(${guards.missing}, 'not found');",
+            "    }"
+          )
+        else Nil
+        val reject = missing ::: List(conflict, "  }")
         val invCheck =
           if kernelCtx.hasInv then
             List(
               "  if (!(companion.ServiceStateInv(state) as boolean)) {",
-              "    throw new HttpError(500, 'service state invariant violated');",
+              conflict,
               "  }"
             )
           else Nil
         val guardCheck =
           if candidates.isEmpty then
-            List(
-              s"  if (!(companion.Requires$dafnyName($callArgs) as boolean)) {",
-              s"    throw new HttpError($guardStatus, '$guardDetail');",
-              "  }"
-            )
+            s"  if (!(companion.Requires$dafnyName($callArgs) as boolean)) {" :: reject
           else
             // Sampled candidates: exhaustion means a real precondition
             // failure, not sampling bad luck.
@@ -1226,10 +1235,8 @@ object EmitTs:
                 "      break;",
                 "    }",
                 "  }",
-                "  if (!okCand) {",
-                s"    throw new HttpError($guardStatus, '$guardDetail');",
-                "  }"
-              )
+                "  if (!okCand) {"
+              ) ::: reject
         val signature = s"export const $handlerName = async ($sig): Promise<$returnType> =>"
         val (header, end) = if kernelCtx.usesClock then
           (s"$signature withOperationTime(async () => {", "});")
