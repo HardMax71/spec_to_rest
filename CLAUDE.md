@@ -1,5 +1,14 @@
 # Project Rules
 
+## Runtime policy
+
+- Use the JVM only for development, compilation and verification. Distributed executables and
+  production deployments must run without a JVM. Never ship a JRE, a JDK or a JVM fallback.
+- Generate portable Scala 3 using the standard library. Keep Java-specific APIs out of generated
+  code. Check the generated modules and test applications with Scala Native.
+- Treat example processes as test fixtures. Keep the compiler, build, CI and release independent
+  of any particular business domain.
+
 ## Formatting
 
 - No ASCII art diagrams. Use Mermaid (or similar renderable notation) for diagrams and flowcharts

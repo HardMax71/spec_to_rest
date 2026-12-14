@@ -2,14 +2,24 @@
 
 Use JDK 21 and sbt. The project pins Scala 3.6.3 and sbt 1.10.7. Install a GraalVM 21 JDK with `native-image` on the path for the standalone Linux executable. Set `JAVA_HOME` to that JDK. A JVM-only development run needs no native toolchain.
 
+Use the JVM only for development, compilation and verification. Distributed executables and production deployments must run without a JVM. Keep generated Scala portable and free of Java-specific APIs.
+
 ```sh
-sbt "driver/run check examples/freight/v2.vow"
 sbt validate
 sbt driver/nativeImage
-./target/vow diff examples/freight/v1.vow examples/freight/v2.vow
 ```
 
-Run from the repository root. `validate` checks Scalafmt, Scalafix, source quality, architecture and tests. The generated-code test invokes the Scala compiler with only the standard Scala libraries on the target classpath. A separate JVM runs the resulting example.
+Run from the repository root. `validate` checks Scalafmt, Scalafix, source quality, architecture and tests. The generated-code test compiles against the Scala standard libraries and runs the test applications on a separate JVM.
+
+After changing code generation, run the same native checks as CI. This requires Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html).
+
+```sh
+sbt -Dvow.native=target/vow driver/nativeImage validate
+```
+
+The test discovers `.vow` files under `examples/`, checks the research corpus, compares consecutive versions and compiles the newest version of each module and process together. Each module gets its own output directory. The native compiler and test executable run without Java on `PATH`.
+
+To add a test application, put a file named `NameDemo.scala` under `examples/` with a matching `object NameDemo` and a `main` method. Keep assertions in the application. Add its output to [TestApps.expected](modules/driver/src/test/resources/TestApps.expected) in filename order. Both backends must produce the same output.
 
 For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.
 

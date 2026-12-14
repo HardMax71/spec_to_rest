@@ -32,7 +32,7 @@ The desk captures the limit when a claim opens. A later policy change cannot alt
 ## Types and names
 
 - `edition 1` selects the grammar. Module versions are positive integers. A dotted module name and the process name identify the decision across releases.
-- `key Claim` introduces a distinct identity type. The JVM boundary accepts nonempty strings. Keys of the same type support equality and inequality. The host chooses which case an event concerns and supplies its saved state.
+- `key Claim` introduces a distinct identity type. Its constructor accepts nonempty strings. Keys of the same type support equality and inequality. The host chooses which case an event concerns and supplies its saved state.
 - `Int[1..50000]` includes both endpoints. Bounds and literals are nonnegative 32-bit integers. Two named ranges have distinct types even when their bounds coincide. An integer literal takes its type from a field and must lie in range.
 - `source` lists the events the host can supply. `sink` lists requests the host can receive. A declaration gives the field names, types and public field order.
 - A pattern binds every named field once. `revision as reply` introduces a new local name. In a result, `revision = reply` assigns that value. A bare field uses its own name. Bindings and assignments may be written in any order.
@@ -58,8 +58,24 @@ Every command accepts `--budget N`, a positive bound on the number of representa
 
 Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema or broken expectation. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
 
-## JVM boundary
+## Calling a decision from Scala
 
-For `module Freight.Desk` and `process Quote`, import `vow.generated.Freight.Desk.QuoteDecision`. Construct typed values using `Types.Places.from(2)` and read them with `Types.Places.read`. Invalid inputs return `None`. Pass `None` for a new case or `Some(savedState)` for an existing case to `decide`. Events and requests use the port and alternative joined by an underscore.
+The freight example generates a single object. Each constructor returns `Some` for a valid value and `None` for an empty key or an out-of-range number.
+
+```scala
+import vow.generated.Freight.Desk.QuoteDecision
+
+val opened =
+  for
+    places <- QuoteDecision.Places(2)
+    cents  <- QuoteDecision.Cents(12500)
+  yield QuoteDecision.decide(None, QuoteDecision.Event.Desk_Open(places, cents))
+```
+
+Pass `None` for a new case or `Some(savedState)` for an existing one. Invalid input skips the call. A valid event can still produce a business rejection.
+
+The generated [opaque types](https://docs.scala-lang.org/scala3/reference/other-new-features/opaques-details.html) let you use a checked amount as an `Int` and a checked key as a `String`. For example, a caller can pass `quote.cents` directly to a function expecting an `Int`. Scala rejects a raw `Int` or a `Places` value where `Cents` is required. Arithmetic produces an ordinary number, so check the result before passing it back.
+
+Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Events and requests join the port and alternative with an underscore.
 
 Persist the next state and outgoing requests together. Deduplicate inputs and use stable delivery identities. An `emit` represents an intention. Only a trusted receipt can establish external completion. Keep pending work and the policy version that issued it available during upgrades. The generated module performs no storage, network access, authorization or retry scheduling.

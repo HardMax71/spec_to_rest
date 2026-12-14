@@ -27,10 +27,12 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           native-image-job-reports: false
       - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8
-      - run: sbt validate driver/nativeImage
-      - run: target/vow check examples/freight/v2.vow
-      - run: target/vow diff examples/freight/v1.vow examples/freight/v2.vow
-      - run: target/vow build examples/freight/v2.vow
+      - uses: VirtusLab/scala-cli-setup@8db5313925605c20e292348c1749e80dac7eed0f
+        with:
+          jvm: ''
+          scala-cli-version: '1.13.0'
+      - name: Verify the native compiler and generated test applications
+        run: sbt -Dvow.native=target/vow driver/nativeImage validate
       - run: sbt coverage test coverageAggregate
       - run: >-
           tar -czf target/vow-linux-x86_64.tar.gz -C target vow -C ..

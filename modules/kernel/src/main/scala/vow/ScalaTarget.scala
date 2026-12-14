@@ -11,20 +11,37 @@ object ScalaTarget:
       val source = new Renderer(plan, name).module(checked, experimental)
       Right(Module(name + ".scala", source))
 
+  private val reservedFields =
+    """abstract case catch class def do else enum export extends false final finally for forSome
+      |given if implicit import lazy macro match new null object override package private protected
+      |return sealed super then this throw trait true try type using val var while with yield
+      |asInstanceOf canEqual clone copy eq equals finalize getClass hashCode isInstanceOf ne
+      |notify notifyAll ordinal productArity productElement productElementName productElementNames
+      |productIterator productPrefix synchronized toString wait""".stripMargin.split("\\s+").toSet
+
+  private def fieldName(field: Field): String =
+    if reservedFields(field.name) then s"f_${field.name}" else field.name
+
   final private class Renderer(plan: Plan, name: String):
     private val schema   = plan.schema
     private val handlers = plan.rules.filterNot(_.expectation)
-    private val literals = handlers.flatMap(r =>
-      (r.result :: r.alternative.toList).flatMap {
-        case Action.Reject(_) => Nil
-        case Action.Move(state, requests) =>
-          (state :: requests).flatMap(c =>
-            c.shape.fields.zip(c.args).collect {
-              case (f, Atom.Number(n)) => f.kind -> n
-            }
-          )
-      }
-    ).groupMap(_._1)(_._2)
+    private val reservedTypes = Set(
+      "State",
+      "Event",
+      "Request",
+      "Decision",
+      "CanEqual",
+      "Option",
+      "Some",
+      "None",
+      "List",
+      "Nil",
+      "String",
+      name
+    ) ++ schema.states.map(_.name)
+
+    private def typeName(kind: String): String =
+      if reservedTypes(kind) then s"T_$kind" else kind
 
     def module(checked: Verify.Checked, experimental: Boolean): String =
       val status  = if experimental then "EXPERIMENTAL" else "CHECKED"
@@ -34,9 +51,8 @@ object ScalaTarget:
         "",
         s"object $name:",
         s"  val verification: String = \"$status\"",
-        s"  val version: Int = ${plan.version}",
-        "  object Types:"
-      ) ++ schema.domains.toList.sortBy(_._1).flatMap(domain) ++
+        s"  val version: Int = ${plan.version}"
+      ) ++ domains ++
         constructors("State", schema.states) ++ constructors("Event", schema.inputs) ++
         constructors("Request", schema.requests) ++ List(
           "",
@@ -55,21 +71,24 @@ object ScalaTarget:
         "\n"
       )
 
-    private def domain(kind: String, shape: Domain): List[String] =
-      val (base, construction) = shape match
-        case Domain.Key => ("java.lang.String", "scala.Option(raw).filter(_.nonEmpty)")
-        case Domain.Range(low, high) =>
-          ("scala.Int", s"scala.Option.when(raw >= $low && raw <= $high)(raw)")
-      List(
-        s"    object $kind:",
-        s"      opaque type Value = $base",
-        s"      def from(raw: $base): scala.Option[Value] =",
-        s"        $construction",
-        s"      def read(value: Value): $base =",
-        "        value"
-      ) ++ literals.getOrElse(kind, Nil).distinct.sorted.map(n =>
-        s"      val constant$n: Value = $n"
-      )
+    private def domains: List[String] =
+      val declarations = schema.domains.toList.sortBy(_._1).flatMap: (kind, shape) =>
+        val t = typeName(kind)
+        val (base, constructor) = shape match
+          case Domain.Key              => ("String", "value => Option(value).filter(_.nonEmpty)")
+          case Domain.Range(low, high) => ("Int", s"bounded($low, $high)")
+        List(
+          "",
+          s"  opaque type $t <: $base = $base",
+          s"  val $t: $base => Option[$t] = $constructor"
+        )
+      if schema.domains.values.forall(_ == Domain.Key) then declarations
+      else
+        declarations ++ List(
+          "",
+          "  private def bounded(low: Int, high: Int)(value: Int): Option[Int] =",
+          "    Option.when(low <= value && value <= high)(value)"
+        )
 
     private def tag(shape: Shape): String =
       shape.name.replace('.', '_')
@@ -81,39 +100,42 @@ object ScalaTarget:
       if variants.isEmpty then List("", s"  sealed trait $group")
       else
         List("", s"  enum $group derives CanEqual:") ++ variants.map: variant =>
-          val fields = variant.fields.map(f => s"f_${f.name}: Types.${f.kind}.Value")
+          val fields = variant.fields.map(f => s"${fieldName(f)}: ${typeName(f.kind)}")
           "    case " + call(variant, fields)
 
     private def branches(rule: Rule): List[String] =
-      val route = rule.route
-      val slots = route.fields.zipWithIndex.map: (f, i) =>
-        val prefix = if i < route.state.fold(0)(_.fields.size) then "saved_" else "input_"
-        prefix + f.name
-      val before =
-        route.state.fold("None")(s => "Some(State." + call(s, slots.take(s.fields.size)) + ")")
-      val event   = call(route.input, slots.takeRight(route.input.fields.size))
-      val pattern = s"      case ($before, Event.$event)"
+      val route      = rule.route
+      val savedCount = route.state.fold(0)(_.fields.size)
+      val slots = route.fields.zipWithIndex.map: (field, i) =>
+        val owner = if i < savedCount then "saved" else "event"
+        s"$owner.${fieldName(field)}"
 
-      def read(a: Atom): String =
+      def select(owner: String, group: String, shape: Shape): String =
+        val variant = s"$group.${tag(shape)}"
+        if shape.fields.isEmpty then variant else s"$owner: $variant"
+
+      val before  = route.state.fold("None")(s => s"Some(${select("saved", "State", s)})")
+      val event   = select("event", "Event", route.input)
+      val pattern = s"      case ($before, $event)"
+
+      def expression(a: Atom): String =
         a match
-          case Atom.Slot(i)   => s"Types.${route.fields(i).kind}.read(${slots(i)})"
+          case Atom.Slot(i)   => slots(i)
           case Atom.Number(n) => n.toString
 
       def make(c: Construct): String =
-        val arguments = c.args.zip(c.shape.fields).map:
-          case (Atom.Slot(i), _)   => slots(i)
-          case (Atom.Number(n), f) => s"Types.${f.kind}.constant$n"
-        call(c.shape, arguments)
+        call(c.shape, c.args.map(expression))
 
       def answer(a: Action): String =
         a match
           case Action.Reject(code) => s"""Decision.Reject("$code")"""
           case Action.Move(state, requests) =>
-            val effects = requests.map(c => "Request." + make(c)).mkString("List(", ", ", ")")
+            val effects = if requests.isEmpty then "Nil"
+            else requests.map(c => "Request." + make(c)).mkString("List(", ", ", ")")
             s"Decision.Commit(State.${make(state)}, $effects)"
 
       val guard =
-        rule.tests.map(t => s"${read(t.left)} ${t.op.symbol} ${read(t.right)}").mkString(
+        rule.tests.map(t => s"${expression(t.left)} ${t.op.symbol} ${expression(t.right)}").mkString(
           " &&\n             "
         )
       val condition = if guard.isEmpty then "" else "\n          if " + guard

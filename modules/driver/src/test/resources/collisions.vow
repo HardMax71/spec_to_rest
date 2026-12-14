@@ -1,0 +1,11 @@
+edition 1
+module Test.Names version 1
+key String
+type State = Int[0..2147483647]
+type Count = Int[1..10]
+source Desk = Open(using: String, macro: State)
+process Alias by String {
+  state Stored(match: String, ordinal: State)
+  start Desk.Open(using, macro) -> Stored(match = using, ordinal = macro)
+  otherwise reject Refused
+}

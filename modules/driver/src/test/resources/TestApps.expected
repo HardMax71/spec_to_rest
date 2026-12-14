@@ -1,0 +1,3 @@
+Commit(Queued,List(Machine_Queue(A12,3)))
+Commit(Sent(12500),List(Customer_Quote(12500,1)))
+Commit(Review(5000),List())

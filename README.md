@@ -1,12 +1,14 @@
 # Vowfox
 
-A carrier confirms a two-place reservation a day late. This morning the desk began approving only one place at a time. Does yesterday's customer still get the agreed price?
+When a policy changes, what happens to cases already in progress? Describe the states, events and expected outcomes of a business process. The compiler checks the rules and shows concrete cases where two versions disagree.
 
-Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to see how a change affects existing cases, and `vow build` to generate a Scala 3 module for your application.
+Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module for your application.
 
-**Edition 1 is a working preview.** The compiler runs locally. It checks one decision at a time, including decisions for cases already in progress. Your application stores each case, accepts events and delivers the requests a decision returns. [What the checks cover](VERIFICATION.md)
+**Edition 1 is a working preview.** The compiler runs locally and checks one decision at a time. Your application stores each case, accepts events and delivers the requests a decision returns. [What the checks cover](VERIFICATION.md)
 
 ## Try a policy change
+
+A carrier confirms a two-place reservation a day late. This morning the desk began approving only one place at a time. Does yesterday's customer still get the agreed price?
 
 From the Linux x86-64 bundle, run the following in the extracted directory. From a source checkout, [build the compiler](CONTRIBUTING.md) and substitute `./target/vow` for `./vow`.
 
@@ -34,12 +36,23 @@ expect Carrier.Accepted(revision as reply) when reply == revision
 
 Try adding `and places == 1` to the matching `on Carrier.Accepted` guard in that state. Leave `expect` unchanged. Checking now fails with `V204` and a two-place counterexample. An expectation checks the decision independently. It never handles a message itself.
 
-## Call the result
+## Run a test application
 
-The build writes `out/QuoteDecision.scala`. The [example caller](examples/freight/QuoteDemo.scala) runs on an ordinary JVM. With Scala CLI and a JDK installed, run it alongside the generated source.
+Each example pairs a process with a small Scala caller. The compiler generates the decision module. Your application supplies the entry point, storage and integrations.
+
+| Process | Test application | What it checks |
+| --- | --- | --- |
+| [Manufacturing](examples/manufacturing.vow) | [OrderDemo](examples/OrderDemo.scala) | A release must identify the approved drawing. |
+| [Freight](examples/freight/v2.vow) | [QuoteDemo](examples/freight/QuoteDemo.scala) | A late reply must match the pending revision. |
+| [Returns](examples/refunds.vow) | [RefundDemo](examples/RefundDemo.scala) | A refund exactly at the limit goes to review. |
+
+Compile the generated module and its caller together. For the example above, the build wrote `out/QuoteDecision.scala`. The build machine needs Scala CLI, a JDK and [Clang for Scala Native](https://scala-native.org/en/stable/user/setup.html). The executable runs without a JVM.
 
 ```sh
-scala-cli run out/QuoteDecision.scala examples/freight/QuoteDemo.scala --scala 3.6.3 --server=false
+scala-cli --power package --native --native-version 0.5.10 \
+  --scala 3.6.3 --server=false --jvm system \
+  out/QuoteDecision.scala examples/freight/QuoteDemo.scala -o out/test-app
+./out/test-app
 ```
 
 ```text
@@ -48,7 +61,7 @@ Commit(Sent(12500),List(Customer_Quote(12500,1)))
 
 The caller supplies yesterday's pending reservation, observes a timeout, rejects a stale reply and handles the matching confirmation. The result asks the host to send the original 12,500-cent quote. No customer has been contacted.
 
-The compiler executable requires no installed Scala toolchain or external solver. Compile the generated source as part of your Scala application. It needs only the Scala standard libraries. Keep generated files in a dedicated output directory. Successful builds replace the module of the same name. Failed checks leave earlier files in place.
+The standalone `vow` executable needs no JVM, Scala toolchain or external solver. Generated code uses only the Scala standard library. Keep generated files in a dedicated output directory. Successful builds replace the module of the same name. Failed checks leave earlier files in place.
 
 ## Next steps
 
