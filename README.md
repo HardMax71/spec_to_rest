@@ -96,6 +96,18 @@ A courier delivers a parcel exactly at the cutoff. The signed receipt reaches th
 
 The [delivery policy](examples/deliveries/v2.vow) counts the cutoff as on time and trusts the courier's `occurred` timestamp. The first example ends in `Delivered`. The second ends in `DeliveredLate` even though no timer fired. Try using `observed` in place of `occurred` in all four `when` guards. The checker shows where that decision conflicts with the contract. [How deadlines work](LANGUAGE.md#time-and-evidence)
 
+## What remains after a cancellation?
+
+A customer orders 12 units and receives four. The shop asks the depot to stop. Three more units ship before the depot confirms. How much should the customer get back?
+
+```sh
+./vow run examples/orders/v2.vow
+./vow diff examples/orders/v1.vow examples/orders/v2.vow \
+  --migration examples/orders/upgrade.migration
+```
+
+In [the order process](examples/orders/v2.vow), the depot reports the quantity left to ship. Watch `Ship` fall from 12 to 8 to 5. The old confirmation for 8 fails. Confirmation for 5 replaces `Ship` with `Restore`, and only a matching ledger receipt clears it. The second example shows what happens when the final shipment beats cancellation. [How partial fulfillment works](LANGUAGE.md#partial-fulfillment-and-cancellation)
+
 ## Share definitions across processes
 
 A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vowlib) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vowlib).

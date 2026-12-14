@@ -9,7 +9,13 @@ commitment: 'commitment' name=NAME '{'
             'issue' ('in' origin=NAME)? 'on' trigger=eventName
             'keep' local (',' local)*
             'pending' states+=NAME ('|' states+=NAME)*
-            'settle' 'on' receipt=eventName deadline? '}';
+            partial?
+            'settle' 'on' receipt=eventName ('into' fulfilled=NAME | deadline)?
+            cancellation? '}';
+partial: 'partial' 'on' report=eventName 'remaining' balance=local 'from' total=local;
+cancellation: 'cancel' ('in' origin=NAME)? 'on' release=eventName 'into' target=NAME
+              compensation?;
+compensation: 'compensate' name=NAME 'on' proof=eventName 'into' target=NAME;
 deadline: 'deadline' due=local boundary=('inclusive'|'exclusive') '{'
           'check' 'on' clock=eventName 'at' reading=local
           'overdue' expired=NAME
@@ -35,7 +41,8 @@ choice: NAME ('|' NAME)+;
 variant: NAME ('(' field (',' field)* ')')?;
 local: LOCAL | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
-     | 'overdue' | 'receipt' | 'timely' | 'late';
+     | 'overdue' | 'receipt' | 'timely' | 'late'
+     | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'
          'state' variant ('|' variant)*

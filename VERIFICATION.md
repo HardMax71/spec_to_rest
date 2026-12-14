@@ -34,7 +34,7 @@ Arithmetic, string operations, implicit clocks or external lookups would invalid
 
 ## Why a commitment survives a sequence
 
-The [commitment checker](modules/kernel/src/main/scala/vow/Commitment.scala) reads an open duty from a saved state as its name and a tuple of protected terms. Outside the pending states it reads no duty. It checks the following local conditions for every representative input.
+The [commitment checker](modules/kernel/src/main/scala/vow/Commitment.scala) reads an open duty from a saved state as its name and a tuple of protected terms. Each duty has its own pending states. For a commitment with a single settlement receipt, the checker applies the following local conditions to every representative input.
 
 1. The declared issue must commit a pending state with the terms from the issuing state and event. Other attempts to issue must be rejected.
 2. A matching receipt must commit a state without that duty. Wrong terms, receipts before issue and duplicate receipts while closed require rejection.
@@ -44,11 +44,21 @@ The checker includes the issue route and the receipt route for **every** pending
 
 By induction, once issued, the original terms survive any finite prefix without a matching receipt. The [Isabelle lemmas](proofs/Decision_Coverage.thy) `keep_until_receipt` and `settle_after_upgrade` establish that implication and its extension across one upgrade, assuming the local rules and preservation of the open terms. These are safety and conditional response guarantees. They establish no time bound or eventual arrival of external evidence.
 
+### Progress, cancellation and compensation
+
+The [lifecycle checker](modules/kernel/src/main/scala/vow/Lifecycle.scala) checks a single authoritative balance per duty. At issue, the balance equals the original quantity. A matching partial report must lower the balance, keep the same pending state and preserve the original quantity and other protected terms. Equal and larger reports must be rejected. These checks use only comparisons and field copies, so the same representative inputs suffice. The checker includes a progress route in every pending state.
+
+For example, the reports 8, 8, 10 and 5 on an order of 12 leave 5 outstanding. The [Isabelle lemma](proofs/Decision_Coverage.thy) `reported_balance` proves that, given the local minimum rule, the result after any finite sequence of matching reports is the minimum of the initial balance and all reports. With a positive starting balance and positive updates, a report alone cannot complete the order.
+
+A final receipt must match the outstanding balance. An authorized cancellation instead transfers that exact balance to the release record. If the declaration names compensation, this same record opens the replacement duty. The `compensate_remainder` lemma assumes that transfer rule and proves the credit equals the unfulfilled quantity after any such sequence. The quantity already fulfilled plus that credit equals the original amount. The checker requires a matching compensation receipt to close the new duty. It enumerates the eligible cancellation and compensation routes even when a handler is missing.
+
+The [tests](modules/driver/src/test/scala/vow/driver/LifecycleTest.scala) cover duplicate reports, work during cancellation, stale confirmations, premature closure and altered settlement evidence. The guarantees apply to a case starting with a valid issue and using each committed state in order. The host must authenticate the balance reports, serialize changes and protect saved records. This check cannot prove the accuracy of a warehouse count, enforce allocation across cases or infer a correction from an increased balance.
+
 ### What the clock can establish
 
-The [deadline checker](modules/kernel/src/main/scala/vow/Deadline.scala) adds the due time to the terms that must survive every step while open. The receipt only has to match the explicit `keep` fields. The checker enumerates the clock event in each pending state even if the program lacks a handler there. The first reading past the boundary must move the case to the overdue state. All other checks must reject. No other event may set or clear the overdue marker while the duty remains open.
+The [deadline checker](modules/kernel/src/main/scala/vow/Deadline.scala) adds the due time to the terms that must survive every step while open. The receipt must match the explicit `keep` fields and any current balance. It need not echo the due time. The checker enumerates the clock event in each pending state even if the program lacks a handler there. The first reading past the boundary must move the case to the overdue state. All other checks must reject. No other event may set or clear the overdue marker while the duty remains open.
 
-Every matching receipt must settle according to the declared timestamp and original deadline. The two possible results retain the terms, due time and receipt timestamp. The checker also refuses transitions that fabricate a settlement or rewrite that record. A required side effect such as a support request needs a separate expectation.
+Every matching final fulfillment receipt must settle according to the declared timestamp and original deadline. The two possible results retain the terms, due time and receipt timestamp. The checker also refuses transitions that fabricate a settlement or rewrite that record. A required side effect such as a support request needs a separate expectation.
 
 The Isabelle lemmas `deadline_boundary`, `clock_replay` and `receipt_after_checks` cover equality at the cutoff and the consequences of the local rules. After a finite sequence of checks an open case is overdue exactly when it was already overdue or some reading crossed the boundary. The classification of a subsequent matching receipt is independent of those checks. Neither result requires the readings to increase. They assume the host supplies the saved state and timestamp values. There is no guarantee of clock accuracy, timer delivery or receipt authenticity.
 
@@ -99,6 +109,8 @@ For each old state and event, including the start of a new case, the compiler co
 [Commitment comparison](modules/kernel/src/main/scala/vow/CommitmentChange.scala) checks the source events and traces the protected fields through the mapping. It compares field positions symbolically, so two terms of the same type cannot be swapped even if a particular sample gives them equal values. Imported events retain their declaring port through local aliases. The [commitment tests](modules/driver/src/test/scala/vow/driver/CommitmentTest.scala) include a coordinated swap of all inputs and saved fields, a changed receipt source and a deleted declaration.
 
 The same comparison checks the clock source, exact boundary, timestamp fields and the meaning of each mapped state. Mapping `DeliveredLate` to `Delivered` would change history even if both states rejected all future events. The [deadline tests](modules/driver/src/test/scala/vow/driver/DeadlineTest.scala) cover that case and swaps of same-typed timestamps.
+
+For a partially fulfilled order, the comparison traces the original quantity and remaining balance independently through every open, fulfilled, released and compensated state. It checks each evidence source, the cancellation state restriction and the compensation identity. Renaming a saved state is safe when all these roles and the decisions survive. Swapping the two quantities in a closed record fails even when that record rejects every future event.
 
 `PRESERVED` requires equal results on both paths and preservation of the commitments. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
 

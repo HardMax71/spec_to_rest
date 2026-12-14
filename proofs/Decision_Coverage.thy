@@ -171,4 +171,46 @@ proof -
   show ?thesis using classify[OF carried] classify[OF initial] by simp
 qed
 
+text \<open>Matching reports carry the remaining balance. A duplicate or
+stale report leaves the balance unchanged. Events that preserve it can
+be omitted from this sequence.\<close>
+
+lemma reported_balance:
+  fixes owed :: "'s \<Rightarrow> nat option"
+  assumes update: "\<And>s n r. owed s = Some n \<Longrightarrow>
+      owed (fst (step s r)) = Some (min n (amount r))"
+    and initial: "owed s = Some n"
+  shows "owed (fst (replay step s reports)) =
+    Some (Min (insert n (amount ` set reports)))"
+  using initial
+proof (induction reports arbitrary: n s)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons r rs)
+  have carry: "owed (fst (step s r)) = Some (min n (amount r))"
+    by (rule update[OF Cons.prems])
+  show ?case
+    using Cons.IH[OF carry] by (cases rs) (simp_all add: Let_def min.assoc)
+qed
+
+lemma compensate_remainder:
+  fixes reports :: "'r list" and amount :: "'r \<Rightarrow> nat"
+    and owed :: "'s \<Rightarrow> nat option"
+  assumes update: "\<And>s n r. owed s = Some n \<Longrightarrow>
+      owed (fst (step s r)) = Some (min n (amount r))"
+    and initial: "owed s = Some promised"
+    and release: "\<And>s n. owed s = Some n \<Longrightarrow>
+      owed (cancel s n) = None \<and> credit (cancel s n) = Some n"
+  defines "remaining \<equiv> Min (insert promised (amount ` set reports))"
+  shows "owed (cancel (fst (replay step s reports)) remaining) = None \<and>
+    credit (cancel (fst (replay step s reports)) remaining) = Some remaining \<and>
+    (promised - remaining) + remaining = promised"
+proof -
+  have balance: "owed (fst (replay step s reports)) = Some remaining"
+    unfolding remaining_def by (rule reported_balance[OF update initial])
+  have bound: "remaining \<le> promised" unfolding remaining_def by (rule Min_le) auto
+  show ?thesis using release[OF balance] bound by simp
+qed
+
 end

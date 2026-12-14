@@ -4,6 +4,10 @@ import cats.data.Validated
 import cats.syntax.all.*
 import vow.Resolve.Checked
 
+final private[vow] case class Projection(terms: Shape, pending: Map[Shape, Vector[Int]]):
+  def open(state: Record): Option[Record] =
+    pending.get(state.shape).map(indices => Record(terms, indices.map(state.values)))
+
 final private[vow] case class Commitment private (
     name: Name,
     terms: Shape,
@@ -12,31 +16,38 @@ final private[vow] case class Commitment private (
     pending: Map[Shape, Vector[Int]],
     receipt: Shape,
     evidence: Vector[Int],
-    deadline: Option[Deadline]
+    deadline: Option[Deadline],
+    lifecycle: Lifecycle
 ):
+  private val primary    = Projection(terms, pending)
+  private val settlement = TermBinding(receipt, evidence)
+
+  def projections: List[Projection] =
+    primary :: lifecycle.compensation(terms).toList
+
   def requiredRoutes: List[Route] =
-    val events = receipt :: deadline.toList.map(_.clock)
-    trigger :: pending.keysIterator.flatMap(s => events.map(Route(Some(s), _))).toList
+    val events = receipt :: (deadline.toList.map(_.clock) ++ lifecycle.progress.toList.map(_.shape))
+    val routes = pending.keysIterator.flatMap(s => events.map(Route(Some(s), _))).toList
+    trigger :: (routes ++ lifecycle.cancellationRoutes(pending.keys.toList))
 
   def describe: String =
     val origin = trigger.state.fold("")(s => s" in ${s.name}")
     val fields = terms.fields.map(f => s"${f.name}: ${f.kind}").mkString(", ")
     val states = pending.keysIterator.map(_.name).toList.sorted.mkString(" | ")
-    s"commitment ${name.text}($fields) | issue$origin on ${trigger.input.name} | pending $states | settle on ${receipt.name}" +
-      deadline.fold("")(policy => " | " + policy.describe)
-
-  def open(state: Record): Option[Record] =
-    pending.get(state.shape).map(indices => Record(terms, indices.map(state.values)))
+    s"commitment ${name.text}($fields) | issue$origin on ${trigger.input.name} | pending $states" +
+      lifecycle.describe(receipt, terms, deadline)
 
   def violation(cell: Cell, result: Outcome, schema: Schema): Option[String] =
     val committed = result match
       case Outcome.Commit(state, _) => Some(state)
       case Outcome.Reject(_)        => None
-    checkTerms(cell, committed, schema).orElse(deadline.flatMap(_.violation(cell, committed, this)))
+    checkTerms(cell, committed, schema).orElse:
+      if lifecycle.cancels(cell.route.input) then None
+      else deadline.flatMap(_.violation(cell, committed, this))
 
   private def checkTerms(cell: Cell, committed: Option[Record], schema: Schema): Option[String] =
-    val before = cell.state.flatMap(open)
-    val after  = committed.flatMap(open)
+    val before = cell.state.flatMap(primary.open)
+    val after  = committed.flatMap(primary.open)
     def show(record: Record): String =
       record.render(schema)
     if cell.route == trigger then
@@ -47,43 +58,47 @@ final private[vow] case class Commitment private (
     else if cell.route.input == trigger.input then
       Option.when(committed.isDefined)("An issue outside its declared origin must be rejected.")
     else if cell.route.input == receipt then
-      val input = cell.input
-      val claim = evidence.map(input.values)
       before match
-        case Some(due) if due.values.take(evidence.size) == claim =>
+        case Some(due) if settlement.matches(cell.input, due.values) =>
           Option.when(committed.isEmpty || after.isDefined)(
             s"Matching receipt must settle ${show(due)}."
-          )
+          ).orElse(lifecycle.fulfilled.flatMap(_.requireTerms(committed, due.values)))
         case Some(due) =>
           Option.when(committed.isDefined)(s"Reject this receipt. Outstanding: ${show(due)}.")
         case None => Option.when(committed.isDefined)("Reject a receipt with no open commitment.")
-    else if committed.isDefined && before != after then
-      Some(before.fold("Cannot open a commitment without its issue event.")(due =>
-        s"Keep ${show(due)} unchanged until ${receipt.name} matches."
-      ))
-    else None
+    else lifecycle.check(cell, committed, before, after, schema, receipt)
 
 private[vow] object Commitment:
   def resolve(declarations: List[Source.Commitment], schema: Schema): Checked[List[Commitment]] =
-    val receipts = Resolve.unique(declarations.map(_.receipt))
-    val clocks   = declarations.flatMap(_.deadline.map(_.clock))
+    val identities = declarations.flatMap: d =>
+      d.name :: d.cancellation.toList.flatMap(_.compensation.map(_.name))
+    val receipts = declarations.flatMap: d =>
+      val cancellation = d.cancellation.toList.flatMap: rule =>
+        rule.release :: rule.compensation.toList.map(_.proof)
+      d.receipt :: (d.partial.toList.map(_.report) ++ cancellation)
+    val exclusive = Resolve.unique(receipts).andThen: _ =>
+      receipts.traverse_ : event =>
+        Validated.condNec(
+          !declarations.exists(_.trigger.text == event.text),
+          (),
+          event.error("V127", "An issue event cannot also serve as a receipt.")
+        )
+    val clocks = declarations.flatMap(_.deadline.map(_.clock))
     val distinctClocks = Resolve.unique(clocks).andThen: _ =>
       clocks.traverse: clock =>
         Validated.condNec(
-          !declarations.exists(d => d.trigger.text == clock.text || d.receipt.text == clock.text),
+          !declarations.exists(_.trigger.text == clock.text) && !receipts.exists(
+            _.text == clock.text
+          ),
           (),
           clock.error("V130", "Use a separate event for deadline checks.")
         )
     val checked = declarations.traverse: source =>
-      val kept = source.terms ++ source.deadline.toList.map(_.due)
+      val kept =
+        source.terms ++ source.partial.toList.map(_.total) ++ source.deadline.toList.map(_.due)
       val distinct = (
-        Resolve.unique(kept),
-        Resolve.unique(source.pending),
-        Validated.condNec(
-          !declarations.exists(_.trigger.text == source.receipt.text),
-          (),
-          source.receipt.error("V127", "An issue event cannot also serve as a receipt.")
-        )
+        Resolve.unique(kept ++ source.partial.toList.map(_.balance)),
+        Resolve.unique(source.pending)
       ).tupled
       val origin  = source.origin.traverse(find(_, schema.states, "state"))
       val trigger = find(source.trigger, schema.inputs, "source event")
@@ -97,7 +112,7 @@ private[vow] object Commitment:
             (),
             source.name.error("V127", "The issue state cannot have this commitment pending.")
           )
-          val terms = kept.traverse: term =>
+          def locate(term: Name): Checked[(Field, Int)] =
             route.fields.zipWithIndex.filter(_._1.name == term.text) match
               case Vector(pair) => pair.validNec[Problem]
               case Vector() => term.error(
@@ -110,22 +125,25 @@ private[vow] object Commitment:
                   s"Ambiguous term '${term.text}' on ${route.label}.",
                   "Give the state and event fields distinct names."
                 ).invalidNec
-          (closed, terms).tupled.andThen: (_, fields) =>
-            val shape = Shape(source.name.text, fields.map(_._1).toVector)
-            def positions(owner: Shape, at: Name, required: Vector[Field]): Checked[Vector[Int]] =
-              required.traverse: field =>
-                owner.fields.zipWithIndex.find(_._1 == field).map(_._2).toValidNec(
-                  at.error(
-                    "V128",
-                    s"${owner.name} needs '${field.name}: ${field.kind}' to match ${source.name.text}."
-                  )
-                )
+          val fixed = source.terms.traverse(locate)
+          val partial = source.partial.traverse: rule =>
+            locate(rule.total).map: (total, slot) =>
+              val balance = total.copy(name = rule.balance.text)
+              (balance -> slot) -> (total -> slot)
+          val due = source.deadline.traverse(d => locate(d.due))
+          (closed, fixed, partial, due).tupled.andThen: (_, values, amounts, limit) =>
+            // Receipts echo the identity and current balance. The total and cutoff stay on the case.
+            val matching = values ++ amounts.map(_._1)
+            val fields   = matching ++ amounts.map(_._2) ++ limit
+            val shape    = Shape(source.name.text, fields.map(_._1).toVector)
+            val required = matching.map(_._1).toVector
             val saved = states.zip(source.pending).traverse: (state, at) =>
-              positions(state, at, shape.fields).map(state -> _)
-            val proof = positions(event, source.receipt, shape.fields.take(source.terms.size))
+              positions(state, at, shape.fields, source.name).map(state -> _)
+            val proof = positions(event, source.receipt, required, source.name)
             val policy =
               source.deadline.traverse(Deadline.resolve(_, schema, prior, states, event, shape))
-            (saved, proof, policy).mapN: (locations, indices, deadline) =>
+            val lifecycle = Lifecycle.resolve(source, schema, shape, required)
+            (saved, proof, policy, lifecycle).mapN: (locations, indices, deadline, flow) =>
               Commitment(
                 source.name,
                 shape,
@@ -134,11 +152,21 @@ private[vow] object Commitment:
                 locations.toMap,
                 event,
                 indices,
-                deadline
+                deadline,
+                flow
               )
-    (Resolve.unique(declarations.map(_.name)), receipts, distinctClocks, checked).mapN(
-      (_, _, _, duties) => duties
+    (Resolve.unique(identities), exclusive, distinctClocks, checked).mapN((_, _, _, duties) =>
+      duties
     )
+
+  def positions(owner: Shape, at: Name, required: Vector[Field], duty: Name): Checked[Vector[Int]] =
+    required.traverse: field =>
+      owner.fields.zipWithIndex.find(_._1 == field).map(_._2).toValidNec(
+        at.error(
+          "V128",
+          s"${owner.name} needs '${field.name}: ${field.kind}' to match ${duty.text}."
+        )
+      )
 
   def find(name: Name, shapes: List[Shape], role: String): Checked[Shape] =
     shapes.find(_.name == name.text).toValidNec(name.error(

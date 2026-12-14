@@ -53,7 +53,7 @@ object ScalaTarget:
       "Nil",
       "String",
       name
-    ) ++ schema.states.map(_.name) ++ plan.commitments.map(_.name.text) ++
+    ) ++ schema.states.map(_.name) ++ plan.projections.map(_.terms.name) ++
       Option.when(plan.commitments.nonEmpty)("Commitment")
 
     def typeName(kind: String): String =
@@ -103,7 +103,7 @@ object ScalaTarget:
       if plan.commitments.isEmpty then Nil
       else
         val cases = schema.states.map: state =>
-          val open = plan.commitments.flatMap: duty =>
+          val open = plan.projections.flatMap: duty =>
             duty.pending.get(state).map: indices =>
               val fields = indices.map(i => s"saved.${fieldName(state.fields(i))}")
               "Commitment." + call(duty.terms, fields)
@@ -111,7 +111,7 @@ object ScalaTarget:
           if state.fields.isEmpty then s"      case $variant => Nil"
           else if open.isEmpty then s"      case _: $variant => Nil"
           else s"      case saved: $variant => " + open.mkString("List(", ", ", ")")
-        constructors("Commitment", plan.commitments.map(_.terms)) ++ List(
+        constructors("Commitment", plan.projections.map(_.terms)) ++ List(
           "",
           "  def pending(state: State): List[Commitment] =",
           "    state match"

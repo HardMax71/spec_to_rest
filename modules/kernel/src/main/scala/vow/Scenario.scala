@@ -56,7 +56,7 @@ object Scenario:
             case Outcome.Commit(state, _) => Some(state)
             case Outcome.Reject(_)        => step.cell.state
           val open =
-            plan.commitments.flatMap(d => saved.flatMap(d.open)).map(_.render(plan.schema, keys))
+            plan.projections.flatMap(d => saved.flatMap(d.open)).map(_.render(plan.schema, keys))
           " | pending " + (if open.isEmpty then "none" else open.mkString(", "))
         s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties"
       (label :: lines).mkString("\n")

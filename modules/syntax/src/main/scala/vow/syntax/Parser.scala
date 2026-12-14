@@ -177,6 +177,20 @@ object Parser:
           name(d.timely),
           name(d.late)
         )
+      ),
+      Option(c.partial()).map(p =>
+        Source.Partial(event(p.report), name(p.balance.getStart), name(p.total.getStart))
+      ),
+      Option(c.fulfilled).map(name),
+      Option(c.cancellation()).map(r =>
+        Source.Cancellation(
+          Option(r.origin).map(name),
+          event(r.release),
+          name(r.target),
+          Option(r.compensation()).map(a =>
+            Source.Compensation(name(a.name), event(a.proof), name(a.target))
+          )
+        )
       )
     )
 

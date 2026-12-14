@@ -69,6 +69,15 @@ object Source:
       late: Name
   )
 
+  final case class Partial(report: Name, balance: Name, total: Name)
+  final case class Compensation(name: Name, proof: Name, target: Name)
+  final case class Cancellation(
+      origin: Option[Name],
+      release: Name,
+      target: Name,
+      compensation: Option[Compensation]
+  )
+
   final case class Commitment(
       name: Name,
       origin: Option[Name],
@@ -76,7 +85,10 @@ object Source:
       terms: List[Name],
       pending: List[Name],
       receipt: Name,
-      deadline: Option[Deadline]
+      deadline: Option[Deadline],
+      partial: Option[Partial],
+      fulfilled: Option[Name],
+      cancellation: Option[Cancellation]
   )
 
   final case class File(

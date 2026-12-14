@@ -107,8 +107,11 @@ final class Plan private[vow] (
 ):
   private val byRoute = rules.groupBy(_.route)
 
+  private[vow] val projections: List[Projection] =
+    commitments.flatMap(_.projections)
+
   def commitmentCount: Int =
-    commitments.size
+    projections.size
 
   private[vow] val activeRoutes: Set[Route] =
     rules.map(_.route).toSet ++ commitments.flatMap(_.requiredRoutes)

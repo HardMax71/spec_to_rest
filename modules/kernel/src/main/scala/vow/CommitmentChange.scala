@@ -38,20 +38,56 @@ private[vow] object CommitmentChange:
             !same(before.evidence, after.evidence, evidence.args)
           then Some("The required receipt changed.")
           else
-            deadlineChange(before, after, states, evidence, s => translated(s, _.inputs)).orElse:
-              old.schema.states.collectFirst:
-                case prior if !preserved(before, after, prior, states(prior)) =>
-                  s"Mapping ${prior.name} to ${states(prior).shape.name} changes the outstanding terms."
+            def input(event: Shape): Construct =
+              translated(event, _.inputs)
+            deadlineChange(before, after, states, evidence, input)
+              .orElse(lifecycleChange(before.lifecycle, after.lifecycle, states, input))
+              .orElse:
+                old.schema.states.collectFirst:
+                  case prior if !preserved(before, after, prior, states(prior)) =>
+                    s"Mapping ${prior.name} to ${states(prior).shape.name} changes the outstanding terms."
       error.map(reason => Finding(name, Some(reason)))
     val added = next.commitments.filterNot(d => previous(d.name.text)).map: duty =>
       val name = duty.name.text
       val violation = old.schema.states.collectFirst:
         case state if duty.pending.contains(states(state).shape) =>
           s"Existing ${state.name} would acquire a new duty."
+        case state if duty.lifecycle.outcomes.exists(_.shape == states(state).shape) =>
+          s"Existing ${state.name} would acquire an outcome without evidence."
         case state if duty.deadline.exists(_.status(states(state).shape).isDefined) =>
           s"Existing ${state.name} would acquire a settlement without a receipt."
       Finding(name, violation)
     lost ++ added
+
+  private def lifecycleChange(
+      old: Lifecycle,
+      next: Lifecycle,
+      states: Map[Shape, Construct],
+      input: Shape => Construct
+  ): Option[String] =
+    def retained(before: Option[TermBinding], after: Option[TermBinding], event: Boolean): Boolean =
+      (before, after) match
+        case (None, None) => true
+        case (Some(a), Some(b)) =>
+          val mapped = if event then input(a.shape) else states(a.shape)
+          mapped.shape == b.shape && same(a.indices, b.indices, mapped.args) &&
+          (!event || sourceEvent(a.shape) == sourceEvent(mapped.shape))
+        case _ => false
+    if !retained(old.progress, next.progress, true) then
+      Some("The partial report source or remaining balance changed.")
+    else if !retained(old.fulfilled, next.fulfilled, false) then
+      Some("The fulfillment record changed.")
+    else if old.cancel.flatMap(_.origin).map(s => states(s).shape) != next.cancel.flatMap(
+        _.origin
+      ) ||
+      !retained(old.cancel.map(_.release), next.cancel.map(_.release), true) ||
+      !retained(old.cancel.map(_.target), next.cancel.map(_.target), false)
+    then Some("The cancellation authority, eligibility or retained terms changed.")
+    else if old.remedy.map(_.name.text) != next.remedy.map(_.name.text) ||
+      !retained(old.remedy.map(_.proof), next.remedy.map(_.proof), true) ||
+      !retained(old.remedy.map(_.target), next.remedy.map(_.target), false)
+    then Some("The compensation duty, receipt or retained terms changed.")
+    else None
 
   private def deadlineChange(
       before: Commitment,

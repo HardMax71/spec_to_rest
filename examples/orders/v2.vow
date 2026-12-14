@@ -1,0 +1,85 @@
+edition 1
+module Stock.Orders version 2
+
+key CaseId
+key Order
+type Units = Int[1..1000000]
+
+source Shop = Accept(order: Order, total: Units) | Stop
+source Depot = Progress(order: Order, units: Units)
+             | Completed(order: Order, units: Units)
+             | Stopped(order: Order, units: Units)
+source Ledger = Credited(order: Order, units: Units)
+sink Dispatch = RequestStop(order: Order)
+sink Accounts = Restore(order: Order, units: Units)
+
+process Supply by CaseId {
+  state Open(order: Order, total: Units, units: Units)
+      | Stopping(order: Order, total: Units, units: Units)
+      | Delivered(order: Order, total: Units, units: Units)
+      | Crediting(units: Units, order: Order, total: Units)
+      | Restored(order: Order, total: Units, units: Units)
+
+  start Shop.Accept(order, total) -> Open(order, total, units = total)
+
+  in Open(order, total, units) {
+    on Shop.Stop -> Stopping(order, total, units) emit Dispatch.RequestStop(order)
+    expect Shop.Stop -> Stopping(order, total, units) emit Dispatch.RequestStop(order)
+    on Depot.Progress(order as ref, units as left) when ref == order and left < units
+      -> Open(order, total, units = left)
+    on Depot.Completed(order as ref, units as sent) when ref == order and sent == units
+      -> Delivered(order, total, units)
+  }
+
+  in Stopping(order, total, units) {
+    on Depot.Progress(order as ref, units as left) when ref == order and left < units
+      -> Stopping(order, total, units = left)
+    on Depot.Completed(order as ref, units as sent) when ref == order and sent == units
+      -> Delivered(order, total, units)
+    on Depot.Stopped(order as ref, units as left) when ref == order and left == units
+      -> Crediting(order, total, units) emit Accounts.Restore(order, units)
+    expect Depot.Stopped(order as ref, units as left) when ref == order and left == units
+      -> Crediting(order, total, units) emit Accounts.Restore(order, units)
+  }
+
+  in Crediting(order, total, units) {
+    on Ledger.Credited(order as ref, units as restored) when ref == order and restored == units
+      -> Restored(order, total, units)
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Ship {
+  issue on Shop.Accept
+  keep order
+  pending Open | Stopping
+  partial on Depot.Progress remaining units from total
+  settle on Depot.Completed into Delivered
+  cancel in Stopping on Depot.Stopped into Crediting
+    compensate Restore on Ledger.Credited into Restored
+}
+
+expect WorkWhileStopping {
+  Shop.Accept(order = @A, total = 12) -> Open(order = @A, total = 12, units = 12)
+  Depot.Progress(order = @A, units = 8) -> Open(order = @A, total = 12, units = 8)
+  Depot.Progress(order = @A, units = 8) -> reject NotApplicable
+  Depot.Progress(order = @A, units = 10) -> reject NotApplicable
+  Depot.Stopped(order = @A, units = 8) -> reject NotApplicable
+  Shop.Stop -> Stopping(order = @A, total = 12, units = 8) emit Dispatch.RequestStop(order = @A)
+  Depot.Progress(order = @A, units = 5) -> Stopping(order = @A, total = 12, units = 5)
+  Depot.Stopped(order = @A, units = 8) -> reject NotApplicable
+  Depot.Stopped(order = @A, units = 5)
+    -> Crediting(order = @A, total = 12, units = 5) emit Accounts.Restore(order = @A, units = 5)
+  Depot.Stopped(order = @A, units = 5) -> reject NotApplicable
+  Ledger.Credited(order = @A, units = 12) -> reject NotApplicable
+  Ledger.Credited(order = @B, units = 5) -> reject NotApplicable
+  Ledger.Credited(order = @A, units = 5) -> Restored(order = @A, total = 12, units = 5)
+  Ledger.Credited(order = @A, units = 5) -> reject NotApplicable
+}
+
+expect CompletionWins {
+  in Stopping(order = @B, total = 12, units = 8)
+  Depot.Completed(order = @B, units = 12) -> reject NotApplicable
+  Depot.Completed(order = @B, units = 8) -> Delivered(order = @B, total = 12, units = 8)
+  Depot.Stopped(order = @B, units = 8) -> reject NotApplicable
+}

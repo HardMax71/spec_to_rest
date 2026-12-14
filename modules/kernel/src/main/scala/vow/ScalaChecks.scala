@@ -88,7 +88,7 @@ object ScalaChecks:
       if plan.commitments.isEmpty then ""
       else
         val state = cell.state
-        val open  = plan.commitments.flatMap(d => state.flatMap(d.open))
+        val open  = plan.projections.flatMap(d => state.flatMap(d.open))
         open.map(data.record("Commitment", _)).mkString(", List(", ", ", ")")
 
     def pendingParam: String =
