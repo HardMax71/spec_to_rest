@@ -1,0 +1,45 @@
+# What the compiler checks
+
+The verification unit is a single decision. Given an optional saved state and a typed event, there must be exactly one result. A successful result contains a new state and an ordered list of requests. A refusal retains the saved state and contains no requests. The same inputs must give the same result.
+
+## Static checks
+
+The [parser](modules/syntax/src/main/antlr4/Vow.g4) accepts one edition 1 process per file. [Resolution](modules/kernel/src/main/scala/vow/Resolve.scala) checks declarations, port directions, nominal types, bounds, field coverage, alias collisions and required bindings. It converts field references to positions in a typed state and event. Independent diagnostics accumulate before the next stage.
+
+Every source event must have an explicit opening or handler. A general rejection covers missing state and event combinations. A missing default fails parsing. The [checker](modules/kernel/src/main/scala/vow/Verify.scala) rejects overlapping handlers, impossible branches and impossible expectations. A guarded handler with an `else` occupies the whole state and event combination.
+
+Expectations constrain the actual result even when a handler is missing and the default would apply. They cover every well-typed state matching their pattern. This includes states created by an earlier release. A valid claim can still be incomplete. For example, "never request too much" would allow a program that refuses every refund. Also state when a valid refund must be requested.
+
+## Why the input space is finite
+
+Edition 1 only compares fields with one another or with constants of the same type. A move can copy a field or supply a constant. These restrictions make it possible to reason about all local comparisons with a finite set of representatives.
+
+Suppose two fields have the same type, an amount between 1 and 50000. The only constant in the program is 100. Keep 100. From each interval on either side take the first two available values. Now 1 and 2 can stand for any two distinct amounts below 100 in either order. The pair (1, 1) represents equality below 100. Values 101 and 102 do the same above 100. A representative is a witness for an input pattern. It is not a frequency estimate.
+
+[The implementation](modules/kernel/src/main/scala/vow/Semantics.scala) does the following.
+
+1. Collect constants from tests and outputs. A comparison uses constants from both versions.
+2. For each type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
+3. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
+4. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
+5. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
+
+Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
+
+## Comparing releases
+
+[The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, constructor names, field names, types and order. A schema difference stops the comparison and asks for a migration decision. Renumbering a module version alone leaves behavior unchanged.
+
+For compatible shapes, compare both decisions on the same representatives. Routes defaulting to the same explicit refusal in both versions need no enumeration. A changed decision covered by a previous expectation is a broken commitment, even if the new version removed the expectation. A change to the set of expectations is also reported for review.
+
+The report groups examples by state, event and whether a previous expectation broke. It searches the old representative graph breadth first for a short history leading to the example. If none is found, the report labels the state as hypothetical. A missing sample path does not prove a state unreachable. The graph supplies examples. The local comparison covers all typed states, including old work.
+
+This command cannot decide whether a change is authorized, recover a missing receipt, establish global inventory safety or prove that an external worker eventually acts. It reads no production database. Compare a proposed release separately against real cases and independently authored obligations.
+
+## Evidence and limits
+
+- [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.
+- [Decision_Coverage.thy](proofs/Decision_Coverage.thy) proves general facts about coverage, disjointness and what can be recovered when a migration merges cases.
+- [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering. [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) compiles generated modules and runs a JVM caller.
+
+The proofs cover mathematical lemmas. The connection to the Scala implementation is supported by tests. There is no end-to-end compiler correctness theorem. A checked build certifies the declared local rules within this edition's semantics. The host still controls identity, transaction boundaries, delivery, authorization, retries and recovery.

@@ -1,130 +1,35 @@
-# Contributing
+# Building the compiler
 
-## Branch names and PR titles
+Use JDK 21 and sbt. The project pins Scala 3.6.3 and sbt 1.10.7. Install a GraalVM 21 JDK with `native-image` on the path for the standalone Linux executable. Set `JAVA_HOME` to that JDK. A JVM-only development run needs no native toolchain.
 
-Both are gated by the required `check-branch-name` job (`.github/workflows/branch-name.yml`,
-token-free):
-
-- Branch: `<type>/<slug>`, e.g. `refactor/decouple-model-schema`.
-- PR title: a [Conventional Commit](https://www.conventionalcommits.org/), e.g.
-  `refactor: decouple model from schema`.
-
-`<type>` is one of `feat`, `fix`, `docs`, `chore`, `refactor`, `perf`, `ci`, `build`, `test`,
-`style`, `revert` (`feature/` is accepted as an alias of `feat`). The repo squash-merges with the
-**PR title as the commit subject**, and release-please builds `CHANGELOG.md` from those
-Conventional-Commit subjects, so a non-conventional title is silently dropped from the release
-notes. `feat` / `fix` / `refactor` / `perf` / `docs` are surfaced in the changelog; `chore` / `ci` /
-`build` / `test` / `style` go to hidden sections. Bot branches (`dependabot/...`,
-`release-please--...`) are exempt.
-
-## Continuous integration
-
-Every PR runs the meta checks (`check-branch-name`, `actionlint`, `zizmor`). The target builds
-(`go-build` / `python-build` / `ts-build`) and `isabelle-build` are path-filtered to the sources
-they cover, so they only run when those paths change.
-
-The heavy Scala checks (`build-and-test`, which does compile + scalafmt + scalafix + the full test
-suite; the `z3` / `cvc5` / `alloy` cross-checks; and `coverage`) are required, but they are skipped
-on docs-only PRs (changes confined to `docs/**`). A small reusable workflow
-(`.github/workflows/changes.yml`) detects whether the change set reaches outside `docs/`, and the
-heavy jobs gate on its output. A required job skipped this way reports as "Skipped", which GitHub
-counts as passing, so a docs-only PR shows those checks greyed out and still merges. That is
-expected, not a failure. The gate fails open: if detection cannot run, the full suite runs anyway.
-
-Pushing a new commit to a PR cancels that PR's in-progress runs (`concurrency` with
-`cancel-in-progress`); pushes to `main` always run to completion.
-
-## Scala source quality
-
-`sbt sourceQuality` scans the hand-written Scala sources under each module’s `src/main/scala` and
-`src/test/scala`, including benchmarks. It skips directories named `generated`. It reports every
-violation and fails until both counts reach zero.
-
-- A concrete method must span more than one line. For short methods, put the body on the next line
-  after `=`. The check starts at `def`, so a preceding annotation doesn't count. It covers private,
-  local, inline, extension and overriding methods and secondary constructors. Abstract declarations
-  and lambdas are allowed.
-- Share repeated logic when two disjoint method bodies or nested blocks score above 80% similarity.
-  Each must span at least five lines and contain at least 100 tokens. The score is one minus the
-  number of token insertions, deletions and substitutions divided by the longer block's token count.
-  The check ignores whitespace and comments, preserves names and literals, and accepts exactly 80%.
-  It compares blocks across modules and between production and tests.
-
-The required `build-and-test` job runs the same command against the entire checkout. There is no
-baseline or list of exceptions.
-
-Use the two locations in each report to decide what the code has in common. Keep differences such as
-target-specific escaping and error behavior explicit. Parameterize repeated tests with distinct
-inputs and expected results. The separate duplication report also catches repeated fragments that
-cross block boundaries.
-
-Scalafix also rejects unused rule suppressions. Check suppressions with the full
-`sbt "scalafixAll --check"` ruleset so a rule omitted from a partial run is not mistaken for one
-that no longer applies.
-
-## Architecture enforcement
-
-The module dependency graph in `build.sbt` (`dependsOn`) _is_ the architecture: an illegal
-cross-module import won't compile. On top of that, [`modules/arch`](modules/arch) is a test-only
-module whose [ArchUnit](https://www.archunit.org/) test (`ArchitectureTest`) turns the architecture
-into an **explicit, executable spec** and catches what the build graph alone can't.
-
-`sbt arch/test` asserts, against every module's compiled bytecode:
-
-- module layering, a `layeredArchitecture` mirroring the `dependsOn` graph (each module may only be
-  accessed by its declared dependents);
-- package-level cycle freedom (sbt only forbids _module_ cycles);
-- `verify` (the trusted soundness core) depends on no downstream layer;
-- `convention` does not reach into downstream layers (so it can't re-accrete into a grab-bag).
-
-When you add a module or change a `dependsOn`, update the `layeredArchitecture` rule in
-`ArchitectureTest.scala` (the `.layer(...)` definitions and the `.mayOnlyBeAccessedByLayers(...)`
-lists), or `arch/test` will fail. Those lists are **production** dependents only: the test analyzes
-main bytecode (`DO_NOT_INCLUDE_TESTS`), so a test-scope dependency (e.g. `convention % Test`) is
-_not_ an accessor and must not be listed.
-
-## Dependency updates
-
-Two bots own the update PR stream, split by ecosystem:
-
-- Dependabot (`.github/dependabot.yml`) covers GitHub Actions and the `/docs` npm workspace. Weekly
-  cadence, grouped per ecosystem.
-- scala-steward (`.scala-steward.conf`, `.github/workflows/scala-steward.yml`) covers sbt:
-  `build.sbt` library deps, `project/plugins.sbt`, and `project/build.properties`. Weekly cron
-  (Mondays, 08:00 UTC) plus `workflow_dispatch` for ad-hoc runs.
-
-The domains don't overlap (Dependabot never sees sbt; scala-steward never sees GHA), so the two-bot
-setup doesn't produce duplicate PRs. The decision and trade-off vs Renovate is recorded on issue
-#163.
-
-### Grouping rationale
-
-Three sbt families are grouped so a single PR bumps all sibling artifacts together:
-
-- `circe` (`io.circe:*`): `circe-core`, `circe-generic`, `circe-parser` share a version pin
-  (`circeVersion` in `build.sbt`); split bumps wedge compilation.
-- `alloy` (`org.alloytools:*`): `alloy.application`, `alloy.core`, `pardinus.core`,
-  `pardinus.native` likewise share `alloyVersion` and ship as one upstream release.
-- `munit` (artifact `munit*`): `munit` and `munit-cats-effect` are separate group IDs but version in
-  lockstep with Cats Effect / munit releases; grouping by artifact glob covers both.
-
-Pre-releases (`-RC`, `-M`, `-alpha`, `-beta`) are filtered out; we only track stable.
-
-### Token
-
-scala-steward runs with the workflow's default `GITHUB_TOKEN`. Trade-off: PRs created by
-`GITHUB_TOKEN` do **not** trigger downstream workflows (GitHub's loop-protection rule). Concretely,
-when a steward PR lands, the `CI`, `native`, and `quality` workflows will not run automatically on
-it.
-
-To run CI on a steward PR, the reviewer pushes an empty commit (or closes and reopens the PR):
-
-```bash
-gh pr checkout <PR-number>
-git commit --allow-empty -m "ci: trigger"
-git push
+```sh
+sbt "driver/run check examples/freight/v2.vow"
+sbt validate
+sbt driver/nativeImage
+./target/vow diff examples/freight/v1.vow examples/freight/v2.vow
 ```
 
-The trade-off is intentional: this avoids provisioning a fine-grained PAT or GitHub App for a
-low-volume bot. If the manual step becomes annoying, swap `secrets.GITHUB_TOKEN` for a fine-grained
-PAT (`contents:write` + `pull-requests:write`, scoped to this repo).
+Run from the repository root. `validate` checks Scalafmt, Scalafix, source quality, architecture and tests. The generated-code test invokes the Scala compiler with only the standard Scala libraries on the target classpath. A separate JVM runs the resulting example.
+
+For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.
+
+```sh
+isabelle build -j 1 -o threads=2 -D proofs
+```
+
+The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle.
+
+## Where a change belongs
+
+| Module | Responsibility |
+| --- | --- |
+| [syntax](modules/syntax/src/main) | ANTLR grammar and source locations. No business interpretation. |
+| [kernel](modules/kernel/src/main/scala/vow) | Name resolution, typed plans, verification, release comparison and Scala generation. Keep the kernel deterministic. |
+| [driver](modules/driver/src/main/scala/vow/driver) | Command line, ASCII diagnostics, file ownership and publication. Use Cats Effect here for effects. |
+| [arch](modules/arch/src/test/scala/vowfox/arch) | Dependency and source checks. Keep configuration out of the generated application. |
+
+Run `sbt scalafixAll scalafmtAll scalafmtSbt` after editing Scala code. Concrete definitions must span multiple lines. The duplicate gate compares disjoint method bodies and blocks of at least five lines and 75 significant tokens. It rejects normalized edit similarity strictly above 0.8. No grandfathered pairs are allowed.
+
+A change to the grammar needs a positive example and a failing one with a useful location. When changing a decision rule, test an existing case, the same event on a fresh case and a counterexample to the intended outcome. If a change can distinguish values that the verifier currently groups together, update the verifier and the [proof assumptions](VERIFICATION.md) before allowing the new syntax.
+
+The earlier REST generator is available in Git history at `ee3dfcf8`. Its proofs, fixtures and deployment contracts apply to the previous language. Keep its assumptions out of the edition 1 kernel.

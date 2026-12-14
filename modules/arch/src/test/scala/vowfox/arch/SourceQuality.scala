@@ -23,7 +23,7 @@ import scala.util.Using
 
 object SourceQuality:
   private val MinLines  = 5
-  private val MinTokens = 100
+  private val MinTokens = 75
 
   final private case class Block(path: String, tokens: Vector[String], pos: Position)
       extends SimilarityInput[String]:

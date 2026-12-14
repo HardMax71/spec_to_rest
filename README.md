@@ -1,65 +1,60 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
-    <img src="assets/logo.svg" alt="Vowfox" width="540" />
-  </picture>
-</p>
+# Vowfox
 
-<h1 align="center">Vowfox</h1>
+A carrier confirms a two-place reservation a day late. This morning the desk began approving only one place at a time. Does yesterday's customer still get the agreed price?
 
-<p align="center">Check service rules and generate a REST project from a <code>.spec</code> file.</p>
+Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to see how a change affects existing cases, and `vow build` to generate a Scala 3 module for your application.
 
-<p align="center">
-  <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&label=CI" alt="CI" /></a>
-  <a href="https://github.com/HardMax71/vowfox/actions/workflows/isabelle-build.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/isabelle-build.yml?branch=main&label=Isabelle%2FHOL" alt="Isabelle/HOL soundness" /></a>
-  <a href="https://github.com/HardMax71/vowfox/releases"><img src="https://img.shields.io/github/v/release/HardMax71/vowfox?label=release" alt="Latest release" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/HardMax71/vowfox" alt="License" /></a>
-  <a href="https://deepwiki.com/HardMax71/vowfox"><img src="https://deepwiki.com/badge.svg" alt="Ask DeepWiki" /></a>
-</p>
+**Edition 1 is a working preview.** The compiler runs locally. It checks one decision at a time, including decisions for cases already in progress. Your application stores each case, accepts events and delivers the requests a decision returns. [What the checks cover](VERIFICATION.md)
 
-Vowfox checks rules about what a service can do and how its state changes. It generates a REST
-project with models, handlers, migrations, an OpenAPI description and conformance tests. Choose
-Python with FastAPI, Go with chi or TypeScript with Express. Each works with PostgreSQL, SQLite and
-MySQL.
+## Try a policy change
 
-Try [the library example](docs/public/examples/library-loans.spec) from the repository root.
+From the Linux x86-64 bundle, run the following in the extracted directory. From a source checkout, [build the compiler](CONTRIBUTING.md) and substitute `./target/vow` for `./vow`.
 
-```bash
-sbt "cli/run check docs/public/examples/library-loans.spec"
-sbt "cli/run verify docs/public/examples/library-loans.spec"
-sbt "cli/run compile --framework fastapi --db sqlite --out library docs/public/examples/library-loans.spec"
+```sh
+./vow check examples/freight/v2.vow
+./vow diff examples/freight/v1.vow examples/freight/v2.vow
+./vow build examples/freight/v2.vow --out out
 ```
 
-Read `library/app/services/loan.py`. Lookup and deletion have bodies. Borrowing needs an
-implementation. Review the [wire contract](docs/content/docs/targets/fastapi.mdx) and test the
-running service separately from verification of the spec.
+[Version 1](examples/freight/v1.vow) lets a clerk approve two places. [Version 2](examples/freight/v2.vow) changes one guard. The comparison supplies an example a developer can replay.
 
-## Documentation
-
-Start with the [introduction](docs/content/docs/index.mdx) or browse the
-[documentation source](docs/content/docs/). To run the site with live reload and the local
-playground, use Node 22.12 or newer and JDK 21.
-
-```bash
-sbt "show cli/Runtime/fullClasspath"
-cd docs
-npm ci
-npm run dev -- --hostname 127.0.0.1
+```text
+CHANGE | Review(places=2, cents=1, revision=1) / Desk.Approve(revision=1)
+  Prior history: Desk.Open(places=2, cents=1)
+  Before: Waiting(places=2, cents=1, revision=1) emit Booking.Reserve(places=2, revision=1)
+  After:  reject NotApplicable
 ```
 
-Open [the playground](http://127.0.0.1:3000/playground). Set `VOWFOX_BIN` to the absolute path of a
-native CLI to run that build instead.
+The old reservation still needs an answer. In the `Checking` state, an expectation fixes what happens after a timeout.
 
-- [Install](docs/content/docs/install.mdx): native binary, Docker image, GitHub Action, build from
-  source
-- [Spec language reference](docs/content/docs/spec-language.mdx)
-- [CLI reference](docs/content/docs/cli.mdx): every subcommand, flags, exit codes
-- [Architecture](docs/content/docs/design/architecture.mdx): compiler internals and module layout
-- [Verification](docs/content/docs/pipelines/verification/index.mdx) and
-  [translator soundness](docs/content/docs/research/translator_soundness/theorem.md)
-- [Test generation](docs/content/docs/pipelines/test-generation/index.mdx): native multi-target
-  conformance
+```text
+expect Carrier.Accepted(revision as reply) when reply == revision
+  -> Sent(cents) emit Customer.Quote(cents, revision)
+```
 
-## License
+Try adding `and places == 1` to the matching `on Carrier.Accepted` guard in that state. Leave `expect` unchanged. Checking now fails with `V204` and a two-place counterexample. An expectation checks the decision independently. It never handles a message itself.
 
-MIT. See [LICENSE](LICENSE).
+## Call the result
+
+The build writes `out/QuoteDecision.scala`. The [example caller](examples/freight/QuoteDemo.scala) runs on an ordinary JVM. With Scala CLI and a JDK installed, run it alongside the generated source.
+
+```sh
+scala-cli run out/QuoteDecision.scala examples/freight/QuoteDemo.scala --scala 3.6.3 --server=false
+```
+
+```text
+Commit(Sent(12500),List(Customer_Quote(12500,1)))
+```
+
+The caller supplies yesterday's pending reservation, observes a timeout, rejects a stale reply and handles the matching confirmation. The result asks the host to send the original 12,500-cent quote. No customer has been contacted.
+
+The compiler executable requires no installed Scala toolchain or external solver. Compile the generated source as part of your Scala application. It needs only the Scala standard libraries. Keep generated files in a dedicated output directory. Successful builds replace the module of the same name. Failed checks leave earlier files in place.
+
+## Next steps
+
+- [Read the language and command reference](LANGUAGE.md).
+- [Review a refund at the approval threshold](examples/refunds.vow) or [a revised manufacturing drawing](examples/manufacturing.vow).
+- [Inspect the verification method and its limits](VERIFICATION.md).
+- [Build from source and run the test suite](CONTRIBUTING.md).
+
+This edition retires the former `.spec` frontend and its REST generators. Prior releases remain in Git history. There is no automatic conversion from a partial service contract to a complete decision.

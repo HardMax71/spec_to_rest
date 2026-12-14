@@ -1,75 +1,54 @@
-name: CI
+name: Vow
 
 on:
+  pull_request:
   push:
     branches: [main]
-    paths-ignore: ["docs/**"]
-  pull_request:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: vow-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  changes:
-    uses: ./.github/workflows/changes.yml
-
-  build-and-test:
-    needs: changes
-    # skip only when detection is certain the change set is docs-only; fail open to testing
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+  compiler:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-
-      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+      - uses: graalvm/setup-graalvm@0426e2e191540e8514dff98dc52a5f5146a2a276
         with:
-          distribution: temurin
-          java-version: 21
-
-      - uses: coursier/cache-action@95e5b1029b6b86e7bac033ee44a0697d8a527d2d # v8.1.1
-
-      - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8 # v1.5.9
-
-      # SolverCrossCheckTest re-solves the compiler's freshly-dumped VCs with
-      # native z3 and cvc5 (and Alloy) and fails on any disagreement. It skips
-      # when the solvers are absent, so these installs are what make it run.
-      - name: Install native solvers (z3, cvc5)
-        run: sudo apt-get update && sudo apt-get install -y z3 cvc5
-
-      - name: Record solver versions
-        run: z3 --version && cvc5 --version
-
-      - name: Cache Alloy 6.2.0 CLI jar
-        id: alloy-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          java-version: "21"
+          distribution: graalvm-community
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          native-image-job-reports: false
+      - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8
+      - run: sbt validate driver/nativeImage
+      - run: target/vow check examples/freight/v2.vow
+      - run: target/vow diff examples/freight/v1.vow examples/freight/v2.vow
+      - run: target/vow build examples/freight/v2.vow
+      - run: sbt coverage test coverageAggregate
+      - run: >-
+          tar -czf target/vow-linux-x86_64.tar.gz -C target vow -C ..
+          README.md LANGUAGE.md VERIFICATION.md CONTRIBUTING.md LICENSE examples proofs
+          modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt}
+          .jvmopts .scalafmt.conf .scalafix.conf
+        shell: bash
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          path: ~/.cache/alloy/alloy.jar
-          key: alloy-6.2.0
+          name: vow-linux-x86_64
+          path: target/vow-linux-x86_64.tar.gz
+          if-no-files-found: error
 
-      - name: Download Alloy 6.2.0 CLI jar
-        if: steps.alloy-cache.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/.cache/alloy
-          curl -fsSL -o ~/.cache/alloy/alloy.jar \
-            https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
-
-      - name: Check formatting
-        run: sbt scalafmtCheckAll
-
-      - name: Compile all modules
-        run: sbt "all compile Test/compile"
-
-      - name: Reject one-line Scala definitions and duplicate blocks
-        run: sbt sourceQuality
-
-      - name: Check lint rules
-        run: sbt "scalafixAll --check"
-
-      - name: Run all tests
-        run: sbt test
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs

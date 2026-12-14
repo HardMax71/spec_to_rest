@@ -1,7 +1,0 @@
-# Local development overrides. Copy to docker-compose.override.yml — Compose
-# auto-loads it alongside docker-compose.yml. Never overwritten by vowfox compile.
-# Common uses: hot-reload mounts, custom log levels, ad-hoc reverse-proxy services.
-services:
-  app:
-    environment:
-      LOG_LEVEL: debug

@@ -1,9 +1,0 @@
-{
-  "title": "Deployment Targets",
-  "defaultOpen": false,
-  "pages": [
-    "fastapi",
-    "chi",
-    "express"
-  ]
-}

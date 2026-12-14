@@ -1,0 +1,27 @@
+edition 1
+module Factory.Drawing version 1
+key OrderId
+key DrawingId
+type Revision = Int[1..100000]
+
+source Engineer = Issue(drawing: DrawingId, revision: Revision)
+                | Amend(revision: Revision)
+source Supervisor = Release(drawing: DrawingId, revision: Revision)
+sink Machine = Queue(drawing: DrawingId, revision: Revision)
+
+process Order by OrderId {
+  state Awaiting(drawing: DrawingId, revision: Revision) | Queued
+  start Engineer.Issue(drawing, revision) -> Awaiting(drawing, revision)
+  in Awaiting(drawing, revision) {
+    on Engineer.Amend(revision as next) when next > revision
+      -> Awaiting(drawing, revision = next)
+    on Supervisor.Release(drawing as seen, revision as approved)
+      when drawing == seen and revision == approved
+      -> Queued emit Machine.Queue(drawing, revision)
+      else -> reject WrongDrawing
+
+    expect Supervisor.Release(drawing as seen, revision as approved)
+      when approved != revision -> reject WrongDrawing
+  }
+  otherwise reject OutOfOrder
+}

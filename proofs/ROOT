@@ -1,0 +1,5 @@
+session Vow = HOL +
+  options [document = false, quick_and_dirty = false]
+  theories
+    Representatives
+    Decision_Coverage

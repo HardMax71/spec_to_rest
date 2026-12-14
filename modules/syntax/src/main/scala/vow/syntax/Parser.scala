@@ -1,0 +1,116 @@
+package vow.syntax
+
+import org.antlr.v4.runtime.BaseErrorListener
+import org.antlr.v4.runtime.CharStreams
+import org.antlr.v4.runtime.CommonTokenStream
+import org.antlr.v4.runtime.RecognitionException
+import org.antlr.v4.runtime.Recognizer
+import org.antlr.v4.runtime.Token
+import vow.Name
+import vow.Position
+import vow.Problem
+import vow.Source
+import vow.syntax.generated.VowLexer
+import vow.syntax.generated.VowParser
+
+import scala.jdk.CollectionConverters.*
+import scala.language.unsafeNulls
+
+object Parser:
+  def parse(text: String): Either[List[Problem], Source.File] =
+    val errors = List.newBuilder[Problem]
+    val listener = new BaseErrorListener:
+      override def syntaxError(
+          recognizer: Recognizer[?, ?],
+          offendingSymbol: Any,
+          line: Int,
+          column: Int,
+          msg: String,
+          e: RecognitionException
+      ): Unit =
+        val hint =
+          if msg.contains("otherwise") then "Declare an explicit 'otherwise reject Reason'."
+          else if line == 1 then "Start with 'edition 1' and a versioned module."
+          else "Check the spelling and delimiters around this token."
+        val _ = errors += Problem("V001", Position(line, column + 1), msg, hint)
+
+    val lexer  = new VowLexer(CharStreams.fromString(text))
+    val parser = new VowParser(new CommonTokenStream(lexer))
+    lexer.removeErrorListeners()
+    lexer.addErrorListener(listener)
+    parser.removeErrorListeners()
+    parser.addErrorListener(listener)
+    val tree   = parser.unit()
+    val issues = errors.result()
+    Either.cond(issues.isEmpty, read(tree), issues)
+
+  private def name(token: Token): Name =
+    Name(token.getText, Position(token.getLine, token.getCharPositionInLine + 1))
+
+  private def read(tree: VowParser.UnitContext): Source.File =
+    val p = tree.process()
+    val (ports, domains) =
+      tree.declaration().asScala.toList.partition(d => Option(d.direction).isDefined)
+    val types = domains.map: d =>
+      Source.Domain(name(d.NAME().getSymbol), Option(d.low).map(lo => name(lo) -> name(d.high)))
+    val channels = ports.map: d =>
+      Source.Port(
+        name(d.NAME().getSymbol),
+        d.direction.getText == "source",
+        d.variant().asScala.toList.map(variant)
+      )
+    val blocks = p.block().asScala.toList.map: b =>
+      Source.Block(pattern(b.pattern()), b.handler().asScala.toList.map(handler))
+    Source.File(
+      name(tree.edition),
+      name(tree.path().getStart).copy(text = tree.path().getText),
+      name(tree.revision),
+      types,
+      channels,
+      name(p.name),
+      name(p.key),
+      p.variant().asScala.toList.map(variant),
+      Source.Handler(incoming(p.incoming()), Nil, move(p.move()), None, false),
+      blocks,
+      name(p.fallback)
+    )
+
+  private def variant(v: VowParser.VariantContext): Source.Variant =
+    val fields =
+      v.field().asScala.toList.map(f => name(f.LOCAL().getSymbol) -> name(f.NAME().getSymbol))
+    Source.Variant(name(v.NAME().getSymbol), fields)
+
+  private def pattern(p: VowParser.PatternContext): Source.Pattern =
+    val entries = p.binding().asScala.toList.map: b =>
+      name(b.fieldName) -> name(Option(b.alias).getOrElse(b.fieldName))
+    Source.Pattern(name(p.getStart), entries)
+
+  private def qualified(port: Token, item: Source.Pattern): Source.Pattern =
+    item.copy(name = name(port).copy(text = port.getText + "." + item.name.text))
+
+  private def incoming(i: VowParser.IncomingContext): Source.Pattern =
+    qualified(i.getStart, pattern(i.pattern()))
+
+  private def handler(h: VowParser.HandlerContext): Source.Handler =
+    val tests = h.condition().asScala.toList.map: c =>
+      Source.Test(name(c.left.getStart), name(c.OP().getSymbol), name(c.right.getStart))
+    Source.Handler(
+      incoming(h.incoming()),
+      tests,
+      result(h.main),
+      Option(h.other).map(result),
+      h.kind.getText == "expect"
+    )
+
+  private def result(r: VowParser.ResultContext): Source.Action =
+    Option(r.move()).fold[Source.Action](Source.Action.Reject(name(r.NAME().getSymbol)))(move)
+
+  private def move(m: VowParser.MoveContext): Source.Action =
+    val requests =
+      m.effect().asScala.toList.map(e => qualified(e.NAME().getSymbol, value(e.value())))
+    Source.Action.Move(value(m.value()), requests)
+
+  private def value(v: VowParser.ValueContext): Source.Pattern =
+    val entries = v.argument().asScala.toList.map: a =>
+      name(a.getStart) -> name(Option(a.atom()).fold(a.getStart)(_.getStart))
+    Source.Pattern(name(v.getStart), entries)

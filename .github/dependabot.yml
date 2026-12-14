@@ -11,15 +11,3 @@ updates:
       actions:
         patterns:
           - "*"
-
-  - package-ecosystem: npm
-    directory: "/docs"
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 3
-    cooldown:
-      default-days: 7
-    groups:
-      docs-npm:
-        patterns:
-          - "*"

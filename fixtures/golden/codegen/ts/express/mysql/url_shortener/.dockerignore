@@ -1,9 +1,0 @@
-.git
-.github
-*.md
-node_modules
-dist
-tests
-.env
-.env.*
-*.env
