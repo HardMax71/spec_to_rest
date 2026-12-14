@@ -421,6 +421,7 @@ Each property applies to a specific target kind.
   type={{
     http_method: { type: 'enum', description: 'GET, POST, PUT, PATCH or DELETE.' },
     upload: { type: 'string', description: 'Bind an input to a file part with one allowed media type.' },
+    async: { type: 'Bool', description: 'Queue an authenticated create and return a job ID. Off by default.' },
     webhook: { type: 'Bool', description: 'Let callers subscribe to events from their own authenticated creates.' },
     idempotency_key: { type: 'Bool', description: 'Accept a retry key on a supported authenticated create or delete. Off by default.' },
     http_path: { type: 'string', description: 'Start with a slash. Each {param} must name an input.' },
@@ -470,6 +471,53 @@ Use the types shown directly. Upload fields do not accept aliases.
 Ordinary fields must be required `String`, `Int` or `Bool` values.
 Omit defaults, sensitive fields, preconditions and idempotency keys on this
 operation. Other operations continue to accept JSON.
+
+### Queueing a create
+
+A library imports a batch of loans. The client can submit a loan, keep its
+receipt and check back without holding the original connection open. Add
+this rule to the `conventions` block.
+
+```text
+CreateLoan.async = true
+```
+
+The [loan example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/async_loans.spec)
+accepts a JSON body at `POST /loans`. Authenticate with a JWT and include
+one `Idempotency-Key` containing 1 to 128 visible ASCII characters without
+spaces. The service commits the job before returning [202 Accepted](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.3.3).
+Save the `job_id` and follow the relative URI in `Location` with the same
+caller's credentials.
+
+| Poll result | What the client can conclude |
+| --- | --- |
+| `pending` | The request is durable. No business effect is visible yet. |
+| `succeeded` | The write and its result committed together. The postconditions apply to this transition. |
+| `failed` | The attempted write rolled back. Submit a corrected request with a fresh key. |
+
+Polling returns 200 with the status and a `result` that is null until success.
+An unknown job or a different issuer or subject gets 404. Missing or invalid
+credentials get 401. Retry a lost submission with the original key. The same
+caller, operation and validated body get the original receipt, including after
+failure. Changing the body returns 409. This key lasts as long as the job row.
+
+FastAPI supports this mode on PostgreSQL and on [SQLite 3.35 or later](https://www.sqlite.org/lang_returning.html).
+Run the migration and enable the server's [lifespan events](https://fastapi.tiangolo.com/advanced/events/).
+Each server process starts a worker. It claims a pending row for 60 seconds,
+commits the claim and then starts the create. An interruption leaves the
+job pending. Another worker can take over when the claim expires. The
+database rejects the old worker's result and rolls back its write if the
+job has changed hands. A rejected create leaves a failed receipt.
+
+SQLite serializes writers. The worker holds its write lock while flushing
+one direct create and recording the outcome. Keep this transaction short.
+Use PostgreSQL when submissions must proceed during a slow write.
+
+Use a direct POST create with a database-generated ID, one JWT bearer scheme
+and a non-sensitive body. Omit preconditions, success status overrides and
+`idempotency_key` on this operation. The queue retains the request until
+completion and the successful reply until you remove the row. Protect the
+queue as application data. Removing completed rows ends replay protection.
 
 ### Notifying a receiver after a write
 

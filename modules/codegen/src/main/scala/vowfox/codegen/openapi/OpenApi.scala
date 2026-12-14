@@ -323,6 +323,9 @@ object Paths:
         val operation = buildOperation(op, entity, ctx)
         val existing  = paths.getOrElse(op.endpoint.path, PathItemObject())
         paths(op.endpoint.path) = setMethod(existing, op.endpoint.method, operation)
+        if op.asyncJob then
+          paths(vowfox.convention.AsyncJobs.path(op.handlerName)) =
+            PathItemObject(get = Some(pollOperation(op, entity)))
         if op.webhook then
           paths(vowfox.convention.Webhooks.path(op.handlerName)) = subscriptionRoutes(op)
     val scalarFields = ScalarOps.stateFields(profiled)
@@ -559,11 +562,12 @@ object Paths:
       ctx: BuildContext
   ): OperationObject =
     val routeKind = OperationContext.from(op, entity).initialRouteKind
-    val keyHeader = Option.when(op.idempotencyKey)(ParameterObject(
+    val keyHeader = Option.when(op.idempotencyKey || op.asyncJob)(ParameterObject(
       "Idempotency-Key",
       "header",
-      false,
-      Some("Retry the same request for up to 24 hours within this operation and JWT subject."),
+      op.asyncJob,
+      Some(if op.asyncJob then "Replay a submission within this operation and JWT subject."
+      else "Retry the same request for up to 24 hours within this operation and JWT subject."),
       SchemaObject(
         `type` = Some(List("string")),
         minLength = Some(1),
@@ -788,13 +792,14 @@ object Paths:
     val status    = op.endpoint.successStatus.toString
     val success   = buildSuccessResponse(op, entity, routeKind)
     val responses = collection.mutable.LinkedHashMap.empty[String, ResponseObject]
-    responses(status) = success
+    if op.asyncJob then responses("202") = acceptedJob
+    else responses(status) = success
     if op.uploads.nonEmpty then
       responses("400") = errorResponseRef("Invalid multipart body")
       responses("413") = errorResponseRef("Upload too large")
       responses("415") = errorResponseRef("Unsupported media type")
     if op.webhook then responses("401") = errorResponseRef("Missing or invalid identity")
-    if op.idempotencyKey then
+    if op.idempotencyKey || op.asyncJob then
       responses("400") = errorResponseRef("Duplicate Idempotency-Key")
       responses("401") = errorResponseRef("Missing or invalid caller identity")
       responses("409") = errorResponseRef("Key reused with different input")
@@ -817,6 +822,54 @@ object Paths:
       responses(guards.conflict.toString) = errorResponseRef("Precondition failed")
 
     responses.toMap
+
+  private def jobIdSchema: SchemaObject =
+    SchemaObject(`type` = Some(List("string")), format = Some("uuid"))
+
+  private def acceptedJob: ResponseObject =
+    val body = SchemaObject(
+      `type` = Some(List("object")),
+      required = Some(List("job_id")),
+      properties = Some(Map("job_id" -> jobIdSchema))
+    )
+    val location = HeaderObject(
+      Some("Relative polling URI"),
+      SchemaObject(`type` = Some(List("string")), format = Some("uri-reference"))
+    )
+    jsonResponse("Accepted for processing", body).copy(headers = Some(Map("Location" -> location)))
+
+  private def pollOperation(op: ProfiledOperation, entity: ProfiledEntity): OperationObject =
+    val status = SchemaObject(
+      `type` = Some(List("string")),
+      enum_ = Some(List("pending", "succeeded", "failed"))
+    )
+    val result = SchemaObject(anyOf =
+      Some(List(
+        SchemaObject(ref = Some(s"#/components/schemas/${entity.readSchemaName}")),
+        SchemaObject(`type` = Some(List("null")))
+      ))
+    )
+    val body = SchemaObject(
+      `type` = Some(List("object")),
+      required = Some(List("job_id", "status")),
+      properties = Some(Map("job_id" -> jobIdSchema, "status" -> status, "result" -> result))
+    )
+    OperationObject(
+      operationId = s"poll_${op.handlerName}",
+      summary = Some(s"Poll ${op.operationName}"),
+      description = Some(
+        "A successful result reflects the committed write. Pending and failed jobs have no result."
+      ),
+      tags = List(Naming.toSnakeCase(entity.entityName)),
+      parameters = Some(List(ParameterObject("job_id", "path", true, None, jobIdSchema))),
+      requestBody = None,
+      responses = Map(
+        "200" -> jsonResponse("Current job state", body),
+        "401" -> errorResponseRef("Missing or invalid identity"),
+        "404" -> errorResponseRef("Job not found")
+      ),
+      security = operationSecurity(op)
+    )
 
   private def buildSuccessResponse(
       op: ProfiledOperation,

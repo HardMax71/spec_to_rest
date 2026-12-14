@@ -153,9 +153,7 @@ class {{entity.entityName}}Service:
 {{/each}}
         )
         self._session.add(row)
-{{#if this.subscriptionPath}}
-        await self._session.flush()
-{{else if this.idempotencyKey}}
+{{#if this.callerTransaction}}
         await self._session.flush()
 {{else}}
         # Commit before responding: the teardown commit can land after the

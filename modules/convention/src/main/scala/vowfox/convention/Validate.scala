@@ -47,6 +47,7 @@ object Validate:
   private val Registry: List[ConventionProperty] = List(
     ConventionProperty("http_method", Set(ConventionTarget.Operation), false),
     ConventionProperty(UploadBinding.property, Set(ConventionTarget.Operation), true),
+    ConventionProperty(AsyncJobs.property, Set(ConventionTarget.Operation), false),
     ConventionProperty(Webhooks.property, Set(ConventionTarget.Operation), false),
     ConventionProperty(Idempotency.property, Set(ConventionTarget.Operation), false),
     ConventionProperty("http_path", Set(ConventionTarget.Operation), false),
@@ -282,7 +283,9 @@ object Validate:
               if prop.qualifierIsIdentity && cvrQualifier(rule).isEmpty then
                 err(rule, qualifierMissingMsg(rule), diagnostics)
               // IR-context checks (need the full service IR — can't be parser-time).
-              if Set(Idempotency.property, Webhooks.property)(propName) && cvrQualifier(rule).isDefined
+              if Set(Idempotency.property, AsyncJobs.property, Webhooks.property)(
+                  propName
+                ) && cvrQualifier(rule).isDefined
               then
                 err(
                   rule,

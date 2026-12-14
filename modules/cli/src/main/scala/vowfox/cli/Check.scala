@@ -38,6 +38,7 @@ object Check:
       Some(vowfox.ir.RelationClosure.unsupported)
     else if vowfox.convention.Idempotency.operations(ir).nonEmpty ||
       vowfox.convention.UploadBinding.bindings(ir).nonEmpty ||
+      vowfox.convention.AsyncJobs.operations(ir).nonEmpty ||
       vowfox.convention.Webhooks.operations(ir).nonEmpty
     then
       val service = vowfox.profile.Annotate.buildProfiledService(ir, target)
