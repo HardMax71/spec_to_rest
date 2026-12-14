@@ -104,6 +104,7 @@ final private case class EnrichedOperation(
     routeThroughKernel: Boolean,
     jobPath: Option[String],
     idempotencyKey: Boolean,
+    uploads: List[vowfox.convention.UploadBinding],
     kind: String,
     method: String,
     path: String,
@@ -162,6 +163,19 @@ final private case class ServiceTemplateImports(
 
 final private case class CandidateConstView(name: String, charset: String)
 
+// Multipart applications require Python 3.11. Older targets use timezone.utc.
+final private[python] case class UtcImports(
+    name: String,
+    value: String,
+    withDatetime: String,
+    withDate: String
+)
+
+private[python] object UtcImports:
+  def apply(modern: Boolean): UtcImports =
+    if modern then UtcImports("UTC", "UTC", "UTC, datetime", "UTC, date, datetime")
+    else UtcImports("timezone", "timezone.utc", "datetime, timezone", "date, datetime, timezone")
+
 @SuppressWarnings(Array("org.wartremover.warts.Var"))
 object EmitPython:
 
@@ -177,6 +191,7 @@ object EmitPython:
   def emit(profiled: ProfiledService, opts: EmitOptions = EmitOptions()): List[EmittedFile] =
     val emittedRoutes = EmitShared.Routes(opts)
     val ctx           = RenderContext.buildRenderContext(profiled, opts.dafnyKernel)
+    val utc           = UtcImports(ctx.needsUploads)
     val engine        = new TemplateEngine
     val typeLookup    = EmitShared.aliasResolvedDomainLookup(profiled, Some(t => s"$t | None"))
     val bridgePlan    = StateBridge.plan(profiled)
@@ -195,6 +210,7 @@ object EmitPython:
     files += EmittedFile("app/config.py", engine.renderAny(templates.config, ctx))
     files += EmittedFile("app/security.py", SecurityPython.emit(profiled))
     files += EmittedFile("app/database.py", engine.renderAny(templates.database, ctx))
+    if ctx.needsUploads then files += EmittedFile("app/uploads.py", templates.uploads)
     if ctx.hasJobs then files += EmittedFile("app/jobs.py", templates.jobs)
     if profiled.operations.exists(_.idempotencyKey) then
       files += EmittedFile("app/idempotency.py", templates.idempotency)
@@ -247,7 +263,7 @@ object EmitPython:
         .sortWith((a, b) => EmitShared.byPathSpecificity(a.path, b.path))
       entityOps.filter(_.routeThroughKernel).foreach(op => emittedRoutes.record(op.operationName))
 
-      val imports       = collectEntityImports(entity, dialect)
+      val imports       = collectEntityImports(entity, dialect, utc)
       val routerImports = collectRouterImports(entity, entityOps)
       val serviceImports =
         collectServiceImports(entity, entityOps, opts.dafnyKernel.exists(_.usesClock))
@@ -290,13 +306,14 @@ object EmitPython:
           customRequestSchemas,
           nonIdFieldViews,
           enumAliasDefs.nonEmpty,
-          readDates.nonEmpty
+          readDates.nonEmpty,
+          utc
         )
       val needsSecretStr =
         nonIdFields.exists(f => SensitiveFields.isSensitive(f.columnName)) ||
           customRequestSchemas.exists(_.fields.exists(_.validationType.startsWith("SecretStr")))
 
-      val base = entityScope(ctx, entity, table, entityOps)
+      val base = entityScope(ctx, entity, table, entityOps) + ("utc" -> utc)
       val modelCtx = base +
         ("dateColumns"       -> dateColumns) +
         ("awareTimestamps"   -> (dialect.id == "postgres")) +
@@ -418,7 +435,7 @@ object EmitPython:
         "app/services/_dafny_adapter.py",
         engine.renderAny(
           templates.dafnyAdapter,
-          Map("configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl))
+          Map("configuredBaseUrl" -> bridgePlan.toOption.exists(_.configuredBaseUrl), "utc" -> utc)
         )
       )
       files += EmittedFile(
@@ -910,6 +927,7 @@ object EmitPython:
       routeThroughKernel = dafnyMethodFinal.isDefined,
       jobPath = Option.when(op.asyncJob)(vowfox.convention.AsyncJobs.path(op.handlerName)),
       idempotencyKey = op.idempotencyKey,
+      uploads = op.uploads,
       kind = kindName,
       method = method,
       path = endpoint.path,
@@ -1040,7 +1058,11 @@ object EmitPython:
       )
     )
 
-  private def collectEntityImports(entity: ProfiledEntity, dialect: Dialect): EntityImports =
+  private def collectEntityImports(
+      entity: ProfiledEntity,
+      dialect: Dialect,
+      utc: UtcImports
+  ): EntityImports =
     val sqlSet         = mutable.Set.empty[String]
     val pgSet          = mutable.Set.empty[String]
     val stdlibByModule = mutable.Map.empty[String, mutable.Set[String]]
@@ -1052,7 +1074,7 @@ object EmitPython:
       else sqlSet += colType
       mergeStdlibImport(stdlibByModule, field.domainType)
     if stdlibByModule.get("datetime").exists(_.contains("datetime")) then
-      stdlibByModule("datetime") += "timezone"
+      stdlibByModule("datetime") += utc.name
     EntityImports(
       // ruff's isort profile orders all-caps names (JSON) before mixed-case
       // ones within a from-import.
@@ -1066,7 +1088,8 @@ object EmitPython:
       customRequestSchemas: List[CustomRequestSchema],
       entityFieldViews: List[SchemaFieldView],
       hasEnumAliases: Boolean,
-      timestampResponse: Boolean
+      timestampResponse: Boolean,
+      utc: UtcImports
   ): List[StdlibImport] =
     val stdlibByModule = mutable.Map.empty[String, mutable.Set[String]]
     for field <- entity.fields do mergeStdlibImport(stdlibByModule, field.domainType)
@@ -1075,7 +1098,7 @@ object EmitPython:
     if allViews.exists(_.validationType.startsWith("Annotated[")) then
       stdlibByModule.getOrElseUpdate("typing", mutable.Set.empty) += "Annotated"
     if timestampResponse then
-      stdlibByModule.getOrElseUpdate("datetime", mutable.Set.empty) += "timezone"
+      stdlibByModule.getOrElseUpdate("datetime", mutable.Set.empty) += utc.name
     if hasEnumAliases then
       val existing = stdlibByModule.getOrElseUpdate("typing", mutable.Set.empty)
       existing += "Literal"
@@ -1119,8 +1142,9 @@ object EmitPython:
           i.module -> s"from ${i.module} import ${i.names.mkString(", ")}"
         )).sortBy(_._1).map(_._2)
 
-    val jobs  = operations.exists(_.jobPath.isDefined)
-    val keyed = operations.exists(_.idempotencyKey)
+    val multipart = operations.exists(_.uploads.nonEmpty)
+    val jobs      = operations.exists(_.jobPath.isDefined)
+    val keyed     = operations.exists(_.idempotencyKey)
     val fastapiNames = List(
       Some("APIRouter"),
       Option.when(operations.nonEmpty)("Depends"),
@@ -1129,7 +1153,7 @@ object EmitPython:
       ))("HTTPException"),
       Option.when(keyed || jobs)("Header"),
       Option.when(needsAnnotated)("Path"),
-      Option.when(keyed || jobs)("Request"),
+      Option.when(keyed || jobs || multipart)("Request"),
       Option.when(jobs || kinds.contains("delete"))("Response")
     ).flatten
     val thirdParty =
@@ -1162,7 +1186,8 @@ object EmitPython:
           .when(operations.nonEmpty)(
             s"from app.services.$snake import ${entity.entityName}Service"
           )
-          .toList
+          .toList :::
+        Option.when(multipart)("from app.uploads import Uploads").toList
 
     List(stdlib, thirdParty, firstParty)
       .filter(_.nonEmpty)

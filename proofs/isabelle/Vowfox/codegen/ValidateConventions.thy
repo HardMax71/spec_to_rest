@@ -152,6 +152,7 @@ where
       else if prop = STR ''db_timestamps''       then parseBoolPv e
       else if prop = STR ''async''               then parseBoolPv e
       else if prop = STR ''idempotency_key''     then parseBoolPv e
+      else if prop = STR ''upload''              then parseNonEmptyStringPv e
       else if prop = STR ''plural''              then parseNonEmptyStringPv e
       else if prop = STR ''partial_index''       then parseNonEmptyStringPv e
       else if prop = STR ''test_strategy''       then parseTestStrategyPv e

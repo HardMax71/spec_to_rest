@@ -46,6 +46,7 @@ object Validate:
 
   private val Registry: List[ConventionProperty] = List(
     ConventionProperty("http_method", Set(ConventionTarget.Operation), false),
+    ConventionProperty(UploadBinding.property, Set(ConventionTarget.Operation), true),
     ConventionProperty(AsyncJobs.property, Set(ConventionTarget.Operation), false),
     ConventionProperty(Idempotency.property, Set(ConventionTarget.Operation), false),
     ConventionProperty("http_path", Set(ConventionTarget.Operation), false),
@@ -289,6 +290,7 @@ object Validate:
                   diagnostics
                 )
               GuardStatus.error(rule).foreach(msg => err(rule, msg, diagnostics))
+              UploadBinding.error(rule, ir).foreach(message => err(rule, message, diagnostics))
               validateIrContext(rule, ir, diagnostics)
 
         detectEntityFieldCollisions(rules, ir, diagnostics)

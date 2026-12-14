@@ -478,8 +478,13 @@ object Behavioral:
     else
       val overrides = TestStrategyOverrides.from(ir)
       val pairs = params.map: p =>
-        val ctx  = StrategyCtx.OperationInput(pop.operationName, p.name)
-        val expr = Strategies.expressionFor(p.typeExpr, ir, ctx, overrides)
+        val ctx = StrategyCtx.OperationInput(pop.operationName, p.name)
+        val expr = TestFormat.inputStrategy(pop, p.name, overrides)(Strategies.expressionFor(
+          p.typeExpr,
+          ir,
+          ctx,
+          overrides
+        ))
         (p.name, expr)
       val firstSkip = pairs.collectFirst { case (n, StrategyExpr.Skip(r)) => s"input '$n': $r" }
       firstSkip match
