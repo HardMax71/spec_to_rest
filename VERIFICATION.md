@@ -32,6 +32,11 @@ The [test generator](modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks t
 
 The test calls the public constructors and checks that they preserve the sampled values. It then calls the compiled `decide` function and compares the entire result, including the next state, the order and arguments of every outgoing request, and the rejection reason. A regression test deliberately swaps two requests in generated code and verifies that the suite reports the mismatch.
 
+The [migration test generator](modules/kernel/src/main/scala/vow/ScalaMigrationChecks.scala) records expected values with the reference evaluator before the converter is compiled. It exercises the converter in two ways.
+
+- **Direct conversions** check two case keys and every old state, event and request alternative. Start with low bounds and one symbolic identity per key type. Change one field at a time to its high bound or a second identity. Include distinct records from the old inputs and outcomes as well. This catches a swapped field in a queued request even if no current rule emits that request.
+- **Decision replays** pass old states and events through the compiled converter, then call the new decision. The expected answer comes from running the old decision in the reference evaluator and translating its outcome there. Replay all comparison inputs and one input per skipped default pair. A failed conversion stops the run, so a failed state conversion cannot become a fresh case.
+
 This comparison can catch mistakes in code generation that checking the source alone would miss. Both paths share the resolved program, so a mistake in resolution can affect both. Keep independently written examples and expectations. A passing run establishes agreement on the tested inputs. It cannot certify arbitrary edits to the target or recover an unstated business requirement.
 
 ## Comparing releases

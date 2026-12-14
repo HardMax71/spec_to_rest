@@ -2,7 +2,7 @@
 
 When a policy changes, what happens to cases already in progress? Describe the states, events and expected outcomes of a business process. The compiler checks the rules and shows concrete cases where two versions disagree.
 
-Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module for your application.
+Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module with matching tests.
 
 **Edition 1 is a working preview.** The compiler runs locally and checks one decision at a time. Your application stores each case, accepts events and delivers the requests a decision returns. [What the checks cover](VERIFICATION.md)
 
@@ -51,7 +51,23 @@ loans=examples/loans
 
 `PRESERVED` means an old event still produces the same decision after translating the records. Try changing just the migration to `renewals = 1`. The two programs still pass individually, but opening a loan now gives different results depending on when the upgrade happens. The compiler shows both outcomes and refuses to write the converter.
 
-Compile the generated `LoanDecision.scala` and `LoanMigrationV1ToV2.scala` together. [LoanDemo](examples/loans/LoanDemo.scala) shows how to translate stored values and process a return. Your application controls when records are read, converted and saved. [Migration rules and limits](LANGUAGE.md#migrations)
+Each generation command writes its tests alongside the code. To check the compiled converter, build the migration tests with the converter and the new decision.
+
+```sh
+scala-cli --power package --native --native-version 0.5.10 \
+  --scala 3.6.3 --server=false --jvm system \
+  out/LoanDecision.scala out/LoanMigrationV1ToV2.scala \
+  out/LoanMigrationV1ToV2Checks.scala -o out/check-loans
+./out/check-loans
+```
+
+```text
+OK Library.Loans.Loan v1 -> v2 | 30 migration tests passed
+```
+
+The tests check the translated records directly, including requests already waiting for delivery. They also feed translated inputs to the compiled decision and compare the results with the old rules.
+
+For the application, compile `LoanDecision.scala` and `LoanMigrationV1ToV2.scala` together. [LoanDemo](examples/loans/LoanDemo.scala) shows how to translate stored values and process a return. Your application controls when records are read, converted and saved. [Migration rules and limits](LANGUAGE.md#migrations)
 
 ## Run a test application
 
@@ -79,17 +95,16 @@ Commit(Sent(12500),List(Customer_Quote(12500,1)))
 
 The caller supplies yesterday's pending reservation, observes a timeout, rejects a stale reply and handles the matching confirmation. The result asks the host to send the original 12,500-cent quote. No customer has been contacted.
 
-The standalone `vow` executable needs no JVM, Scala toolchain or external solver. Generated code uses only the Scala standard library. Keep generated files in a dedicated output directory. Successful builds replace the module of the same name. Failed checks leave earlier files in place.
+The standalone `vow` executable needs no JVM, Scala toolchain or external solver. Generated code uses only the Scala standard library. Keep generated files in a dedicated output directory. Successful builds replace the module and its matching test file. Failed checks leave earlier files in place.
 
 ## Check the compiled decision
 
 The [returns rule](examples/refunds.vow) sends a refund to review when the amount equals the limit. Would the compiled code still do that if a comparison changed from `<` to `<=`?
 
-`emit-tests` writes a Scala test file using expected results from the reference evaluator. Compile it alongside the decision you want to test. No hand-written caller is required.
+A checked build writes `RefundDecisionChecks.scala` alongside `RefundDecision.scala` using expected results from the reference evaluator. Compile it alongside the decision you want to test. No hand-written caller is required.
 
 ```sh
 ./vow build examples/refunds.vow
-./vow emit-tests examples/refunds.vow
 scala-cli --power package --native --native-version 0.5.10 \
   --scala 3.6.3 --server=false --jvm system \
   out/RefundDecision.scala out/RefundDecisionChecks.scala -o out/check-refunds

@@ -1,10 +1,13 @@
 package vow
 
 private[vow] object ScalaMigration:
+  def moduleName(mapping: Migration): String =
+    s"${mapping.old.process}MigrationV${mapping.old.version}ToV${mapping.next.version}"
+
   def emit(mapping: Migration): ScalaTarget.Module =
     val old      = mapping.old
     val next     = mapping.next
-    val name     = s"${old.process}MigrationV${old.version}ToV${next.version}"
+    val name     = moduleName(mapping)
     val target   = next.process + "Decision"
     val names    = new ScalaTarget.Names(next.schema, target)
     val key      = old.schema.key

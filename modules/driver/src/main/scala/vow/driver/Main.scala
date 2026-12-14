@@ -32,15 +32,15 @@ object Main extends IOApp:
           file.fold(Driver.diff(a, b, limit))(path => Driver.migrate(a, b, limit, path, None))
       }
       val migrate =
-        Opts.subcommand("emit-migration", "Check a migration and generate a Scala 3 converter.") {
+        Opts.subcommand("emit-migration", "Generate a verified Scala 3 converter and its tests.") {
           (old, current, budget, Opts.argument[String]("file.migration"), output).mapN:
             (a, b, limit, file, folder) => Driver.migrate(a, b, limit, file, Some(folder))
         }
-      val build = Opts.subcommand("build", "Generate a Scala 3 decision module.") {
+      val build = Opts.subcommand("build", "Generate a Scala 3 decision module and its tests.") {
         (source, budget, output, experiment).mapN(Driver.build)
       }
       val tests =
-        Opts.subcommand("emit-tests", "Generate standalone Scala checks for a decision module.") {
+        Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
       check.orElse(diff).orElse(build).orElse(tests).orElse(migrate)

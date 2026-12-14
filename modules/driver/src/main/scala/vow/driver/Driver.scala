@@ -87,47 +87,68 @@ object Driver:
         case Left(error) => IO.pure(error)
         case Right(verified) =>
           val report = verified.report
-          val output = destination.flatMap(folder => verified.converter.map(folder -> _))
-          output match
+          destination match
             case None => IO.pure(Response(if report.broken then 1 else 0, report.render))
-            case Some((folder, module)) =>
-              publish(folder, module).map(file => Response(0, s"${report.render}\nBUILT $file"))
+            case Some(folder) =>
+              verified.generate(budget) match
+                case Left(problem) => IO.pure(file.failure(List(problem)))
+                case Right(None)   => IO.pure(Response(1, report.render))
+                case Right(Some(generated)) =>
+                  publish(folder, generated.files, "BUILT", List(report.render))
 
   enum Artifact(val status: String) derives CanEqual:
     case Decision     extends Artifact("BUILT")
     case Experimental extends Artifact("EXPERIMENTAL")
     case Tests        extends Artifact("GENERATED")
 
-    def emit(checked: Verify.Checked, budget: Int): Either[List[Problem], ScalaTarget.Module] =
+    def emit(
+        checked: Verify.Checked,
+        budget: Int
+    ): Either[List[Problem], List[ScalaTarget.Module]] =
       this match
-        case Tests        => ScalaChecks.emit(checked, budget)
-        case Decision     => ScalaTarget.emit(checked, experimental = false)
-        case Experimental => ScalaTarget.emit(checked, experimental = true)
+        case Tests        => ScalaChecks.emit(checked, budget).map(List(_))
+        case Decision     => ScalaTarget.build(checked, budget).map(_.files)
+        case Experimental => ScalaTarget.emit(checked, experimental = true).map(List(_))
 
   def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =
     read(path).flatMap: input =>
       val result =
         for
           checked <- input.checked(budget)
-          module  <- artifact.emit(checked, budget).leftMap(input.failure)
-        yield (checked, module)
+          modules <- artifact.emit(checked, budget).leftMap(input.failure)
+        yield (checked, modules)
       result match
         case Left(error) => IO.pure(error)
-        case Right((checked, module)) =>
-          publish(output, module).map: destination =>
-            val remaining = checked.unresolved.map(_.message)
-            Response(0, (s"${artifact.status} $destination" :: remaining).mkString("\n"))
+        case Right((checked, modules)) =>
+          publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
 
-  private def publish(output: String, module: ScalaTarget.Module): IO[Path] =
-    val allocate = IO.blocking:
-      val folder = Files.createDirectories(Path.of(output))
-      Files.createTempFile(folder, ".vow-", ".part")
-    Resource.make(allocate)(f => IO.blocking(Files.deleteIfExists(f)).void).use: tmp =>
-      IO.blocking:
-        val _ = Files.writeString(tmp, module.source, StandardCharsets.UTF_8)
-        Files.move(
-          tmp,
-          tmp.resolveSibling(module.filename),
-          StandardCopyOption.ATOMIC_MOVE,
-          StandardCopyOption.REPLACE_EXISTING
-        )
+  private def publish(
+      output: String,
+      modules: List[ScalaTarget.Module],
+      status: String,
+      before: List[String],
+      after: List[String] = Nil
+  ): IO[Response] =
+    IO.blocking(Files.createDirectories(Path.of(output))).flatMap: folder =>
+      val files = modules.map(module => folder.resolve(module.filename) -> module.source)
+      def stage(file: (Path, String)): Resource[IO, (Path, Path)] =
+        val allocate = IO.blocking(Files.createTempFile(folder, ".vow-", ".part"))
+        Resource.make(allocate)(f => IO.blocking(Files.deleteIfExists(f)).void).evalMap: tmp =>
+          IO.blocking:
+            val _ = Files.writeString(tmp, file._2, StandardCharsets.UTF_8)
+            tmp -> file._1
+
+      files.traverse(stage).use: staged =>
+        IO.blocking:
+          staged.find(pair => Files.isDirectory(pair._2)) match
+            case Some((_, path)) => Response(4, s"V004: Output path is a directory: $path")
+            case None =>
+              val written = staged.map: (tmp, dest) =>
+                val file = Files.move(
+                  tmp,
+                  dest,
+                  StandardCopyOption.ATOMIC_MOVE,
+                  StandardCopyOption.REPLACE_EXISTING
+                )
+                s"$status $file"
+              Response(0, (before ++ written ++ after).mkString("\n"))

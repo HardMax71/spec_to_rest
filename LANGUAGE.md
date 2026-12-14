@@ -52,10 +52,10 @@ An `expect` clause uses the same patterns and guard syntax. For **every** matchi
 | `vow check file.vow` | Parse, resolve types, check handlers and verify expectations. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
-| `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter if it passes. |
-| `vow build file.vow [-o directory]` | Write one Scala 3 source file in `out` or the given directory. The long option is `--out`. |
-| `vow build file.vow --experimental` | Generate a separately named experimental module. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
-| `vow emit-tests file.vow [-o directory]` | Write a separate Scala test file for a fully checked process. It leaves the decision module untouched. |
+| `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
+| `vow build file.vow [-o directory]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. |
+| `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
+| `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
 
 Every command accepts `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. The budget counts cases, not seconds.
 
@@ -107,15 +107,22 @@ The converter performs no I/O. The host must preserve case identity, pending req
 
 ## Generating tests
 
-For `process Refund`, `emit-tests` writes `RefundDecisionChecks.scala` in the same Scala package as `RefundDecision`. Compile both files and run the test object's `main` method, or call `RefundDecisionChecks.verify()` from a test suite. [Run the complete example](README.md#check-the-compiled-decision).
+Each checked build writes two files. Compile the test file with the code it exercises and run its `main` method, or call `verify()` from your own test runner. Keep the `Checks.scala` files out of the application.
 
-The command only generates tests. Running them checks the version and verification label before comparing decisions. A mismatch fails the run. Use a separate output directory per version to keep older modules and their checks together.
+| Command | Application file | Test file |
+| --- | --- | --- |
+| [Build the refund decision](README.md#check-the-compiled-decision) | `RefundDecision.scala` | `RefundDecisionChecks.scala` |
+| [Generate the loan converter](README.md#upgrade-cases-already-in-progress) | `LoanMigrationV1ToV2.scala` | `LoanMigrationV1ToV2Checks.scala` |
 
-The test budget includes all representative inputs from `check` and one input for every state and event pair handled solely by the default rejection. If these extra inputs exceed the budget, `V206` reports the required total. Generation stops without replacing an earlier test file.
+The migration suite also needs the new `LoanDecision.scala`. It checks both version numbers, verifies the converted records and replays old decisions. All suites check the target decision's version and verification label. A mismatch fails the run. Use a separate output directory per version.
+
+The decision test budget includes all representative inputs from `check` and one input per state and event pair handled solely by the default rejection. Migration tests count the inputs from the comparison, one replay per skipped default pair, two case keys and each distinct record tested directly. See [how records are chosen](VERIFICATION.md#checking-generated-code).
+
+If generation exceeds `--budget`, the command reports `V206` with exit status 3 and leaves earlier files in place. The compiler stages both files before replacing either one. Each replacement is atomic individually. After an interrupted write, rerun the command before using the pair.
 
 ## Calling a decision from Scala
 
-The freight example generates a single object. Each constructor returns `Some` for a valid value and `None` for an empty key or an out-of-range number.
+The freight decision lives in `QuoteDecision`. Each constructor returns `Some` for a valid value and `None` for an empty key or an out-of-range number.
 
 ```scala
 import vow.generated.Freight.Desk.QuoteDecision

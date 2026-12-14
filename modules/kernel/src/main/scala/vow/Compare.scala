@@ -64,12 +64,7 @@ object Compare:
   private[vow] def migrated(mapping: Migration, budget: Int): Either[Problem, Report] =
     compare(mapping.old, mapping.next, budget, Some(mapping))
 
-  private def compare(
-      old: Plan,
-      next: Plan,
-      budget: Int,
-      migration: Option[Migration]
-  ): Either[Problem, Report] =
+  private[vow] def inputs(old: Plan, next: Plan, migration: Option[Migration]): Examples.Inputs =
     val pivots = (Examples.pivots(old) ++ Examples.pivots(next) ++ migration.toList.flatMap(
       _.constants
     )).distinct.sorted
@@ -78,7 +73,15 @@ object Compare:
       else
         val current = migration.fold(next.rules.map(_.route))(_.priorRoutes)
         (old.rules.map(_.route) ++ current).distinct
-    val spaces = routes.sortBy(_.label).map(new Examples.Space(_, old.schema, pivots))
+    new Examples.Inputs(old.schema, routes.toSet, pivots)
+
+  private def compare(
+      old: Plan,
+      next: Plan,
+      budget: Int,
+      migration: Option[Migration]
+  ): Either[Problem, Report] =
+    val spaces = inputs(old, next, migration).spaces
     val total  = spaces.map(_.size).sum
     if total > budget then
       Left(next.module.error(

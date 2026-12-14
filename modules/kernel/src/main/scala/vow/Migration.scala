@@ -6,9 +6,16 @@ import vow.Resolve.Checked
 import vow.Source.Group
 
 object Migration:
-  final class Result private[Migration] (val report: Compare.Report, mapping: Migration):
+  final class Result private[Migration] (val report: Compare.Report, mapping: Migration, at: Name):
+    private val preserved = Option.unless(report.broken)(mapping)
+
     def converter: Option[ScalaTarget.Module] =
-      Option.unless(report.broken)(ScalaMigration.emit(mapping))
+      preserved.map(ScalaMigration.emit)
+
+    def generate(budget: Int): Either[Problem, Option[ScalaTarget.Generated]] =
+      preserved.traverse: verified =>
+        ScalaMigrationChecks.emit(verified, report.cases, at, budget).map: checks =>
+          ScalaTarget.Generated(ScalaMigration.emit(verified), checks)
 
   def check(
       old: Verify.Checked,
@@ -31,7 +38,7 @@ object Migration:
            )
       mapping <- new Builder(prior, current, spec).resolve.toEither.leftMap(_.toChain.toList)
       report  <- Compare.migrated(mapping, budget).leftMap(p => List(p.copy(at = spec.module.at)))
-    yield new Result(report, mapping)
+    yield new Result(report, mapping, spec.module)
 
   private def header(old: Plan, next: Plan, spec: Source.Migration): Checked[Unit] =
     def check(at: Name, valid: Boolean, message: String): Checked[Unit] =
@@ -169,7 +176,7 @@ final class Migration private (
   private def route(before: Route): Route =
     Route(before.state.map(s => states(s).shape), inputs(before.input).shape)
 
-  private def translate(record: Record, table: Map[Shape, Construct]): Record =
+  private[vow] def translate(record: Record, table: Map[Shape, Construct]): Record =
     Record.construct(table(record.shape), record.values)
 
   private[vow] def cell(before: Cell): Cell =

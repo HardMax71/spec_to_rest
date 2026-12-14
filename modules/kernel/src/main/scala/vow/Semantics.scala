@@ -85,6 +85,17 @@ private[vow] object Examples:
       ((left + 1) until right.min(left + 1 + width)).map(_.toInt)
     }.concat(cuts.map(_.toInt)).sorted.toVector
 
+  final class Inputs(schema: Schema, active: Set[Route], pivots: List[Int]):
+    val defaults: Long = (schema.states.size.toLong + 1) * schema.inputs.size - active.size
+
+    def spaces: List[Space] =
+      active.toList.sortBy(_.label).map(new Space(_, schema, pivots))
+
+    def testCases: Iterator[Cell] =
+      schema.routes.iterator.flatMap: route =>
+        val rows = new Space(route, schema, pivots).cells
+        if active(route) then rows else rows.take(1)
+
   final class Space(route: Route, schema: Schema, pivots: List[Int]):
     private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map: (name, count) =>
       val values = schema.domains(name) match

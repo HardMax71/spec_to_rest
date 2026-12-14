@@ -175,13 +175,14 @@ class MigrationTest extends CatsEffectSuite:
       val errors = result.fold(identity, _ => fail("skipped the combined input budget"))
       assertEquals(errors.map(_.code), List("V304"))
 
-  test("the CLI compares first, then emits only the converter"):
+  test("emit-migration writes the converter and its standalone checks together"):
     Samples.scratch.use: folder =>
       for
         diff <- Main.execute(List("diff", previous, current, "--migration", path))
         build <-
           Main.execute(List("emit-migration", previous, current, path, "-o", folder.toString))
         file     <- Samples.read(folder.resolve("LoanMigrationV1ToV2.scala").toString)
+        suite    <- Samples.read(folder.resolve("LoanMigrationV1ToV2Checks.scala").toString)
         decision <- IO.blocking(Files.exists(folder.resolve("LoanDecision.scala")))
       yield
         assertEquals(diff.status, 0, diff.ascii)
@@ -190,6 +191,44 @@ class MigrationTest extends CatsEffectSuite:
         assert(build.ascii.startsWith(diff.ascii + "\nBUILT "), build.ascii)
         assert(file.contains("object LoanMigrationV1ToV2:"))
         assert(!decision)
+        assert(suite.contains("object LoanMigrationV1ToV2Checks:"))
+        assert(suite.contains("30 migration tests passed"))
+        assertEquals(suite.linesIterator.count(_.startsWith("    replay(")), 14)
+        assert(suite.contains("U.request"))
+        assert(suite.contains("U.fromVersion != 1 || U.toVersion != 2"))
+        assert(suite.forall(c => c == '\n' || (c >= ' ' && c <= '~')))
+
+  test("tests for a process without sinks fit exactly at the budget and fail together below it"):
+    Samples.scratch.use: folder =>
+      val module = folder.resolve("CounterMigrationV1ToV2.scala")
+      val tests  = folder.resolve("CounterMigrationV1ToV2Checks.scala")
+      for
+        old       <- IO.blocking(Files.writeString(folder.resolve("a.vow"), model))
+        candidate <- IO.blocking(Files.writeString(folder.resolve("b.vow"), next))
+        spec      <- IO.blocking(Files.writeString(folder.resolve("upgrade.migration"), s"$header {}"))
+        args = List(
+                 "emit-migration",
+                 old.toString,
+                 candidate.toString,
+                 spec.toString,
+                 "-o",
+                 folder.toString,
+                 "--budget"
+               )
+        build  <- Main.execute(args :+ "13")
+        suite  <- Samples.read(tests.toString)
+        _      <- IO.blocking(Files.writeString(module, "old code"))
+        _      <- IO.blocking(Files.writeString(tests, "old checks"))
+        denied <- Main.execute(args :+ "12")
+        _      <- Samples.read(module.toString).assertEquals("old code")
+        _      <- Samples.read(tests.toString).assertEquals("old checks")
+      yield
+        assertEquals(build.status, 0, build.ascii)
+        assert(suite.contains("13 migration tests passed"), suite)
+        assert(!suite.contains("U.request"))
+        assertEquals(denied.status, 3, denied.ascii)
+        assert(denied.ascii.contains("upgrade.migration:1:"), denied.ascii)
+        assert(denied.ascii.contains("V206"), denied.ascii)
 
   test("unresolved verification never writes a module"):
     Samples.scratch.use: folder =>

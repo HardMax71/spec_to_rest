@@ -101,6 +101,7 @@ class CompilerTest extends CatsEffectSuite:
         assertEquals(trial.status, 0)
         assert(module.contains("EXPERIMENTAL"))
         assert(module.contains("V202"))
+        assert(!trial.ascii.contains("Checks.scala"))
 
   test("test emission includes fallback routes and preserves earlier checks on failure"):
     Samples.scratch.use: folder =>
@@ -122,13 +123,31 @@ class CompilerTest extends CatsEffectSuite:
         assertEquals(unknown.status, 3)
         assert(unknown.ascii.contains("V202"))
 
-  test("rebuilding a module produces identical bytes"):
+  test("a failed check file prevents replacement of the decision"):
     Samples.scratch.use: folder =>
-      val args = List("build", Samples.second, "-o", folder.toString)
-      val path = folder.resolve("QuoteDecision.scala").toString
+      val decision = folder.resolve("PairDecision.scala")
+      val tests    = folder.resolve("PairDecisionChecks.scala")
+      val args =
+        List("build", "modules/driver/src/test/resources/ordered.vow", "-o", folder.toString)
       for
-        _     <- Main.execute(args).map(_.status).assertEquals(0)
-        prior <- Samples.read(path)
-        _     <- Main.execute(args).map(_.status).assertEquals(0)
-        _     <- Samples.read(path).assertEquals(prior)
+        _      <- IO.blocking(Files.writeString(decision, "last build"))
+        _      <- IO.blocking(Files.createDirectory(tests))
+        denied <- Main.execute(args)
+        _      <- Samples.read(decision.toString).assertEquals("last build")
+      yield
+        assertEquals(denied.status, 4)
+        assert(denied.ascii.contains("PairDecisionChecks.scala"))
+
+  test("rebuilding a module and its tests produces identical bytes"):
+    Samples.scratch.use: folder =>
+      val args  = List("build", Samples.second, "-o", folder.toString)
+      val path  = folder.resolve("QuoteDecision.scala").toString
+      val tests = folder.resolve("QuoteDecisionChecks.scala").toString
+      for
+        _      <- Main.execute(args).map(_.status).assertEquals(0)
+        prior  <- Samples.read(path)
+        checks <- Samples.read(tests)
+        _      <- Main.execute(args).map(_.status).assertEquals(0)
+        _      <- Samples.read(path).assertEquals(prior)
+        _      <- Samples.read(tests).assertEquals(checks)
       yield ()

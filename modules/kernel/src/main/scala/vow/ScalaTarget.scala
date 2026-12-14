@@ -3,6 +3,16 @@ package vow
 object ScalaTarget:
   final case class Module(filename: String, source: String)
 
+  final case class Generated(code: Module, checks: Module):
+    def files: List[Module] =
+      List(code, checks)
+
+  def build(checked: Verify.Checked, budget: Int): Either[List[Problem], Generated] =
+    for
+      checks <- ScalaChecks.emit(checked, budget)
+      code   <- emit(checked, experimental = false)
+    yield Generated(code, checks)
+
   def emit(checked: Verify.Checked, experimental: Boolean): Either[List[Problem], Module] =
     if !experimental && !checked.proved then Left(checked.unresolved)
     else
