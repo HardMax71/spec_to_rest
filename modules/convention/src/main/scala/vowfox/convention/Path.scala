@@ -53,7 +53,8 @@ object Path:
       pathParams = pathParams.result(),
       queryParams = if isGet then other.result() else Nil,
       bodyParams = if isGet then Nil else other.result(),
-      successStatus = successStatus
+      successStatus = successStatus,
+      guards = GuardStatus.resolve(ir, op)
     )
 
   private def resolveMethod(

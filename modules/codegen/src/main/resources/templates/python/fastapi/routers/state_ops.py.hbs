@@ -18,6 +18,6 @@ async def {{this.handlerName}}(
     svc = StateOpsService(session)
     result = await svc.{{this.handlerName}}()
     if result is None:
-        raise HTTPException(status_code=409, detail="precondition failed: {{this.guardPretty}}")
+        raise HTTPException(status_code={{this.conflictStatus}}, detail="precondition failed")
     return result
 {{/each}}

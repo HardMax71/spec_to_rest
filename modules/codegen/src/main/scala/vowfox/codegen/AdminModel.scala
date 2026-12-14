@@ -28,10 +28,9 @@ object AdminModel:
   final case class SeedBinding(input: String, state: String, entity: entity_decl, key: String)
 
   def seedBindings(op: operation_decl, ir: ServiceIRFull): List[SeedBinding] =
-    val inputs = operInputs(op).map(prmName).toSet
     (for
-      atom           <- flattenAndAll(operRequires(op))
-      (input, state) <- keyExistencePair(atom).toList if inputs(input)
+      atom           <- vowfox.ir.GuardKeys.required(ir, op)
+      (input, state) <- keyExistencePair(atom).toList
       sf             <- irStateFields(ir).find(f => stfName(f) == state).toList
       projection     <- projectionFor(sf, ir).toList
       if projection.valueShape == ProjectionValue.EntityRow

@@ -79,6 +79,9 @@ async def run():
             removed = await client.delete(path, headers=headers())
             assert removed.status_code == 204, removed.text
         assert (await client.delete("/loans/999", headers=headers())).status_code == 409
+        missing = await client.delete("/loans/999", headers=headers(key="missing"))
+        assert missing.status_code == 410, missing.text
+        assert missing.json() == {"detail": "not found"}
         assert await count() == 5
         plain = {"Authorization": headers()["Authorization"]}
         for _ in range(2):

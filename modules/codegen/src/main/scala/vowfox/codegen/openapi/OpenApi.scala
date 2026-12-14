@@ -780,17 +780,16 @@ object Paths:
         true
       case _ => false
     val needs404 = hasPathParam && isKindNeeds404
-    if needs404 then responses("404") = errorResponseRef("Resource not found")
+    val guards   = op.endpoint.guards
+    if (needs404 && op.dafnyMethod.isEmpty) || guards.requiresKey then
+      responses(guards.missing.toString) = errorResponseRef("Resource not found")
 
     val acceptsInput = op.endpoint.bodyParams.nonEmpty ||
       op.endpoint.queryParams.nonEmpty || op.endpoint.pathParams.nonEmpty
     if op.endpoint.bodyParams.nonEmpty then responses ++= bodyErrors(ctx)
     else if acceptsInput then responses("422") = validationError(ctx)
     if op.dafnyMethod.nonEmpty then
-      routeKind match
-        case _: RkRead | _: RkRedirect | _: RkDelete =>
-          responses("404") = errorResponseRef("Resource not found")
-        case _ => responses("409") = errorResponseRef("Precondition failed")
+      responses(guards.conflict.toString) = errorResponseRef("Precondition failed")
 
     responses.toMap
 
@@ -863,7 +862,10 @@ object Paths:
         jsonResponse("Successful response", stateSchema)
     )
     val conflict =
-      if v.guards.nonEmpty then Map("409" -> errorResponseRef("Precondition failed"))
+      if v.guards.nonEmpty then
+        Map(
+          v.operation.endpoint.guards.conflict.toString -> errorResponseRef("Precondition failed")
+        )
       else Map.empty[String, ResponseObject]
     OperationObject(
       operationId = v.operation.handlerName,

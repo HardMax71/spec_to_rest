@@ -423,6 +423,7 @@ Each property applies to a specific target kind.
     upload: { type: 'string', description: 'Bind an input to a file part with one allowed media type.' },
     idempotency_key: { type: 'Bool', description: 'Accept a retry key on a supported authenticated create or delete. Off by default.' },
     http_path: { type: 'string', description: 'Start with a slash. Each {param} must name an input.' },
+    http_status_failure: { type: 'int', description: 'Override a missing resource or state conflict response using a qualifier.' },
     http_status_success: { type: 'int', description: 'Override the success status. The checker accepts integers from 100 to 599.' },
     http_header: { type: 'expression', description: 'Qualify with a header name, as in Resolve.http_header "Location" = output.url.' },
     test_strategy: { type: 'enum', description: 'Choose "live" or "redacted" for an operation input, as in Borrow.reader.test_strategy = "live".' },
@@ -507,6 +508,35 @@ Treat `vowfox_idempotency` as application data. It contains response bodies
 and hashes of the scope and input. Reusing an expired key replaces its row.
 Schedule cleanup for expired keys you no longer use. The generated test
 reset clears the table.
+
+### When a precondition fails
+
+A reservation needs both a book and a reader. If either ID is absent, the
+client gets 404. If both exist but the book is on hold, the client gets 409.
+No failed request changes the stored rows.
+
+An unconditional `book_id in books` checks for a row in a state relation.
+Missing rows take priority when several domain guards fail together.
+Other preconditions, including expressions the compiler cannot classify,
+fall back to a conflict. An expression under `or` or `implies` alone does
+not require a row.
+
+Override either response in the service's `conventions` block.
+
+```text
+Reserve.http_status_failure "missing" = 410
+Reserve.http_status_failure "conflict" = 423
+```
+
+Use [410 Gone](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.11)
+for a resource likely to be gone permanently. Use
+[423 Locked](https://www.rfc-editor.org/rfc/rfc4918.html#section-11.3) for
+a locked resource. The only valid codes are 404 or 410 for `"missing"`,
+and 409 or 423 for `"conflict"`. The
+response contains a single `detail` string, either `not found` or
+`precondition failed`. Neither response includes the guard expression or
+its input values. Authentication, permissions and request decoding keep
+their own errors.
 
 ### Entity properties
 
