@@ -9,30 +9,31 @@ object Resolve:
   private type Environment     = Map[String, (Int, String)]
 
   def apply(file: Source.File): Either[List[Problem], Plan] =
-    val edition = Validated.condNec(
-      file.edition.text == "1",
-      (),
-      file.edition.error("V002", "Only edition 1 is supported.")
-    )
-    val version = number(file.version).andThen: v =>
-      Validated.condNec(v > 0, v, file.version.error("V003", "A module version must be positive."))
-    val declarations = (
-      unique(file.domains.map(_.name)),
-      unique(file.ports.map(_.name)),
-      file.domains.traverse(domain)
-    ).mapN((_, _, pairs) => pairs.toMap)
-    val compiled = declarations.andThen(ds => schema(file, ds)).andThen: layout =>
+    link(file, Map.empty, file.digest)
+
+  private[vow] def link(
+      file: Source.File,
+      modules: Map[String, Modules.Library],
+      digest: String
+  ): Either[List[Problem], Plan] =
+    val version      = header(file.edition, file.version)
+    val declarations = Modules.scope(file.imports, file.domains, file.ports, modules, None)
+    val compiled = declarations.andThen: scope =>
+      val key =
+        scope.names.get(file.key.text).filter(kind => scope.domains.get(kind).contains(Domain.Key))
+          .toValidNec(file.key.error("V105", s"Declare 'key ${file.key.text}' for this process."))
+      (key, variants(file.states, scope.names)).mapN((id, states) =>
+        scope.schema(id, states) -> scope.sources
+      )
+    val resolved = compiled.andThen: (layout, sources) =>
       val resolver = new Resolver(layout)
       val first    = resolver.handler(None, file.start)
       val later    = file.blocks.traverse(resolver.block)
       val examples =
         file.examples.traverse((name, trace) => Scenario.resolve(layout, Some(name), trace))
       (first, later, unique(file.examples.map(_._1)), examples).mapN: (start, rest, _, cases) =>
-        (layout, start :: rest.flatten, cases)
-    (edition, version, compiled).mapN { case (_, v, (layout, rules, scenarios)) =>
-      val sources = file.ports.filter(_.input).flatMap(p =>
-        p.variants.map(s => (p.name.text + "." + s.name.text) -> s.name)
-      ).toMap
+        (layout, start :: rest.flatten, cases, sources)
+    (version, resolved).mapN { case (v, (layout, rules, scenarios, sources)) =>
       new Plan(
         file.module,
         v,
@@ -43,9 +44,20 @@ object Resolve:
         file.fallback.text,
         file.fallback.at,
         scenarios,
-        file.digest
+        digest,
+        Modules.pins(modules)
       )
     }.toEither.leftMap(_.toChain.toList)
+
+  private[vow] def header(edition: Name, version: Name): Checked[Int] =
+    val supported = Validated.condNec(
+      edition.text == "1",
+      (),
+      edition.error("V002", "Only edition 1 is supported.")
+    )
+    val revision = number(version).andThen: v =>
+      Validated.condNec(v > 0, v, version.error("V003", "A module version must be positive."))
+    (supported, revision).mapN((_, v) => v)
 
   private[vow] def unique(names: List[Name]): Checked[Unit] =
     val seen = scala.collection.mutable.Set.empty[String]
@@ -63,7 +75,7 @@ object Resolve:
   private def number(n: Name): Checked[Int] =
     n.text.toIntOption.toValidNec(n.error("V102", "Expected an integer between 0 and 2147483647."))
 
-  private def domain(d: Source.Domain): Checked[(String, Domain)] =
+  private[vow] def domain(d: Source.Domain): Checked[(String, Domain)] =
     val kind = d.limits match
       case None => Domain.Key.validNec[Problem]
       case Some((lo, hi)) =>
@@ -75,34 +87,21 @@ object Resolve:
           )
     kind.map(d.name.text -> _)
 
-  private def schema(file: Source.File, domains: Map[String, Domain]): Checked[Schema] =
+  private[vow] def variants(
+      vs: List[Source.Variant],
+      names: Map[String, String]
+  ): Checked[List[Shape]] =
     def shape(v: Source.Variant): Checked[Shape] =
       val fields = v.fields.traverse: (field, kind) =>
-        Validated.condNec(
-          domains.contains(kind.text),
-          Field(field.text, kind.text),
+        names.get(kind.text).map(Field(field.text, _)).toValidNec(
           kind.error(
             "V104",
             s"Unknown type '${kind.text}'.",
-            "Declare a key or a bounded integer type."
+            "Declare a key or bounded integer type, or import it by name."
           )
         )
       (unique(v.fields.map(_._1)), fields).mapN((_, fs) => Shape(v.name.text, fs.toVector))
-
-    def variants(vs: List[Source.Variant]): Checked[List[Shape]] =
-      (unique(vs.map(_.name)), vs.traverse(shape)).mapN((_, ss) => ss)
-
-    def channels(input: Boolean): Checked[List[Shape]] =
-      file.ports.filter(_.input == input).traverse { port =>
-        variants(port.variants).map(_.map(s => s.copy(name = port.name.text + "." + s.name)))
-      }.map(_.flatten)
-
-    val key = Validated.condNec(
-      domains.get(file.key.text).contains(Domain.Key),
-      file.key.text,
-      file.key.error("V105", s"Declare 'key ${file.key.text}' for this process.")
-    )
-    (key, variants(file.states), channels(true), channels(false)).mapN(Schema(_, domains, _, _, _))
+    (unique(vs.map(_.name)), vs.traverse(shape)).mapN((_, ss) => ss)
 
   final private[vow] class Resolver(layout: Schema):
     private[vow] def matchFields(

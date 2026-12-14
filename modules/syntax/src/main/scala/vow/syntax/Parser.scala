@@ -20,12 +20,16 @@ import scala.jdk.CollectionConverters.*
 import scala.language.unsafeNulls
 
 object Parser:
-  private def digest(text: String): String =
+  def digest(text: String): String =
     val bytes = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))
     HexFormat.of().formatHex(bytes)
 
   def parse(text: String): Either[List[Problem], Source.File] =
     decode(text)(_.unit())(read(_, digest(text)))
+
+  def library(text: String): Either[List[Problem], Source.Library] =
+    decode(text)(_.library()): tree =>
+      declarations(tree.header(), tree.declaration().asScala.toList, digest(text))
 
   def events(text: String): Either[List[Problem], Source.Trace] =
     decode(text, eventsOnly = true)(_.events())(tree => trace(tree.trace()))
@@ -93,10 +97,16 @@ object Parser:
   private def name(token: Token): Name =
     Name(token.getText, Position(token.getLine, token.getCharPositionInLine + 1))
 
-  private def read(tree: VowParser.UnitContext, hash: String): Source.File =
-    val p = tree.process()
-    val (ports, domains) =
-      tree.declaration().asScala.toList.partition(d => Option(d.direction).isDefined)
+  private def declarations(
+      header: VowParser.HeaderContext,
+      entries: List[VowParser.DeclarationContext],
+      hash: String
+  ): Source.Library =
+    val imports = header.inclusion().asScala.toList.map: ref =>
+      val items = ref.selection().asScala.toList.map: item =>
+        Source.Selection(name(item.member), name(Option(item.alias).getOrElse(item.member)))
+      Source.Import(path(ref.path()), name(ref.revision), items)
+    val (ports, domains) = entries.partition(d => Option(d.direction).isDefined)
     val types = domains.map: d =>
       Source.Domain(name(d.NAME().getSymbol), Option(d.low).map(lo => name(lo) -> name(d.high)))
     val channels = ports.map: d =>
@@ -105,14 +115,27 @@ object Parser:
         d.direction.getText == "source",
         d.variant().asScala.toList.map(variant)
       )
+    Source.Library(
+      name(header.edition),
+      path(header.path()),
+      name(header.revision),
+      imports,
+      types,
+      channels,
+      hash
+    )
+
+  private def read(tree: VowParser.UnitContext, hash: String): Source.File =
+    val p       = tree.process()
+    val content = declarations(tree.header(), tree.declaration().asScala.toList, hash)
     val blocks = p.block().asScala.toList.map: b =>
       Source.Block(pattern(b.pattern()), b.handler().asScala.toList.map(handler))
     Source.File(
-      name(tree.edition),
-      path(tree.path()),
-      name(tree.revision),
-      types,
-      channels,
+      content.edition,
+      content.module,
+      content.version,
+      content.domains,
+      content.ports,
       name(p.name),
       name(p.key),
       p.variant().asScala.toList.map(variant),
@@ -120,17 +143,18 @@ object Parser:
       blocks,
       name(p.fallback),
       tree.example().asScala.toList.map(e => name(e.NAME().getSymbol) -> trace(e.trace())),
-      hash
+      hash,
+      content.imports
     )
 
   private def variant(v: VowParser.VariantContext): Source.Variant =
     val fields =
-      v.field().asScala.toList.map(f => name(f.LOCAL().getSymbol) -> name(f.NAME().getSymbol))
+      v.field().asScala.toList.map(f => name(f.local().getStart) -> name(f.NAME().getSymbol))
     Source.Variant(name(v.NAME().getSymbol), fields)
 
   private def pattern(p: VowParser.PatternContext): Source.Pattern =
     val entries = p.binding().asScala.toList.map: b =>
-      name(b.fieldName) -> name(Option(b.alias).getOrElse(b.fieldName))
+      name(b.fieldName.getStart) -> name(Option(b.alias).getOrElse(b.fieldName).getStart)
     Source.Pattern(name(p.getStart), entries)
 
   private def qualified(port: Token, item: Source.Pattern): Source.Pattern =

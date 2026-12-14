@@ -4,7 +4,11 @@ The verification unit is a single decision. Given an optional saved state and a 
 
 ## Static checks
 
-The [parser](modules/syntax/src/main/antlr4/Vow.g4) accepts one edition 1 process per file. [Resolution](modules/kernel/src/main/scala/vow/Resolve.scala) checks declarations, port directions, nominal types, bounds, field coverage, alias collisions and required bindings. It converts field references to positions in a typed state and event. Independent diagnostics accumulate before the next stage.
+The [parser](modules/syntax/src/main/antlr4/Vow.g4) accepts one edition 1 process per `.vow` file and declarations in `.vowlib` files. [Resolution](modules/kernel/src/main/scala/vow/Resolve.scala) checks declarations, port directions, nominal types, bounds, field coverage, alias collisions and required bindings. It converts field references to positions in a typed state and event. Independent diagnostics accumulate before the next stage.
+
+The [loader](modules/driver/src/main/scala/vow/driver/Workspace.scala) reads each library once per process and resolves dependencies before their importers. [Module resolution](modules/kernel/src/main/scala/vow/Modules.scala) checks all declarations, including unselected ones. A shared type keeps the name of its defining module and its original type name through aliases. The compiler checks the resulting process as one decision. Other processes that import the same library have independent checks.
+
+For a process with imports, the lock starts with `vow-lock 1`. Each following line contains the module name, the word `version`, its version number and the lowercase hexadecimal SHA-256 of its UTF-8 source, separated by single spaces. Entries are sorted by module name. Every line ends in LF. The process digest is SHA-256 of the lowercase hexadecimal source digest, one LF and the exact lock contents. Moving the directory preserves the digest. Editing a comment in a transitive dependency changes it. Inspection computes this digest from the libraries on disk even when the saved lock is stale.
 
 Every source event must have an explicit opening or handler. A general rejection covers missing state and event combinations. A missing default fails parsing. The [checker](modules/kernel/src/main/scala/vow/Verify.scala) rejects overlapping handlers, impossible branches and impossible expectations. A guarded handler with an `else` occupies the whole state and event combination.
 
@@ -51,7 +55,7 @@ This comparison can catch mistakes in code generation that checking the source a
 
 ## Comparing releases
 
-[The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, constructor names, field names, types and order. Without a migration file, a schema difference stops the comparison with `V303`. Renumbering a module version alone leaves behavior unchanged.
+[The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, imported type aliases, declaring ports, constructor names, field names, types and order. Without a migration file, a schema difference stops the comparison with `V303`. Renumbering a module version alone leaves behavior unchanged.
 
 For compatible shapes, compare both decisions on the same representatives. Routes defaulting to the same explicit refusal in both versions need no enumeration. A changed decision covered by a previous expectation is a broken commitment, even if the new version removed the expectation. A change to the set of expectations is also reported for review.
 

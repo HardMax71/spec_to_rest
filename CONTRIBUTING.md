@@ -19,6 +19,8 @@ sbt -Dvow.native=target/vow driver/nativeImage validate
 
 The test discovers `.vow` files under `examples/` and in the driver's test resources, checks the research corpus and compares consecutive versions. For a schema change, add a `.migration` file next to the example versions. The test matches its header to a pair of consecutive fixtures, verifies the mapping and rejects duplicate or unmatched files. It compiles the newest version of each module and process with any converter for that version. Both generation commands produce their test suites in the same invocation. The test runner calls each suite's `verify()` before running the examples. Each module gets its own output directory. The native compiler and test executable run without Java on `PATH`.
 
+For a process with imports, keep its versioned `.vowlib` files under the process directory. Inspect each affected process and commit its `.vow.lock` after reviewing the dependency changes. Tests resolve fixtures in place and generate code in a temporary directory. They never refresh the locks. Keep the sources and locks in LF format because line endings contribute to their hashes.
+
 To add a test application, put a file named `NameDemo.scala` under `examples/` with a matching `object NameDemo` and a `main` method. Keep assertions in the application. Add its output to [TestApps.expected](modules/driver/src/test/resources/TestApps.expected) in filename order. Both backends must produce the same output.
 
 For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.

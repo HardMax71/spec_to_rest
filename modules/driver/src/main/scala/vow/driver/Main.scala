@@ -20,6 +20,10 @@ object Main extends IOApp:
 
   private val cli: Command[IO[Response]] =
     Command("vow", "Check, compare and build edition 1 business processes.") {
+      val lock =
+        Opts.subcommand("lock", "Pin the current local library versions and source hashes.") {
+          source.map(Driver.lock)
+        }
       val inspect =
         Opts.subcommand("inspect", "Show types, routes and the source hash without verification.") {
           source.map(Driver.inspect)
@@ -53,7 +57,8 @@ object Main extends IOApp:
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
-      inspect.orElse(check).orElse(replay).orElse(diff).orElse(build).orElse(tests).orElse(migrate)
+      lock.orElse(inspect).orElse(check).orElse(replay).orElse(diff).orElse(build).orElse(tests)
+        .orElse(migrate)
     }
 
   private[driver] def execute(args: List[String]): IO[Response] =

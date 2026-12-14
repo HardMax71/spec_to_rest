@@ -1,6 +1,6 @@
 # Edition 1
 
-A file declares a versioned module and one process. Capitalized names identify types, ports and alternatives. Lowercase names identify fields and their local bindings. Names contain ASCII letters and digits, beginning with a letter. Use `//` for a comment. Whitespace has no semantic role. See the [complete grammar](modules/syntax/src/main/antlr4/Vow.g4).
+A `.vow` file declares a versioned module and one process. A `.vowlib` file declares definitions that several processes can import. Capitalized names identify types, ports and alternatives. Lowercase names identify fields and their local bindings. Names contain ASCII letters and digits, beginning with a letter. Use `//` for a comment. Whitespace has no semantic role. See the [complete grammar](modules/syntax/src/main/antlr4/Vow.g4).
 
 ## A complete process
 
@@ -36,6 +36,44 @@ The desk captures the limit when a claim opens. A later policy change cannot alt
 - `Int[1..50000]` includes both endpoints. Bounds and literals are nonnegative 32-bit integers. Two named ranges have distinct types even when their bounds coincide. An integer literal takes its type from a field and must lie in range.
 - `source` lists the events the host can supply. `sink` lists requests the host can receive. A declaration gives the field names, types and public field order.
 - A pattern binds every named field once. `revision as reply` introduces a new local name. In a result, `revision = reply` assigns that value. A bare field uses its own name. Bindings and assignments may be written in any order.
+
+## Local libraries
+
+The [returns process](examples/store/return.vow) starts with these imports.
+
+```text
+edition 1
+module Store.Returns version 1
+
+import Store.Types version 1 { Receipt, Branch, Cents as Price }
+import Store.Counter version 1 { Counter as Desk }
+import Store.Books version 1 { Ledger }
+```
+
+The compiler looks for [`Store/Types.v1.vowlib`](examples/store/Store/Types.v1.vowlib) next to the process file. Each dot starts a directory or file name. The last name takes the suffix `.v1.vowlib`. The module and version inside the file must match.
+
+```text
+edition 1
+module Store.Types version 1
+
+key Receipt
+key Branch
+type Cents = Int[1..1000000]
+```
+
+A library may import another library. All paths start at the directory containing the process, including imports inside a library. The compiler stays within this directory and reads local files only. Each build can use one version of each module. Cycles fail with the import path in the diagnostic.
+
+Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports its own keys, integer types, sources and sinks. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
+
+For example, [`Store.Counter`](examples/store/Store/Counter.v1.vowlib) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
+
+### Reviewing changes
+
+Run `vow inspect file.vow` to see the resolved types, ports and hashes. Review the library sources, then run `vow lock file.vow`. Commit the resulting `file.vow.lock` with the sources. The lock pins every direct and indirect dependency. A process without imports needs no lock.
+
+If the lock is missing or stale, inspection prints `UNLOCKED`. Commands that verify the process stop with `V126`, including experimental builds. Locking checks names and types. Run `vow check` afterwards to verify behavior. Each process has its own lock, so accepting changes for one leaves the others untouched.
+
+Keep released library files available for old processes. To introduce version 2 of `Store.Types`, add `Store/Types.v2.vowlib` with a matching header. Update the imports in every dependent library on the new process's import path. Give those libraries new versions too if old processes still use them. Compare the old and new processes with `vow diff`.
 
 ## Choosing an outcome
 
@@ -79,6 +117,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 | Command | Behavior |
 | --- | --- |
 | `vow inspect file.vow` | Resolve types and show fields, handlers, expectations and default coverage without enumerating inputs. |
+| `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify expectations and named examples. |
 | `vow run file.vow [events.trace]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
@@ -110,9 +149,10 @@ process Loan {
 The header names both versions in increasing order. Both files must declare the same module, process and key type. The compiler checks each file separately before checking the mapping.
 
 - Use `state` for persisted states, `source` for old events and `sink` for pending requests. Each rule maps one old alternative to one new alternative in the same category.
-- Omit a rule when the name, field names, order and named types are unchanged. Here `Closed` and `Desk.Open` carry over automatically. An empty process body requests this check for every alternative.
+- Omit a rule when the name, declaring port, field names, order and named types are unchanged. Here `Closed` and `Desk.Open` carry over automatically. An empty process body requests this check for every alternative.
 - Bind every old field once. Use `book as id` to rename a binding. Supply every new field once. A bare name copies the same field. Use `copy = id` to change the name or `renewals = 0` to set a numeric default.
 - Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. A key can only come from a key of that type.
+- Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
 - Give distinct old alternatives distinct destinations. Edition 1 has no conditional migrations, calculations or external lookups.
 
 A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside old expectations when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
@@ -145,7 +185,7 @@ Each checked build writes two files. Compile the test file with the code it exer
 | [Build the refund decision](README.md#check-the-compiled-decision) | `RefundDecision.scala` | `RefundDecisionChecks.scala` |
 | [Generate the loan converter](README.md#upgrade-cases-already-in-progress) | `LoanMigrationV1ToV2.scala` | `LoanMigrationV1ToV2Checks.scala` |
 
-Each decision exposes its source file's SHA-256 digest in `sourceHash`. Compare it with the output of `vow inspect`. A converter exposes `fromHash`, `toHash` and `mappingHash` for the two programs and the migration file. These hashes cover the UTF-8 input including whitespace. They detect stale combinations of generated files. They cannot authenticate the compiler, the generated code or the executable.
+Each decision exposes its SHA-256 digest in `sourceHash`. A standalone process uses the hash of its source file. A process with imports also covers the [resolved dependencies](VERIFICATION.md#static-checks). Compare it with the output of `vow inspect`. A converter exposes `fromHash`, `toHash` and `mappingHash` for the two programs and the migration file. These hashes cover the UTF-8 input including whitespace. They detect stale combinations of generated files. They cannot authenticate the compiler, the generated code or the executable.
 
 The migration suite also needs the new `LoanDecision.scala`. It checks both version numbers, verifies the converted records and replays old decisions. All suites check the target decision's version and verification label. A mismatch fails the run. Use a separate output directory per version.
 
@@ -154,6 +194,8 @@ The decision test budget includes every named step, all representative inputs fr
 If generation exceeds `--budget`, the command reports `V206` with exit status 3 and leaves earlier files in place. The compiler stages both files before replacing either one. Each replacement is atomic individually. After an interrupted write, rerun the command before using the pair.
 
 ## Calling a decision from Scala
+
+The generated decision contains every type it uses. You can compile it without the library files. A selected type uses its local name, subject to the usual Scala name escapes. A type available only through a port gets a qualified name such as `Imported_Store_Types_Cents`. Each generated decision owns its opaque Scala types. A host passing data between decisions must construct values for the receiving decision.
 
 The freight decision lives in `QuoteDecision`. Each constructor returns `Some` for a valid value and `None` for an empty key or an out-of-range number.
 

@@ -1,0 +1,6 @@
+edition 1
+module Store.Types version 1
+
+key Receipt
+key Branch
+type Cents = Int[1..1000000]

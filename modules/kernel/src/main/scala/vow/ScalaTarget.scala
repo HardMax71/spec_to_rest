@@ -55,7 +55,11 @@ object ScalaTarget:
     ) ++ schema.states.map(_.name)
 
     def typeName(kind: String): String =
-      if reservedTypes(kind) then s"T_$kind" else kind
+      val local = schema.aliases.getOrElse(
+        kind,
+        if kind.contains('.') then "Imported_" + kind.replace('.', '_') else kind
+      )
+      if reservedTypes(local) then s"T_$local" else local
 
   final private class Renderer(plan: Plan, name: String):
     private val schema   = plan.schema

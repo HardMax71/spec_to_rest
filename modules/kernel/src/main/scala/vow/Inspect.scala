@@ -2,7 +2,9 @@ package vow
 
 object Inspect:
   def apply(plan: Plan): String =
-    val schema = plan.schema
+    val schema   = plan.schema
+    val imports  = plan.dependencies.map(pin => "import " + pin.render)
+    val bindings = schema.aliases.toList.sortBy(_._1).map((kind, local) => s"  $local = $kind")
     val types = schema.domains.toList.sortBy(_._1).map:
       case (kind, Domain.Key)           => s"key $kind"
       case (kind, Domain.Range(lo, hi)) => s"type $kind = Int[$lo..$hi]"
@@ -10,7 +12,8 @@ object Inspect:
       shapes.map: shape =>
         val fields = shape.fields.map(field => s"${field.name}: ${field.kind}")
         val args   = if fields.isEmpty then "" else fields.mkString("(", ", ", ")")
-        s"$group ${shape.name}$args"
+        val owner  = shape.owner.fold("")(port => s" | from $port")
+        s"$group ${shape.name}$args$owner"
 
     val handlers  = plan.rules.filterNot(_.expectation)
     val routes    = handlers.map(_.route).distinct
@@ -35,7 +38,7 @@ object Inspect:
     val footer = List(
       s"otherwise reject ${plan.fallback} | line ${plan.fallbackAt.line} | $automatic pairs without a handler"
     )
-    (header ++ types ++ declarations("state", schema.states) ++ declarations(
+    (header ++ imports ++ bindings ++ types ++ declarations("state", schema.states) ++ declarations(
       "source",
       schema.inputs
     ) ++

@@ -1,0 +1,4 @@
+*.vow text eol=lf
+*.vowlib text eol=lf
+*.vow.lock text eol=lf
+*.migration text eol=lf

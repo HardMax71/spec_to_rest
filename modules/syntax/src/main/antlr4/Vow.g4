@@ -1,6 +1,10 @@
 grammar Vow;
 
-unit: 'edition' edition=NAT 'module' path 'version' revision=NAT declaration* process example* EOF;
+unit: header declaration* process example* EOF;
+library: header declaration+ EOF;
+header: 'edition' edition=NAT 'module' path 'version' revision=NAT inclusion*;
+inclusion: 'import' path 'version' revision=NAT '{' selection (',' selection)* '}';
+selection: member=NAME ('as' alias=NAME)?;
 example: 'expect' NAME '{' trace '}';
 events: trace EOF;
 trace: ('in' value)? entry+;
@@ -14,7 +18,8 @@ declaration: 'key' NAME
            | 'type' NAME '=' 'Int' '[' low=NAT '..' high=NAT ']'
            | direction=('source'|'sink') NAME '=' variant ('|' variant)*;
 variant: NAME ('(' field (',' field)* ')')?;
-field: LOCAL ':' NAME;
+local: LOCAL | 'import';
+field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'
          'state' variant ('|' variant)*
          'start' incoming '->' move
@@ -23,15 +28,15 @@ block: 'in' pattern '{' handler+ '}';
 handler: kind=('on'|'expect') incoming ('when' condition ('and' condition)*)?
          '->' main=result ('else' '->' other=result)?;
 condition: left=atom OP right=atom;
-atom: LOCAL | NAT;
+atom: local | NAT;
 incoming: NAME '.' pattern;
 pattern: NAME ('(' binding (',' binding)* ')')?;
-binding: fieldName=LOCAL ('as' alias=LOCAL)?;
+binding: fieldName=local ('as' alias=local)?;
 result: 'reject' NAME | move;
 move: value ('emit' effect)*;
 effect: NAME '.' value;
 value: NAME ('(' argument (',' argument)* ')')?;
-argument: LOCAL ('=' (atom | SYMBOL))?;
+argument: local ('=' (atom | SYMBOL))?;
 
 SYMBOL: '@' [A-Za-z0-9]+;
 

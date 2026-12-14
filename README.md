@@ -61,6 +61,20 @@ You can also try a sequence without changing the process. This [refund history](
 
 `run` simulates decisions in memory. It never sends requests. To protect a case on every build, save it as a [named example](LANGUAGE.md#named-examples-and-event-histories) after the process. A change to a previous example's outcome fails `diff` even if someone deletes the example.
 
+## Share definitions across processes
+
+A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vowlib) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vowlib).
+
+```sh
+./vow inspect examples/store/return.vow
+./vow run examples/store/sale.vow
+./vow run examples/store/return.vow
+```
+
+Look for `Price = Store.Types.Cents` in the inspection output. The returns desk calls the amount `Price`. The bound still comes from [one declaration](examples/store/Store/Types.v1.vowlib).
+
+Both processes include a lock file. If you edit the shared declaration, inspect each affected process and review the change. Use `./vow lock examples/store/return.vow` to accept the change for returns. Sales stays on hold until you update its lock too. See [local libraries](LANGUAGE.md#local-libraries) for the versioning rules.
+
 ## Upgrade cases already in progress
 
 The library adds renewals. Yesterday's loans still have a book and a loan period. What should the renewal count be? A return might already be waiting in a queue, or the library might have accepted it and asked staff to put the book back.
@@ -96,7 +110,7 @@ For the application, compile `LoanDecision.scala` and `LoanMigrationV1ToV2.scala
 
 ## Run a test application
 
-Each example pairs a process with a small Scala caller. The compiler generates the decision module. Your application supplies the entry point, storage and integrations.
+The examples below pair a process with a small Scala caller. The compiler generates the decision module. Your application supplies the entry point, storage and integrations.
 
 | Process | Test application | What it checks |
 | --- | --- | --- |

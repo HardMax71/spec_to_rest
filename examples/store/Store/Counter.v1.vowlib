@@ -1,0 +1,6 @@
+edition 1
+module Store.Counter version 1
+
+import Store.Types version 1 { Branch, Cents }
+
+source Counter = Open(branch: Branch, amount: Cents) | Confirm(branch: Branch) | Cancel

@@ -50,11 +50,11 @@ object ScalaChecks:
       def scalar(kind: String, value: Int): String =
         val key    = if schema.domains(kind) == Domain.Key then keys.lift(value) else None
         val suffix = key.fold(value.toString)(s => "key_" + s.drop(1))
-        val id     = s"v_${alias}_${kind}_$suffix"
+        val id     = s"v_${alias}_${kind.replace('.', '_')}_$suffix"
         val _ = values.getOrElseUpdate(
           id, {
             val raw = schema.domains(kind) match
-              case Domain.Key         => "\"" + key.getOrElse(s"@$kind$value") + "\""
+              case Domain.Key         => "\"" + key.getOrElse(s"@${kind.replace(".", "")}$value") + "\""
               case Domain.Range(_, _) => value.toString
             val make    = s"$alias.${names.typeName(kind)}($raw).filter(_ == $raw)"
             val failure = s"$label did not preserve $alias.$kind sample $value"

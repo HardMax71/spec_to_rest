@@ -76,7 +76,8 @@ class TargetTest extends CatsEffectSuite:
   private def latest(
       inputs: List[String],
       folder: Path,
-      mappings: List[Path] = Nil
+      mappings: List[Path] = Nil,
+      sources: List[Path] = Nil
   ): List[Fixture] =
     val upgrades = mappings.map: path =>
       val spec = Parser.migration(Files.readString(path)).fold(
@@ -87,9 +88,11 @@ class TargetTest extends CatsEffectSuite:
       key -> (path, spec)
     val byVersion = scala.collection.mutable.Map.from(upgrades)
     assertEquals(byVersion.size, upgrades.size, "Duplicate migration")
-    val cases = inputs.zipWithIndex.map: (input, index) =>
-      val file    = Files.writeString(folder.resolve(s"$index.vow"), input)
-      val checked = Samples.check(input).fold(errors => fail(errors.mkString(", ")), identity)
+    val raw = inputs.zipWithIndex.map: (input, index) =>
+      Files.writeString(folder.resolve(s"$index.vow"), input)
+    val cases = (raw ++ sources).map: file =>
+      val checked = Workspace.open(file.toString).checked(Verify.DefaultBudget)
+        .fold(response => fail(response.ascii), identity)
       assert(checked.proved, checked.unresolved)
       nativeCompiler.foreach: vow =>
         val _ = run(List(vow, "check", file.toString), standalone = true)
@@ -120,11 +123,9 @@ class TargetTest extends CatsEffectSuite:
     assert(byVersion.isEmpty, s"No adjacent fixtures for ${byVersion.keys}")
     result
 
-  private def generate(fixture: Fixture): List[String] =
-    // Different modules can declare the same process name.
-    val output =
-      Files.createDirectory(fixture.file.resolveSibling(fixture.file.getFileName.toString + ".out"))
-    val input = fixture.file.toString
+  private def generate(fixture: Fixture, folder: Path): List[String] =
+    val output = Files.createTempDirectory(folder, "generated-")
+    val input  = fixture.file.toString
     val decision = ScalaTarget.build(fixture.checked, Verify.DefaultBudget)
       .fold(errors => fail(errors.mkString(", ")), identity)
     val targets = List(List("build", input) -> decision) ++ fixture.upgrade.toList.map: upgrade =>
@@ -203,7 +204,7 @@ class TargetTest extends CatsEffectSuite:
             |}""".stripMargin
           val fixture =
             latest(List(owner, owner.replace("version 1", "version 2")), folder, List(spec)).head
-          val files = generate(fixture)
+          val files = generate(fixture, folder)
           files.filter(_.endsWith("Checks.scala")).foreach: path =>
             assert(Files.readString(Path.of(path)).contains("WaitingPair step 1"))
           val decision = Path.of(files.head)
@@ -242,7 +243,7 @@ class TargetTest extends CatsEffectSuite:
           folder.resolve("pending.migration"),
           "edition 1 module Test.Pending version 1 -> 2 process Job {}"
         )
-        val files = generate(latest(List(old, next), folder, List(spec)).head)
+        val files = generate(latest(List(old, next), folder, List(spec)).head, folder)
         val converter = Path.of(
           files.find(_.endsWith("JobMigrationV1ToV2.scala")).getOrElse(fail("missing converter"))
         )
@@ -270,7 +271,7 @@ class TargetTest extends CatsEffectSuite:
             "edition 1 module Test.Order version 1 -> 2 process Pair {}"
           )
           val fixture = latest(List(input, next), folder, List(spec)).head
-          val files   = generate(fixture)
+          val files   = generate(fixture, folder)
           val edited = Samples.check(next + "\n// new revision").fold(
             errors => fail(errors.mkString(", ")),
             identity
@@ -306,7 +307,6 @@ class TargetTest extends CatsEffectSuite:
           val extras     = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
           val specs      = (examples ++ extras).filter(_.toString.endsWith(".vow"))
           val migrations = (examples ++ extras).filter(_.toString.endsWith(".migration"))
-          val inputs     = specs.map(p => Files.readString(p)) ++ corpus
-          val fixtures   = latest(inputs, folder, migrations)
-          val files      = fixtures.flatMap(generate)
+          val fixtures   = latest(corpus, folder, migrations, specs)
+          val files      = fixtures.flatMap(generate(_, folder))
           checkCallers(testApps(folder, demos, fixtures) ++ files, folder)

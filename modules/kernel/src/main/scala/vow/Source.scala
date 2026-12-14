@@ -7,6 +7,17 @@ final case class Name(text: String, at: Position):
     Problem(code, at, message, hint)
 
 object Source:
+  final case class Selection(member: Name, local: Name)
+  final case class Import(module: Name, version: Name, selections: List[Selection])
+  final case class Library(
+      edition: Name,
+      module: Name,
+      version: Name,
+      imports: List[Import],
+      domains: List[Domain],
+      ports: List[Port],
+      digest: String
+  )
   final case class Domain(name: Name, limits: Option[(Name, Name)])
   final case class Variant(name: Name, fields: List[(Name, Name)])
   final case class Port(name: Name, input: Boolean, variants: List[Variant])
@@ -55,5 +66,6 @@ object Source:
       blocks: List[Block],
       fallback: Name,
       examples: List[(Name, Trace)],
-      digest: String
+      digest: String,
+      imports: List[Import]
   )

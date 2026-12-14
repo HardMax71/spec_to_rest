@@ -6,9 +6,7 @@ import cats.syntax.all.*
 import vow.Compare
 import vow.Inspect
 import vow.Migration
-import vow.Plan
 import vow.Problem
-import vow.Resolve
 import vow.ScalaChecks
 import vow.ScalaTarget
 import vow.Scenario
@@ -26,7 +24,7 @@ final case class Response(status: Int, text: String):
       if c == '\n' || (c >= ' ' && c <= '~') then c.toString else f"\\u${c.toInt}%04x"
 
 object Driver:
-  final private case class Input(path: String, text: String):
+  final private[driver] case class Input(path: String, text: String):
     def failure(issues: List[Problem]): Response =
       val lines = text.linesIterator.toVector
       val status =
@@ -41,31 +39,52 @@ object Driver:
         List(reason, s"  $code", s"  $marker^", p.hint).filter(_.nonEmpty).mkString("\n")
       Response(status, details.mkString("\n\n"))
 
-    def typed: Either[Response, Plan] =
-      Parser.parse(text).flatMap(Resolve.apply).leftMap(failure)
-
-    def checked(budget: Int): Either[Response, Verify.Checked] =
-      typed.flatMap(plan => Verify(plan, budget).leftMap(failure))
+  private def open(path: String): IO[Workspace] =
+    IO.blocking(Workspace.open(path))
 
   private def read(path: String): IO[Input] =
     IO.blocking(Input(path, Files.readString(Path.of(path), StandardCharsets.UTF_8)))
 
   def inspect(path: String): IO[Response] =
-    read(path).map(_.typed.fold(identity, plan => Response(0, Inspect(plan))))
+    open(path).map: workspace =>
+      workspace.resolved.fold(
+        identity,
+        linked =>
+          val warning = linked.pending.fold("")(message => s"UNLOCKED | $message\n")
+          Response(0, warning + Inspect(linked.plan))
+      )
+
+  def lock(path: String): IO[Response] =
+    open(path).flatMap: workspace =>
+      workspace.resolved match
+        case Left(error) => IO.pure(error)
+        case Right(linked) if linked.plan.dependencies.isEmpty =>
+          IO.pure(Response(0, "No imports to lock."))
+        case Right(linked) =>
+          val lock = workspace.lock.toAbsolutePath
+          val file = ScalaTarget.Module(lock.getFileName.toString, linked.lock)
+          publish(
+            lock.getParent.toString,
+            List(file),
+            "LOCKED",
+            linked.plan.dependencies.map(_.render)
+          )
 
   def run(path: String, events: Option[String], budget: Int): IO[Response] =
-    (read(path), events.traverse(read)).parMapN: (input, file) =>
+    (open(path), events.traverse(read)).parMapN: (input, file) =>
       val result =
         for
           verified <- input.checked(budget)
           _        <- Either.cond(verified.proved, (), input.failure(verified.unresolved))
           trace    <- file.traverse(f => Parser.events(f.text).leftMap(f.failure))
-          log      <- Scenario.run(verified, trace, budget).leftMap(file.getOrElse(input).failure)
+          log <- Scenario.run(verified, trace, budget).leftMap(problems =>
+                   file.fold(input.failure(problems))(_.failure(problems))
+                 )
         yield Response(0, log)
       result.merge
 
   def check(path: String, budget: Int): IO[Response] =
-    read(path).map: input =>
+    open(path).map: input =>
       input.checked(budget).fold(
         identity,
         checked =>
@@ -82,7 +101,7 @@ object Driver:
       )
 
   def diff(previous: String, current: String, budget: Int): IO[Response] =
-    (read(previous), read(current)).parMapN: (a, b) =>
+    (open(previous), open(current)).parMapN: (a, b) =>
       val compared =
         for
           left   <- a.checked(budget)
@@ -98,7 +117,7 @@ object Driver:
       path: String,
       destination: Option[String]
   ): IO[Response] =
-    (read(previous), read(current), read(path)).parTupled.flatMap: (a, b, file) =>
+    (open(previous), open(current), read(path)).parTupled.flatMap: (a, b, file) =>
       val result =
         for
           left     <- a.checked(budget)
@@ -134,7 +153,7 @@ object Driver:
         case Experimental => ScalaTarget.emit(checked, experimental = true).map(List(_))
 
   def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =
-    read(path).flatMap: input =>
+    open(path).flatMap: input =>
       val result =
         for
           checked <- input.checked(budget)
@@ -163,7 +182,9 @@ object Driver:
 
       files.traverse(stage).use: staged =>
         IO.blocking:
-          staged.find(pair => Files.isDirectory(pair._2)) match
+          staged.find(pair => Files.isDirectory(pair._2) || Files.isSymbolicLink(pair._2)) match
+            case Some((_, path)) if Files.isSymbolicLink(path) =>
+              Response(4, s"V004: Refusing to replace symbolic link: $path")
             case Some((_, path)) => Response(4, s"V004: Output path is a directory: $path")
             case None =>
               val written = staged.map: (tmp, dest) =>

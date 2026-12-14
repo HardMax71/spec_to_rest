@@ -5,7 +5,7 @@ final private[vow] case class Record(shape: Shape, values: Vector[Int]) derives 
     val fields = shape.fields.zip(values).map: (f, v) =>
       val text =
         if schema.domains.get(f.kind).contains(Domain.Key) then
-          keys.lift(v).getOrElse(s"@${f.kind}$v")
+          keys.lift(v).getOrElse(s"@${f.kind.replace(".", "")}$v")
         else v.toString
       s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")

@@ -52,6 +52,7 @@ object Compare:
     if a.key != b.key then Some(s"Identity changed from ${a.key} to ${b.key}.")
     else
       changed(a.domains, b.domains).map(k => s"Type '$k' changed.")
+        .orElse(changed(a.aliases, b.aliases).map(k => s"Imported name for '$k' changed."))
         .orElse(changed(publicShapes(a), publicShapes(b)).map(k => s"Changed $k."))
 
   final private case class Difference(

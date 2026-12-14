@@ -1,0 +1,24 @@
+edition 1
+module Store.Returns version 1
+
+import Store.Types version 1 { Receipt, Branch, Cents as Price }
+import Store.Counter version 1 { Counter as Desk }
+import Store.Books version 1 { Ledger }
+
+process Return by Receipt {
+  state Review(branch: Branch, amount: Price) | Credited | Cancelled
+  start Desk.Open(branch, amount) -> Review(branch, amount)
+  in Review(branch, amount) {
+    on Desk.Confirm(branch as seen) when seen == branch
+      -> Credited emit Ledger.Credit(branch, amount)
+      else -> reject WrongBranch
+    on Desk.Cancel -> Cancelled
+  }
+  otherwise reject NotApplicable
+}
+
+expect OriginalBranch {
+  in Review(branch = @North, amount = 1750)
+  Desk.Confirm(branch = @South) -> reject WrongBranch
+  Desk.Confirm(branch = @North) -> Credited emit Ledger.Credit(branch = @North, amount = 1750)
+}

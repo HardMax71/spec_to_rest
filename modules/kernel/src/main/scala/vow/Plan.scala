@@ -5,7 +5,8 @@ enum Domain derives CanEqual:
   case Range(low: Int, high: Int)
 
 final case class Field(name: String, kind: String) derives CanEqual
-final case class Shape(name: String, fields: Vector[Field]) derives CanEqual
+final case class Shape(name: String, fields: Vector[Field], owner: Option[String] = None)
+    derives CanEqual
 final case class Route(state: Option[Shape], input: Shape) derives CanEqual:
   def fields: Vector[Field] =
     state.toVector.flatMap(_.fields) ++ input.fields
@@ -54,7 +55,8 @@ final case class Schema(
     domains: Map[String, Domain],
     states: List[Shape],
     inputs: List[Shape],
-    requests: List[Shape]
+    requests: List[Shape],
+    aliases: Map[String, String] = Map.empty
 ):
   def routes: List[Route] =
     (None :: states.map(Some(_))).flatMap(s => inputs.map(Route(s, _)))
@@ -69,7 +71,8 @@ final class Plan private[vow] (
     val fallback: String,
     val fallbackAt: Position,
     private[vow] val scenarios: List[Scenario],
-    val digest: String
+    val digest: String,
+    val dependencies: List[Modules.Pin]
 ):
   private val byRoute = rules.groupBy(_.route)
 
