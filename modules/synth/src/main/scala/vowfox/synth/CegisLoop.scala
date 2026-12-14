@@ -9,22 +9,25 @@ final case class IterationRecord(
     fullCandidate: String,
     errors: List[VerifierError],
     usage: TokenUsage,
-    costUsd: Double
+    costUsd: Double,
+    localCheck: Boolean = false
 ) derives CanEqual
 
 final case class CegisHistory(
     records: List[IterationRecord],
-    unconfirmed: Option[RequestEstimate] = None
+    unconfirmed: Option[RequestEstimate] = None,
+    localization: Option[AssertionSite] = None
 ) derives CanEqual:
   def add(r: IterationRecord): CegisHistory =
     copy(records = records :+ r)
   def lastBody: Option[String] =
-    records.lastOption.map(_.body)
+    records.reverseIterator.find(r => !r.localCheck || r.errors.isEmpty).map(_.body)
 
 object CegisHistory:
   val empty: CegisHistory = CegisHistory(Nil)
 
-sealed trait CegisOutcome derives CanEqual
+sealed trait CegisOutcome derives CanEqual:
+  def history: CegisHistory
 
 object CegisOutcome:
   final case class Verified(
@@ -264,7 +267,58 @@ final class CegisLoop(
                 case Some(reason) =>
                   IO.pure(CegisOutcome.Aborted(reason, Some(body), nextHistory): CegisOutcome)
                 case None =>
-                  iterate(req, key, i + 1, nextHistory, errors.headOption)
+                  val repair = Option.when(
+                    withHints && history.localization.isEmpty && i + 1 < budget.maxIterations
+                  )(
+                    AssertionRepair.propose(req.header.name, block, record, run)
+                  ).flatten
+                  repair match
+                    case None       => iterate(req, key, i + 1, nextHistory, errors.headOption)
+                    case Some(edit) => tryAssertion(req, key, resp, edit, record, nextHistory)
+
+  // A local check spends one iteration. Reserve a further iteration so a
+  // rejected edit can use the original diagnostic and the normal repair path.
+  private def tryAssertion(
+      req: SynthRequest,
+      key: CacheKey,
+      response: LlmResponse,
+      edit: AssertionRepair.Proposal,
+      previous: IterationRecord,
+      history: CegisHistory
+  ): IO[CegisOutcome] =
+    val name    = req.header.name
+    val helpers = ResponseParser.helperSection(edit.block, name)
+    val source  = FileAssembly.splice(req.skeleton, name, edit.body, helpers)
+    if !source.contains(edit.source) || DiffChecker.check(req.header, edit.block).isLeft then
+      iterate(req, key, previous.iteration + 1, history, previous.errors.headOption)
+    else
+      val step = previous.iteration + 1
+      def record(errors: List[VerifierError]): CegisHistory =
+        val local = IterationRecord(
+          step,
+          edit.body,
+          edit.source,
+          errors,
+          TokenUsage(0, 0),
+          0.0,
+          localCheck = true
+        )
+        history.add(local).copy(localization = Some(edit.site.copy(verified = errors.isEmpty)))
+      verifier.verify(edit.source, dafnyTimeoutSec).flatMap:
+        case Left(message) =>
+          val failure = AbortReason.VerifierBackendFailure(message, step)
+          abort(failure, record(List(VerifierError("verification_failure", message))))
+        case Right(result) =>
+          val errors   = result.implementationErrors(req.skeleton, Set(name))
+          val evidence = record(errors)
+          if errors.isEmpty then
+            cacheStore(key, edit.block, edit.body, response).as(CegisOutcome.Verified(
+              edit.body,
+              edit.source,
+              step,
+              evidence
+            ))
+          else iterate(req, key, step + 1, evidence, previous.errors.headOption)
 
   private def cacheStore(
       key: CacheKey,
@@ -289,7 +343,7 @@ final class CegisLoop(
       currentErrors: List[VerifierError]
   ): Option[AbortReason] =
     currentErrors.headOption.flatMap: head =>
-      val recent = history.records.takeRight(budget.repeatedErrorThreshold)
+      val recent = history.records.filterNot(_.localCheck).takeRight(budget.repeatedErrorThreshold)
       val sameSignature =
         recent.flatMap(_.errors.headOption).count(e => sameError(e, head))
       if sameSignature >= budget.repeatedErrorThreshold then
