@@ -5451,34 +5451,17 @@ object VowfoxGenerated {
       op match {
         case UNot() => None
         case UNegate() =>
-          e match {
-            case BinaryOpF(_, _, _, _)         => None
-            case UnaryOpF(_, _, _)             => None
-            case QuantifierF(_, _, _, _)       => None
-            case SomeWrapF(_, _)               => None
-            case TheF(_, _, _, _)              => None
-            case FieldAccessF(_, _, _)         => None
-            case EnumAccessF(_, _, _)          => None
-            case IndexF(_, _, _)               => None
-            case CallF(_, _, _)                => None
-            case PrimeF(_, _)                  => None
-            case PreF(_, _)                    => None
-            case WithF(_, _, _)                => None
-            case IfF(_, _, _, _)               => None
-            case LetF(_, _, _, _)              => None
-            case LambdaF(_, _, _)              => None
-            case ConstructorF(_, _, _)         => None
-            case SetLiteralF(_, _)             => None
-            case MapLiteralF(_, _)             => None
-            case SetComprehensionF(_, _, _, _) => None
-            case SeqLiteralF(_, _)             => None
-            case MatchesF(_, _, _)             => None
-            case IntLitF(k, _)                 => Some[scalar_rhs](SrLit(uminus_int(k)))
-            case FloatLitF(_, _)               => None
-            case StringLitF(_, _)              => None
-            case BoolLitF(_, _)                => None
-            case NoneLitF(_)                   => None
-            case IdentifierF(_, _)             => None
+          scalarRhsOf(n, e) match {
+            case None           => None
+            case Some(SrLit(k)) => Some[scalar_rhs](SrLit(uminus_int(k)))
+            case Some(SrSelf()) =>
+              Some[scalar_rhs](SrSub(SrLit(zero_int), SrSelf()))
+            case Some(SrAdd(scalar_rhs1, scalar_rhs2)) =>
+              Some[scalar_rhs](SrSub(SrLit(zero_int), SrAdd(scalar_rhs1, scalar_rhs2)))
+            case Some(SrSub(scalar_rhs1, scalar_rhs2)) =>
+              Some[scalar_rhs](SrSub(SrLit(zero_int), SrSub(scalar_rhs1, scalar_rhs2)))
+            case Some(SrMul(scalar_rhs1, scalar_rhs2)) =>
+              Some[scalar_rhs](SrSub(SrLit(zero_int), SrMul(scalar_rhs1, scalar_rhs2)))
           }
         case UCardinality() => None
         case UPower()       => None
@@ -6112,6 +6095,56 @@ object VowfoxGenerated {
         }
     }
 
+  def scalarComparison(
+      scalars: List[String],
+      c: scalar_cmp,
+      x2: expr,
+      r: expr
+  ): Option[scalar_guard] =
+    (scalars, c, x2, r) match {
+      case (scalars, c, IdentifierF(n, uu), r) =>
+        membera[String](scalars, n) match {
+          case true =>
+            map_option[BigInt, scalar_guard]((a: BigInt) => SgCmp(n, c, a), scalarLitOf(r))
+          case false => None
+        }
+      case (uv, uw, BinaryOpF(v, va, vb, vc), uy)         => None
+      case (uv, uw, UnaryOpF(v, va, vb), uy)              => None
+      case (uv, uw, QuantifierF(v, va, vb, vc), uy)       => None
+      case (uv, uw, SomeWrapF(v, va), uy)                 => None
+      case (uv, uw, TheF(v, va, vb, vc), uy)              => None
+      case (uv, uw, FieldAccessF(v, va, vb), uy)          => None
+      case (uv, uw, EnumAccessF(v, va, vb), uy)           => None
+      case (uv, uw, IndexF(v, va, vb), uy)                => None
+      case (uv, uw, CallF(v, va, vb), uy)                 => None
+      case (uv, uw, PrimeF(v, va), uy)                    => None
+      case (uv, uw, PreF(v, va), uy)                      => None
+      case (uv, uw, WithF(v, va, vb), uy)                 => None
+      case (uv, uw, IfF(v, va, vb, vc), uy)               => None
+      case (uv, uw, LetF(v, va, vb, vc), uy)              => None
+      case (uv, uw, LambdaF(v, va, vb), uy)               => None
+      case (uv, uw, ConstructorF(v, va, vb), uy)          => None
+      case (uv, uw, SetLiteralF(v, va), uy)               => None
+      case (uv, uw, MapLiteralF(v, va), uy)               => None
+      case (uv, uw, SetComprehensionF(v, va, vb, vc), uy) => None
+      case (uv, uw, SeqLiteralF(v, va), uy)               => None
+      case (uv, uw, MatchesF(v, va, vb), uy)              => None
+      case (uv, uw, IntLitF(v, va), uy)                   => None
+      case (uv, uw, FloatLitF(v, va), uy)                 => None
+      case (uv, uw, StringLitF(v, va), uy)                => None
+      case (uv, uw, BoolLitF(v, va), uy)                  => None
+      case (uv, uw, NoneLitF(v), uy)                      => None
+    }
+
+  def reverseScalarCmp(x0: scalar_cmp): scalar_cmp = x0 match {
+    case ScGt()  => ScLt()
+    case ScGe()  => ScLe()
+    case ScLt()  => ScGt()
+    case ScLe()  => ScGe()
+    case ScEq()  => ScEq()
+    case ScNeq() => ScNeq()
+  }
+
   def scalarGuardOf(scalars: List[String], x1: expr): Option[scalar_guard] =
     (scalars, x1) match {
       case (scalars, BoolLitF(b, uu)) =>
@@ -6123,39 +6156,9 @@ object VowfoxGenerated {
         scalarCmpOf(op) match {
           case None => None
           case Some(c) =>
-            l match {
-              case BinaryOpF(_, _, _, _)         => None
-              case UnaryOpF(_, _, _)             => None
-              case QuantifierF(_, _, _, _)       => None
-              case SomeWrapF(_, _)               => None
-              case TheF(_, _, _, _)              => None
-              case FieldAccessF(_, _, _)         => None
-              case EnumAccessF(_, _, _)          => None
-              case IndexF(_, _, _)               => None
-              case CallF(_, _, _)                => None
-              case PrimeF(_, _)                  => None
-              case PreF(_, _)                    => None
-              case WithF(_, _, _)                => None
-              case IfF(_, _, _, _)               => None
-              case LetF(_, _, _, _)              => None
-              case LambdaF(_, _, _)              => None
-              case ConstructorF(_, _, _)         => None
-              case SetLiteralF(_, _)             => None
-              case MapLiteralF(_, _)             => None
-              case SetComprehensionF(_, _, _, _) => None
-              case SeqLiteralF(_, _)             => None
-              case MatchesF(_, _, _)             => None
-              case IntLitF(_, _)                 => None
-              case FloatLitF(_, _)               => None
-              case StringLitF(_, _)              => None
-              case BoolLitF(_, _)                => None
-              case NoneLitF(_)                   => None
-              case IdentifierF(n, _) =>
-                membera[String](scalars, n) match {
-                  case true =>
-                    map_option[BigInt, scalar_guard]((a: BigInt) => SgCmp(n, c, a), scalarLitOf(r))
-                  case false => None
-                }
+            scalarComparison(scalars, c, l, r) match {
+              case None    => scalarComparison(scalars, reverseScalarCmp(c), r, l)
+              case Some(a) => Some[scalar_guard](a)
             }
         }
       case (uw, UnaryOpF(v, va, vb))              => None

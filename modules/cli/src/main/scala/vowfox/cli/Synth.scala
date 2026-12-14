@@ -541,6 +541,33 @@ object Synth:
             case Right(dafny) =>
               executeVerifyAll(specFile, classifications, dafny, opts, binary, log, err)
 
+  private[cli] def generateMissing(
+      specFile: String,
+      missing: List[operation_classification],
+      dafny: vowfox.dafny.DafnyOutput,
+      compile: CompileOptions,
+      limits: GenerationLimits,
+      log: Logger
+  ): IO[ExitStatus] =
+    if missing.isEmpty then IO.pure(ExitStatus.Ok)
+    else
+      val opts = SynthVerifyAllOptions(
+        compile.synthesisModel,
+        compile.synthesisTemperature,
+        limits.maxTokens,
+        noCache = false,
+        cacheDir = compile.synthesisCacheDir,
+        dafnyBin = compile.dafnyBin,
+        dafnyTimeoutSec = compile.dafnyTranslateTimeoutSec,
+        maxIter = limits.maxIter,
+        maxCostUsd = limits.maxCostUsd,
+        maxOutputTokens = limits.maxOutputTokens
+      )
+      DafnyCli.resolveBinary(opts.dafnyBin).flatMap:
+        case Left(msg) => IO.delay(log.error(s"$specFile: $msg")).as(ExitStatus.Backend)
+        case Right(binary) =>
+          executeVerifyAll(specFile, missing, dafny, opts, binary, log, System.err)
+
   private def executeVerifyAll(
       specFile: String,
       classifications: List[operation_classification],
