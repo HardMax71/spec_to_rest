@@ -28,9 +28,12 @@ async def run():
     service.include_router(router)
     transport = ASGITransport(app=service, raise_app_exceptions=False)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        borrowed = "2025-01-01T12:00:00+05:00"
+        data = {"days": 7, "title": "Clouds", "borrowed_at": borrowed}
+
         async def create(*, days=7, **identity):
             return await client.post(
-                "/loans", json={"title": "Clouds", "days": days}, headers=headers(**identity)
+                "/loans", json={**data, "days": days}, headers=headers(**identity)
             )
 
         assert await count() == 0
@@ -38,8 +41,9 @@ async def run():
         assert (await create(key="bad key")).status_code == 422
         first = await create()
         assert first.status_code == 201, first.text
+        assert first.json()["borrowed_at"] == "2025-01-01T07:00:00Z"
         replay = await client.post(
-            "/loans", json={"days": 7, "title": "Clouds"}, headers=headers(jti="new-token")
+            "/loans", json=dict(reversed(data.items())), headers=headers(jti="new-token")
         )
         assert replay.json() == first.json()
         assert (await create(days=14)).status_code == 409
@@ -77,7 +81,6 @@ async def run():
         assert (await client.delete("/loans/999", headers=headers())).status_code == 409
         assert await count() == 5
         plain = {"Authorization": headers()["Authorization"]}
-        data = {"days": 7, "title": "Clouds"}
         for _ in range(2):
             assert (await client.post("/loans", json=data, headers=plain)).status_code == 201
         assert await count() == 7

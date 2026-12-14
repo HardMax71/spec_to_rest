@@ -277,8 +277,9 @@ object EmitPython:
               .exists(_.validationType.contains(alias)) ||
             entityOps.exists(_.queryParamsWithTypes.exists(_.domainType.contains(alias)))
           }
-      val readDates =
-        readFieldViews.filter(_.domainType.stripSuffix(" | None") == "datetime").map(_.columnName)
+      val dateColumns =
+        nonIdFields.filter(_.domainType.stripSuffix(" | None") == "datetime").map(_.columnName)
+      val readDates = dateColumns.filterNot(SensitiveFields.isSensitive)
       val schemaStdlib =
         collectSchemaStdlibImports(
           entity,
@@ -293,6 +294,8 @@ object EmitPython:
 
       val base = entityScope(ctx, entity, table, entityOps)
       val modelCtx = base +
+        ("dateColumns"       -> dateColumns) +
+        ("awareTimestamps"   -> (dialect.id == "postgres")) +
         ("nonIdFields"       -> modelFields) +
         ("sqlalchemyImports" -> imports.sqlalchemyImports) +
         ("postgresImports"   -> imports.postgresImports) +
@@ -1003,6 +1006,8 @@ object EmitPython:
   private def modelColumnType(ormColumnType: String, dialect: Dialect): String =
     if ormColumnType == "JSONB" && dialect.saType(CanonicalType.Json).importModule.isEmpty then
       "JSON"
+    else if ormColumnType == "DateTime" then
+      dialect.saType(CanonicalType.Timestamptz).expr.stripPrefix("sa.").stripSuffix("()")
     else ormColumnType
 
   private def pyScalarOp(v: ScalarOpView): PyScalarOp =
@@ -1033,10 +1038,12 @@ object EmitPython:
     // the id column renders as `mapped_column(primary_key=True)` with no type,
     // so its column type must not contribute an import
     for field <- entity.fields.filterNot(_.fieldName == "id") do
-      val colType = modelColumnType(field.ormColumnType, dialect)
+      val colType = modelColumnType(field.ormColumnType, dialect).takeWhile(_ != '(')
       if PostgresDialectTypes.contains(colType) then pgSet += colType
       else sqlSet += colType
       mergeStdlibImport(stdlibByModule, field.domainType)
+    if stdlibByModule.get("datetime").exists(_.contains("datetime")) then
+      stdlibByModule("datetime") += "timezone"
     EntityImports(
       // ruff's isort profile orders all-caps names (JSON) before mixed-case
       // ones within a from-import.
