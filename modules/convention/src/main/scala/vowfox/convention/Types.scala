@@ -15,7 +15,8 @@ final case class EndpointSpec(
     pathParams: List[ParamSpec],
     queryParams: List[ParamSpec],
     bodyParams: List[ParamSpec],
-    successStatus: Int
+    successStatus: Int,
+    guards: GuardStatus = GuardStatus()
 )
 
 enum DiagnosticLevel derives CanEqual:

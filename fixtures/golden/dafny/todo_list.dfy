@@ -78,6 +78,11 @@ method CreateTodo(st: ServiceState, title: string, description: Option<string>, 
   // YOUR CODE HERE
 }
 
+predicate HasKeysGetTodo(st: ServiceState, id: int)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresGetTodo(st: ServiceState, id: int)
   reads st
 {
@@ -110,6 +115,11 @@ method ListTodos(st: ServiceState, status_filter: Option<Status>, priority_filte
   // YOUR CODE HERE
 }
 
+predicate HasKeysUpdateTodo(st: ServiceState, id: int, title: Option<string>, description: Option<string>, priority: Option<Priority>, tags: Option<set<string>>)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresUpdateTodo(st: ServiceState, id: int, title: Option<string>, description: Option<string>, priority: Option<Priority>, tags: Option<set<string>>)
   reads st
 {
@@ -136,6 +146,11 @@ method UpdateTodo(st: ServiceState, id: int, title: Option<string>, description:
   // YOUR CODE HERE
 }
 
+predicate HasKeysStartWork(st: ServiceState, id: int)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresStartWork(st: ServiceState, id: int)
   reads st
 {
@@ -157,6 +172,11 @@ method StartWork(st: ServiceState, id: int) returns (todo: Todo)
   // YOUR CODE HERE
 }
 
+predicate HasKeysComplete(st: ServiceState, id: int)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresComplete(st: ServiceState, id: int)
   reads st
 {
@@ -178,6 +198,11 @@ method Complete(st: ServiceState, id: int) returns (todo: Todo)
   // YOUR CODE HERE
 }
 
+predicate HasKeysReopen(st: ServiceState, id: int)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresReopen(st: ServiceState, id: int)
   reads st
 {
@@ -203,6 +228,11 @@ method Reopen(st: ServiceState, id: int) returns (todo: Todo)
   // YOUR CODE HERE
 }
 
+predicate HasKeysArchive(st: ServiceState, id: int)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresArchive(st: ServiceState, id: int)
   reads st
 {
@@ -223,6 +253,11 @@ method Archive(st: ServiceState, id: int)
   // YOUR CODE HERE
 }
 
+predicate HasKeysDeleteTodo(st: ServiceState, id: int)
+  reads st
+{
+  id in st.todos
+}
 predicate RequiresDeleteTodo(st: ServiceState, id: int)
   reads st
 {

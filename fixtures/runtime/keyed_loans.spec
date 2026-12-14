@@ -33,5 +33,6 @@ service Lending {
   conventions {
     CreateLoan.idempotency_key = true
     DeleteLoan.idempotency_key = true
+    DeleteLoan.http_status_failure "missing" = 410
   }
 }

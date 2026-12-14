@@ -60,10 +60,10 @@ object TsBehavioral:
     c.status match
       case ExpectedStatus.Success =>
         line(s"expect(response.status).toBe(${spec.pop.endpoint.successStatus});")
-      case ExpectedStatus.Conflict => line("expect(response.status).toBe(409);")
+      case ExpectedStatus.Conflict =>
+        line(s"expect(response.status).toBe(${spec.pop.endpoint.guards.conflict});")
       case ExpectedStatus.MissingKey =>
-        line("expect(response.status).toBeGreaterThanOrEqual(400);")
-        line("expect(response.status).toBeLessThan(500);")
+        line(s"expect(response.status).toBe(${spec.pop.endpoint.guards.missing});")
     line("const responseData = (await response.json()) as any;")
     line(
       "const postState = stateSnapshot(await (await client.get(\"/admin/state\")).json()) as any;"
