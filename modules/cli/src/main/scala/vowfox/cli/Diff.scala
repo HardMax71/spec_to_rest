@@ -30,10 +30,10 @@ object Diff:
     downgradeNotice *> runImpl(specFile, resolvedOpts, log)
 
   private def runImpl(specFile: String, opts: DiffOptions, log: Logger): IO[ExitStatus] =
-    Check.withValidatedIR(specFile, log): (ir, _, files) =>
+    Check.withValidatedIR(specFile, log): (ir, _, sources) =>
       val gate =
         if opts.ignoreVerify then IO.pure(ExitStatus.Ok)
-        else Verify.runGate(specFile, ir, VerificationConfig.Default, log, files)
+        else Verify.runGate(specFile, ir, VerificationConfig.Default, log, sources)
       gate.flatMap:
         case ok if ok == ExitStatus.Ok && vowfox.ir.RelationClosure.firstUse(ir).isDefined =>
           Check.generationError(specFile, log)
@@ -46,8 +46,10 @@ object Diff:
               existingRevisions = Revision.discover(outRoot, opts.target)
             )
             val baseFiles = Emit.emitProject(profiled, emitOpts)
-            val testFiles = if opts.withTests then TestEmit.emit(profiled) else Nil
-            val files     = baseFiles ++ testFiles
+            val testFiles = if opts.withTests then
+              TestEmit.emit(profiled, TestEmit.sources(specFile, sources))
+            else Nil
+            val files = baseFiles ++ testFiles
             val plans = if Files.isDirectory(outRoot) then Plan.classify(files, outRoot)
             else files.map(f => FilePlan(FileAction.Create, f.path))
             val changes = plans.filter: p =>
