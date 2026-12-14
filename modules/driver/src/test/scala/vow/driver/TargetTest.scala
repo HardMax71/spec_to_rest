@@ -189,41 +189,77 @@ class TargetTest extends CatsEffectSuite:
       val _ = run(options ++ files)
       assertEquals(run(List(exe), standalone = true), expected)
 
+  private def checkCorruption(
+      folder: Path,
+      input: String,
+      module: String,
+      process: String,
+      named: String,
+      edit: String => String,
+      expected: List[String]
+  ): Unit =
+    val spec = Files.writeString(
+      folder.resolve("test.migration"),
+      s"edition 1 module $module version 1 -> 2 process $process {}"
+    )
+    val versions = List(input, input.replace("version 1", "version 2"))
+    val fixture  = latest(versions, folder, List(spec)).head
+    val files    = generate(fixture, folder)
+    files.filter(_.endsWith("Checks.scala")).foreach: path =>
+      assert(Files.readString(Path.of(path)).contains(named))
+    val decision = Path.of(files.head)
+    val source   = Files.readString(decision)
+    val broken   = edit(source)
+    assertNotEquals(broken, source)
+    val _ = Files.writeString(decision, broken)
+    compile(files, folder)
+    List("DecisionChecks", "MigrationV1ToV2Checks").foreach: suite =>
+      val failure = onJvm(folder, s"vow.generated.$module.$process$suite", expectFailure = true)
+      expected.foreach(part => assert(failure.contains(part), failure))
+      assert(!failure.contains("|  |"), failure)
+
   test("the emitted checks reject a compiled module with two requests reversed"):
     Samples.scratch.use: folder =>
       Samples.read(resources.resolve("ordered.vow").toString).flatMap: input =>
         IO.blocking:
-          val spec = Files.writeString(
-            folder.resolve("pair.migration"),
-            "edition 1 module Test.Order version 1 -> 2 process Pair {}"
-          )
           val owner = input + """
             |expect WaitingPair {
             |  in Held(left = 2, right = 3)
             |  Command.Finish -> Closed emit Log.Entry(item = 2) emit Log.Entry(item = 3)
             |}""".stripMargin
-          val fixture =
-            latest(List(owner, owner.replace("version 1", "version 2")), folder, List(spec)).head
-          val files = generate(fixture, folder)
-          files.filter(_.endsWith("Checks.scala")).foreach: path =>
-            assert(Files.readString(Path.of(path)).contains("WaitingPair step 1"))
-          val decision = Path.of(files.head)
-          val source   = Files.readString(decision)
-          val left     = "Request.Log_Entry(saved.left)"
-          val right    = "Request.Log_Entry(saved.right)"
-          val broken   = source.replace(s"$left, $right", s"$right, $left")
-          assertNotEquals(broken, source)
-          val _ = Files.writeString(decision, broken)
-          compile(files, folder)
-          List("PairDecisionChecks", "PairMigrationV1ToV2Checks").foreach: suite =>
-            val failure = onJvm(folder, s"vow.generated.Test.Order.$suite", expectFailure = true)
+          val left  = "Request.Log_Entry(saved.left)"
+          val right = "Request.Log_Entry(saved.right)"
+          checkCorruption(
+            folder,
+            owner,
+            "Test.Order",
+            "Pair",
+            "WaitingPair step 1",
+            _.replace(s"$left, $right", s"$right, $left"),
             List(
               "Held(1,2)",
               "Command_Finish",
               "expected Commit(Closed,List(Log_Entry(1), Log_Entry(2)))",
               "got Commit(Closed,List(Log_Entry(2), Log_Entry(1)))"
-            ).foreach: part =>
-              assert(failure.contains(part), failure)
+            )
+          )
+
+  test("decision and migration suites detect an omitted pending commitment"):
+    Samples.scratch.use: folder =>
+      Samples.read(resources.resolve("commitments.vow").toString).flatMap: input =>
+        IO.blocking:
+          checkCorruption(
+            folder,
+            input,
+            "Test.Parallel",
+            "Parallel",
+            "OneAtATime step 1",
+            _.replace(
+              "Commitment.Send(saved.id), Commitment.Save(saved.id)",
+              "Commitment.Send(saved.id)"
+            ),
+            List("commitments on Some(Both(", "expected List(Send(", "Save(", "got List(Send(")
+          )
 
   test("migration checks catch a corrupted field in a request that no decision emits"):
     Samples.scratch.use: folder =>

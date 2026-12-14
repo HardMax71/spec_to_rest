@@ -99,7 +99,7 @@ object ScalaChecks:
         s"""
            |    val outstanding = $saved.toList.flatMap(D.pending)
            |    if outstanding != pending then
-           |      sys.error(s"$label | $$example | commitments on $$${saved} | expected $$pending | got $$outstanding")""".stripMargin
+           |      sys.error(s"$label$$example | commitments on $$${saved} | expected $$pending | got $$outstanding")""".stripMargin
 
     def expected(result: Outcome, data: Data = current): String =
       result match
