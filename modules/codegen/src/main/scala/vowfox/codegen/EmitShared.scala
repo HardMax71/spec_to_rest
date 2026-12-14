@@ -101,6 +101,17 @@ private[codegen] object EmitShared:
   ): Option[vowfox.profile.ProfiledEntity] =
     profiled.entities.find(e => e.entityName == entityName && e.fields.exists(_.fieldName == "id"))
 
+  // Type maps use both SQLAlchemy and SQL column names.
+  def integerRange(columnType: String): (Long, Long) =
+    columnType.toUpperCase(java.util.Locale.ROOT) match
+      case "SMALLINT" | "SMALLINTEGER"  => (Short.MinValue.toLong, Short.MaxValue.toLong)
+      case "INTEGER" | "INT" | "SERIAL" => (Int.MinValue.toLong, Int.MaxValue.toLong)
+      case _                            => (Long.MinValue, Long.MaxValue)
+
+  def pathIntegerRange(entity: ProfiledEntity, name: String, first: Boolean): (Long, Long) =
+    val column = if first then lookupColumn(entity, Some(name)) else name
+    integerRange(entity.fields.find(_.columnName == column).fold("BIGINT")(_.ormColumnType))
+
   // A field's boundary-enforceable string refinement: the entity declaration's
   // alias type plus its inline where clause, reduced by FieldRefinements.
   def entityFieldRefinement(

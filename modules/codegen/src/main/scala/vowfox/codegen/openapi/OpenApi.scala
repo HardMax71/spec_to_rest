@@ -1,6 +1,7 @@
 package vowfox.codegen.openapi
 
 import vowfox.codegen.AdminModel
+import vowfox.codegen.EmitShared
 import vowfox.codegen.JavaValues
 import vowfox.codegen.OperationContext
 import vowfox.codegen.Pagination
@@ -164,7 +165,8 @@ final case class BuildContext(
     entityDecls: Map[String, entity_decl],
     aliasAList: List[(String, type_alias_decl)],
     enumAList: List[(String, enum_decl)],
-    entityNamesList: List[String]
+    entityNamesList: List[String],
+    fastapi: Boolean = false
 )
 
 // -- Schema generation ----------------------------------------
@@ -187,6 +189,17 @@ object Schema:
     )
     FieldSchema(SchemaObjectAdapter.fromLifted(lifted), nullable)
 
+  def boundInteger(schema: SchemaObject, range: (Long, Long)): SchemaObject =
+    val (lo, hi) = range
+    if !schema.`type`.exists(_.contains("integer")) then schema
+    else if hi == Long.MaxValue then schema.copy(format = Some("int64"))
+    else
+      val min = if schema.exclusiveMinimum.exists(_ >= lo.toDouble) then schema.minimum
+      else Some(schema.minimum.fold(lo.toDouble)(_.max(lo.toDouble)))
+      val max = if schema.exclusiveMaximum.exists(_ <= hi.toDouble) then schema.maximum
+      else Some(schema.maximum.fold(hi.toDouble)(_.min(hi.toDouble)))
+      schema.copy(minimum = min, maximum = max)
+
   def makeNullable(schema: SchemaObject): SchemaObject =
     decideNullable(schema.ref, schema.`type`) match
       case _: NdNoop => schema
@@ -202,14 +215,25 @@ object Components:
   def buildComponents(profiled: ProfiledService, ctx: BuildContext): ComponentsObject =
     val schemas = collection.mutable.LinkedHashMap.empty[String, SchemaObject]
     schemas("ErrorResponse") = errorResponseSchema
+    if ctx.fastapi then schemas("HTTPValidationError") = validationErrorSchema
     for entity <- profiled.entities do
       ctx.entityDecls.get(entity.entityName).foreach: decl =>
         val decorated = decorateFields(entity, decl, ctx)
         val (createL, (readL, updateL)) =
           vowfox.ir.generated.VowfoxGenerated.buildEntitySchemas(entity.entityName, decorated)
-        schemas(entity.createSchemaName) = SchemaObjectAdapter.fromLifted(createL)
-        schemas(entity.readSchemaName) = SchemaObjectAdapter.fromLifted(readL)
-        schemas(entity.updateSchemaName) = SchemaObjectAdapter.fromLifted(updateL)
+        def model(lifted: schema_object): SchemaObject =
+          val base = SchemaObjectAdapter.fromLifted(lifted)
+          if !ctx.fastapi then base
+          else
+            base.copy(properties = base.properties.map(_.map: (key, schema) =>
+              val field = entity.fields.find(_.columnName == key)
+              key -> field.fold(schema)(f =>
+                Schema.boundInteger(schema, EmitShared.integerRange(f.ormColumnType))
+              )
+            ))
+        schemas(entity.createSchemaName) = model(createL)
+        schemas(entity.readSchemaName) = model(readL)
+        schemas(entity.updateSchemaName) = model(updateL)
     val declaredSchemes = svcSecurity(profiled.ir).map { decl =>
       ssdName(decl) -> userSecurityScheme(ssdKind(decl))
     }.toMap
@@ -253,6 +277,22 @@ object Components:
         ctx.entityNamesList
       )
       (profiledField.columnName, (lifted, nullable))
+
+  private def validationErrorSchema: SchemaObject =
+    val text     = SchemaObject(`type` = Some(List("string")))
+    val segment  = SchemaObject(`type` = Some(List("string", "integer")))
+    val location = SchemaObject(`type` = Some(List("array")), items = Some(segment))
+    val item = SchemaObject(
+      `type` = Some(List("object")),
+      properties = Some(Map("loc" -> location, "msg" -> text, "type" -> text)),
+      required = Some(List("loc", "msg", "type"))
+    )
+    val detail = SchemaObject(`type` = Some(List("array")), items = Some(item))
+    SchemaObject(
+      `type` = Some(List("object")),
+      required = Some(List("detail")),
+      properties = Some(Map("detail" -> detail))
+    )
 
   private def errorResponseSchema: SchemaObject =
     SchemaObject(
@@ -307,7 +347,7 @@ object Paths:
     paths("/admin/state") = PathItemObject(get = Some(adminStateOperation))
     for e <- AdminModel.seedTargets(profiled.ir) do
       val snake = Naming.toSnakeCase(entName(e))
-      paths(s"/admin/seed/$snake") = PathItemObject(post = Some(adminSeedOperation(snake)))
+      paths(s"/admin/seed/$snake") = PathItemObject(post = Some(adminSeedOperation(snake, ctx)))
     paths.toMap
 
   private val AdminSecurity: Option[List[Map[String, List[String]]]] =
@@ -386,7 +426,7 @@ object Paths:
       security = AdminSecurity
     )
 
-  private def adminSeedOperation(entitySnake: String): OperationObject =
+  private def adminSeedOperation(entitySnake: String, ctx: BuildContext): OperationObject =
     OperationObject(
       operationId = s"admin_seed_$entitySnake",
       summary = Some(s"Import a $entitySnake row"),
@@ -409,7 +449,8 @@ object Paths:
           headers = None,
           content = Some(Map("application/json" -> MediaTypeObject(looseObjectSchema)))
         )
-      ) ++ adminErrorResponses,
+      ) ++ adminErrorResponses ++ (if ctx.fastapi then bodyErrors(ctx)
+                                   else Map.empty[String, ResponseObject]),
       security = AdminSecurity
     )
 
@@ -524,12 +565,12 @@ object Paths:
         pattern = Some("^[!-~]+$")
       )
     ))
-    val baseParams    = buildParameters(op, ctx) ++ keyHeader
+    val baseParams    = buildParameters(op, entity, ctx) ++ keyHeader
     val declaredNames = baseParams.map(_.name).toSet
     val parameters =
       baseParams ++ paginationParameters(routeKind).filterNot(p => declaredNames.contains(p.name))
     val requestBody = buildRequestBody(op, entity, routeKind, ctx)
-    val responses   = buildResponses(op, entity, routeKind)
+    val responses   = buildResponses(op, entity, routeKind, ctx)
     OperationObject(
       operationId = op.handlerName,
       summary = Some(op.operationName),
@@ -549,8 +590,19 @@ object Paths:
     if op.requiresAuth.isEmpty then None
     else Some(op.requiresAuth.map(n => Map(n -> List.empty[String])))
 
-  private def buildParameters(op: ProfiledOperation, ctx: BuildContext): List[ParameterObject] =
-    op.endpoint.pathParams.map(p => paramObject(p, "path", ctx)) ++
+  private def buildParameters(
+      op: ProfiledOperation,
+      entity: ProfiledEntity,
+      ctx: BuildContext
+  ): List[ParameterObject] =
+    op.endpoint.pathParams.zipWithIndex.map { case (p, index) =>
+      val param = paramObject(p, "path", ctx)
+      if ctx.fastapi then
+        param.copy(schema =
+          Schema.boundInteger(param.schema, EmitShared.pathIntegerRange(entity, p.name, index == 0))
+        )
+      else param
+    } ++
       op.endpoint.queryParams.map(p => paramObject(p, "query", ctx))
 
   // Values outside the bounds are clamped (not rejected) by the handler, so the schema
@@ -675,9 +727,12 @@ object Paths:
       val properties = collection.mutable.LinkedHashMap.empty[String, SchemaObject]
       val required   = List.newBuilder[String]
       for p <- params do
-        val fs = Schema.fieldToSchema(p match { case ParamSpec(_, t, _) => t }, None, ctx)
-        properties(p match { case ParamSpec(n, _, _) => n }) =
-          if fs.nullable then Schema.makeNullable(fs.schema) else fs.schema
+        val fs        = Schema.fieldToSchema(p match { case ParamSpec(_, t, _) => t }, None, ctx)
+        val bodyField = op.requestBodyFields.find(_.fieldName == p.name).filter(_ => ctx.fastapi)
+        val schema = bodyField.fold(fs.schema)(f =>
+          Schema.boundInteger(fs.schema, EmitShared.integerRange(f.ormColumnType))
+        )
+        properties(p.name) = if fs.nullable then Schema.makeNullable(schema) else schema
         if p.required then required += (p match { case ParamSpec(n, _, _) => n })
       val req = required.result()
       Some(SchemaObject(
@@ -686,10 +741,25 @@ object Paths:
         required = if req.nonEmpty then Some(req) else None
       ))
 
+  private def bodyErrors(ctx: BuildContext): Map[String, ResponseObject] =
+    Map("422" -> validationError(ctx)) ++
+      Option.when(ctx.fastapi)(
+        "400" -> errorResponseRef("Unable to decode the request body (e.g. invalid UTF-8)")
+      )
+
+  private def validationError(ctx: BuildContext): ResponseObject =
+    if ctx.fastapi then
+      jsonResponse(
+        "Validation error",
+        SchemaObject(ref = Some("#/components/schemas/HTTPValidationError"))
+      )
+    else errorResponseRef("Validation error")
+
   private def buildResponses(
       op: ProfiledOperation,
       entity: ProfiledEntity,
-      routeKind: route_kind
+      routeKind: route_kind,
+      ctx: BuildContext
   ): Map[String, ResponseObject] =
     val status    = op.endpoint.successStatus.toString
     val success   = buildSuccessResponse(op, entity, routeKind)
@@ -714,7 +784,13 @@ object Paths:
 
     val acceptsInput = op.endpoint.bodyParams.nonEmpty ||
       op.endpoint.queryParams.nonEmpty || op.endpoint.pathParams.nonEmpty
-    if acceptsInput then responses("422") = errorResponseRef("Validation error")
+    if op.endpoint.bodyParams.nonEmpty then responses ++= bodyErrors(ctx)
+    else if acceptsInput then responses("422") = validationError(ctx)
+    if op.dafnyMethod.nonEmpty then
+      routeKind match
+        case _: RkRead | _: RkRedirect | _: RkDelete =>
+          responses("404") = errorResponseRef("Resource not found")
+        case _ => responses("409") = errorResponseRef("Precondition failed")
 
     responses.toMap
 
@@ -827,7 +903,8 @@ object OpenApi extends JavaValues:
       entityDecls = idx.entityByName,
       aliasAList = idx.aliasAList,
       enumAList = idx.enumAList,
-      entityNamesList = idx.entityNamesList
+      entityNamesList = idx.entityNamesList,
+      fastapi = profiled.profile.framework == "fastapi"
     )
 
     OpenApiDocument(

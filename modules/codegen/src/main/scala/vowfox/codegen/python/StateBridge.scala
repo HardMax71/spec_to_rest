@@ -541,8 +541,7 @@ object StateBridge:
            |
            |
            |def _from_epoch(value: Any) -> datetime:
-           |    # Columns are naive TIMESTAMPs; asyncpg and aiomysql reject aware
-           |    # values, so persist writes naive UTC.
+           |    # Use naive UTC here. The model restores the offset for TIMESTAMPTZ.
            |    return datetime.fromtimestamp(int(value), tz=timezone.utc).replace(tzinfo=None)""".stripMargin
 
     val nestedHelpers =

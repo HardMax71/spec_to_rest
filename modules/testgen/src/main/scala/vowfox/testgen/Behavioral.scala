@@ -9,8 +9,11 @@ import vowfox.profile.ProfiledService
 final case class GeneratedTest(
     name: String,
     body: String,
-    skipReason: Option[String] = None
-)
+    skipReason: Option[String] = None,
+    clause: Option[String] = None
+):
+  private[testgen] def covering(operation: String, kind: String): GeneratedTest =
+    copy(clause = Some(s"$operation.$kind"))
 
 final case class TestSkip(operation: String, kind: String, reason: String)
 
@@ -180,7 +183,7 @@ object Behavioral:
                         assertion = text,
                         nonTrivialRequires = nonTrivialRequires
                       )
-                    )
+                    ).covering(operName(opDecl), s"ensures[$idx]")
                   )
 
   private def negativeTests(
@@ -193,7 +196,7 @@ object Behavioral:
     val inputs      = operInputs(opDecl).map(prmName).toSet
     val stateFields = irStateFieldNames(ir).toSet
 
-    operRequires(opDecl).zipWithIndex.flatMap: (req, idx) =>
+    flattenAndAll(operRequires(opDecl)).distinctBy(stripSpans).zipWithIndex.flatMap: (req, idx) =>
       keyExistencePair(req).filter((in, st) =>
         inputs.contains(in) && stateFields.contains(st)
       ) match
@@ -210,13 +213,14 @@ object Behavioral:
                     pop = pop,
                     inputName = inputName,
                     stateName = stateName
-                  )
+                  ).covering(operName(opDecl), s"requires[$idx]")
                 )
               )
         case None =>
           StateMachineTests.statusRestrictionPattern(req, inputs, stateFields, ir) match
             case Some(restriction) =>
-              StateMachineTests.statusRestrictionNegativeOrSkip(opDecl, pop, ir, restriction, idx).toList
+              StateMachineTests.statusRestrictionNegativeOrSkip(opDecl, pop, ir, restriction, idx)
+                .toList.map(_.map(_.covering(operName(opDecl), s"requires[$idx]")))
             case None =>
               if isTrueLit(req) || guarded.contains(stripSpans(req)) then Nil
               else
@@ -288,7 +292,7 @@ object Behavioral:
                     fixture = fixture.flatMap(_.toOption),
                     pop = pop,
                     assertion = text
-                  )
+                  ).covering(operName(opDecl), s"invariant[${TestFormat.invName(inv, idx)}]")
                 )
 
   private def temporalTests(
@@ -347,7 +351,7 @@ object Behavioral:
                           fixture = fixture.flatMap(_.toOption),
                           pop = pop,
                           assertion = text
-                        )
+                        ).covering(operName(opDecl), s"temporal[${tmpName(t)}]")
                       )
                     )
               case TbEventually(_) =>
@@ -396,7 +400,7 @@ object Behavioral:
         s"@settings(max_examples=$maxExamples, suppress_health_check=[HealthCheck.function_scoped_fixture])\n"
       )
     val signature = inputs.map(_._1).mkString(", ")
-    sb.append(s"def $name($signature):\n")
+    sb.append(s"@_sampled\ndef $name($signature):\n")
     sb.append(s"    \"\"\"${TestFormat.escapeDocstring(docstring)}\"\"\"\n")
     if fixture.isDefined then
       sb.append("    assert client.post(\"/admin/reset\").status_code == 204\n")
