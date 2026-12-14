@@ -24,6 +24,8 @@ class UploadTest extends CatsEffectSuite:
         val emitted = Emit.emitProject(profile).map(f => f.path -> f.content).toMap
         assert(emitted.contains("app/uploads.py"))
         assert(emitted("pyproject.toml").contains("python-multipart"))
+        assert(emitted("pyproject.toml").contains("""requires-python = ">=3.11""""))
+        assert(emitted("README.md").contains("Requires Python 3.11+"))
         assert(emitted("app/routers/scans.py").contains("await _create_scan_uploads.read(request)"))
         val post = OpenApi.buildOpenApiDocument(profile).paths("/scans").post
         assert(post.exists(r => Set("400", "413", "415", "422").subsetOf(r.responses.keySet)))

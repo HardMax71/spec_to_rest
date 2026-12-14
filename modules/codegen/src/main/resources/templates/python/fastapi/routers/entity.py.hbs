@@ -24,7 +24,8 @@ _{{this.handlerName}}_uploads = Uploads(
     dependencies=[Depends({{this.authDependency}})],
 {{/if}}
 )
-{{else if this.idempotencyKey}}
+{{else}}
+{{#if this.idempotencyKey}}
 @router.{{this.method}}(
     "{{this.path}}",
     status_code={{this.successStatus}},
@@ -39,6 +40,7 @@ _{{this.handlerName}}_uploads = Uploads(
 )
 {{else}}
 @router.{{this.method}}("{{this.path}}", status_code={{this.successStatus}}{{#if this.authDependency}}, dependencies=[Depends({{this.authDependency}})]{{/if}})
+{{/if}}
 {{/if}}
 async def {{this.handlerName}}(
 {{#each this.pathParamsWithTypes}}
