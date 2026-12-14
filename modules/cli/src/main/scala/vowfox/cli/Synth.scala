@@ -439,6 +439,13 @@ object Synth:
         case None    => Cache.defaultRoot(Paths.get(""))
       Cache.make(Cache.skeletonsRoot(baseRoot)).map(Some(_))
 
+  private def reportLocalization(outcome: CegisOutcome, err: PrintStream): Unit =
+    outcome.history.localization.foreach: site =>
+      val status = if site.verified then "verified" else "unverified"
+      err.println(
+        s"[synth-verify] op=${site.operation} clause=${site.clauseLine} assertion=${site.insertionLine} local proof: $status"
+      )
+
   private def emitOutcome(
       outcome: CegisOutcome,
       opName: String,
@@ -446,6 +453,7 @@ object Synth:
       err: PrintStream
   ): IO[Unit] =
     IO.blocking {
+      reportLocalization(outcome, err)
       outcome match
         case v: CegisOutcome.Verified =>
           out.println(v.body)
@@ -480,6 +488,7 @@ object Synth:
       err: PrintStream
   ): IO[Unit] =
     IO.blocking {
+      outcome.attempts.foreach(a => reportLocalization(a.cegisOutcome, err))
       outcome match
         case v: FallbackOutcome.Verified =>
           out.println(v.body)
@@ -634,6 +643,7 @@ object Synth:
                   maxTokens = opts.maxTokens
                 )
                 orch.run(req).map: outcome =>
+                  outcome.attempts.foreach(a => reportLocalization(a.cegisOutcome, err))
                   Right(acc :+ OpOutcome.fromFallback(opName, outcome))
       .flatMap:
         case Left(code) => IO.pure(code)
