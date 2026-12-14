@@ -89,8 +89,8 @@ final case class ProfiledOperation(
     // alternative security scheme names (OpenAPI security-array OR semantics);
     // empty = public
     requiresAuth: List[String] = Nil,
-    asyncJob: Boolean = false,
-    idempotencyKey: Boolean = false
+    idempotencyKey: Boolean = false,
+    asyncJob: Boolean = false
 )
 
 final case class ProfiledService(

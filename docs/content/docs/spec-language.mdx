@@ -466,6 +466,10 @@ A process that stops before commit leaves the job pending. A restarted
 worker can pick it up. A rejected write leaves a failed receipt. The worker
 retries storage interruptions.
 
+SQLite serializes writers. The worker holds its write lock while flushing
+one direct create and recording the outcome. Keep this transaction short.
+Use PostgreSQL when submissions must proceed during a slow write.
+
 Use a direct POST create with a database-generated ID, one JWT bearer scheme
 and a non-sensitive body. Omit preconditions, success status overrides and
 `idempotency_key` on this operation. The queue retains the request until

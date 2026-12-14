@@ -35,7 +35,9 @@ object IdempotencySupport:
     val jobTable = vowfox.convention.AsyncJobs.tableName
     if enabled.isEmpty then None
     else if target.language != "python" || !Set("sqlite", "postgres")(target.database) then
-      Some("idempotency_key and async require FastAPI with SQLite or PostgreSQL")
+      val features =
+        List(Option.when(writes)("idempotency_key"), Option.when(jobs)("async")).flatten
+      Some(s"${features.mkString(" and ")} supported only on FastAPI with SQLite or PostgreSQL")
     else if jobs && schemaTables(service.schema).count(t =>
         tableName(t).equalsIgnoreCase(jobTable)
       ) != 1

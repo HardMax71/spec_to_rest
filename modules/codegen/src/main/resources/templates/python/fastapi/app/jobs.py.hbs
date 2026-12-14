@@ -99,12 +99,13 @@ async def poll(
     return Job(job_id=job_id, status=row.outcome, result=result)
 
 
+_NEXT = text("""
+    SELECT job_id FROM vowfox_jobs WHERE operation = :operation AND outcome = 'pending'
+    ORDER BY submitted, job_id LIMIT 1
+""")
 _CLAIM = text("""
     UPDATE vowfox_jobs SET outcome = 'running'
-    WHERE job_id = (
-        SELECT job_id FROM vowfox_jobs WHERE operation = :operation AND outcome = 'pending'
-        ORDER BY submitted, job_id LIMIT 1
-    ) AND outcome = 'pending'
+    WHERE job_id = :job AND outcome = 'pending'
     RETURNING job_id, payload
 """)
 _FINISH = text("""
@@ -114,9 +115,14 @@ _FINISH = text("""
 
 
 async def process_one(operation: str, execute: Handler) -> bool:
-    # The uncommitted claim rolls back on cancellation or process death.
+    # Poll without taking SQLite's writer lock. The conditional update still arbitrates
+    # concurrent workers. Only the direct insert and receipt share this write transaction.
+    async with async_session_factory() as reader:
+        job = (await reader.execute(_NEXT, {"operation": operation})).scalar_one_or_none()
+    if job is None:
+        return False
     async with async_session_factory.begin() as session:
-        row = (await session.execute(_CLAIM, {"operation": operation})).one_or_none()
+        row = (await session.execute(_CLAIM, {"job": job})).one_or_none()
         if row is None:
             return False
         try:

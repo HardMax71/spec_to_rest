@@ -17,7 +17,9 @@ class AsyncJobTest extends CatsEffectSuite:
         val emitted = Emit.emitProject(profile).map(f => f.path -> f.content).toMap
         assert(emitted.contains("app/jobs.py"))
         assert(emitted("app/main.py").contains("async with worker():"))
-        assert(emitted("app/routers/admin.py").contains("DELETE FROM vowfox_jobs"))
+        val admin   = emitted("app/routers/admin.py")
+        val dequeue = admin.indexOf("DELETE FROM vowfox_jobs")
+        assert(dequeue >= 0 && dequeue < admin.indexOf("delete(Loan)"))
         assert(emitted("alembic/versions/001_initial_schema.py").contains("idx_vowfox_jobs_scope"))
         assert(!emitted("app/services/loan.py").contains("self._session.commit()"))
         val paths  = OpenApi.buildOpenApiDocument(profile).paths
