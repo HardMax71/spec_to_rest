@@ -15,6 +15,24 @@ class UploadTest extends CatsEffectSuite:
   private def fixture =
     SpecFixtures.loadIR("uploads", "runtime")
 
+  test("a service with both uploads and ordinary timestamps uses the Python 3.11 UTC alias"):
+    for
+      source <- IO.blocking(Files.readString(Path.of("fixtures/runtime/uploads.spec")))
+      ir <- SpecFixtures.buildFromSource(
+              "timestamps",
+              source.replace(
+                "state {",
+                "entity Report { published: DateTime }\n  state { reports: Int -> lone Report\n"
+              )
+            )
+    yield
+      val profile = Annotate.buildProfiledService(ir, "python-fastapi-postgres")
+      val files   = Emit.emitProject(profile).map(f => f.path -> f.content).toMap
+      List("models", "schemas").foreach: folder =>
+        val emitted = files(s"app/$folder/report.py")
+        assert(emitted.contains("from datetime import UTC, datetime"), emitted)
+        assert(emitted.contains("tzinfo=UTC"), emitted)
+
   List("sqlite", "postgres").foreach: db =>
     test(s"$db binds file parts, ordinary fields and the multipart schema"):
       fixture.map: ir =>
