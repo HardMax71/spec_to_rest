@@ -18,7 +18,8 @@ private[parser] def spanFrom(ctx: ParserRuleContext): SpanT =
     BigInt(start.getLine),
     BigInt(start.getCharPositionInLine),
     BigInt(stop.getLine),
-    BigInt(stop.getCharPositionInLine + Option(stop.getText).map(_.length).getOrElse(1))
+    BigInt(stop.getCharPositionInLine + Option(stop.getText).map(t => t.codePointCount(0, t.length))
+      .getOrElse(1))
   )
 
 private def buildErr(msg: String, ctx: ParserRuleContext): VerifyError.Build =
@@ -83,8 +84,9 @@ object Builder:
         buildUnit(tree, _ => ()).map(finish(_, mergePreamble))
 
   private[parser] def imports(tree: SpecFileContext): List[(String, SpanT)] =
-    tree.importDecl.asScala.toList.map: imp =>
-      unquote(imp.STRING_LIT.getText) -> spanFrom(imp)
+    tree.importDecl.asScala.toList.flatMap: imp =>
+      Option(imp.STRING_LIT).filter(_.getSymbol.getTokenIndex >= 0).map: literal =>
+        unquote(literal.getText) -> spanFrom(imp)
 
   private[parser] def buildUnit(
       tree: SpecFileContext,
