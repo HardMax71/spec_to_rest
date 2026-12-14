@@ -1,0 +1,78 @@
+import hashlib
+import json
+import time
+from collections.abc import Awaitable, Callable
+from typing import TypeVar
+
+from fastapi import HTTPException, Request
+from pydantic import TypeAdapter
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+T = TypeVar("T")
+
+_CLAIM = text("""
+    INSERT INTO vowfox_idempotency (scope_hash, payload_hash, expires_at, reply)
+    VALUES (:scope, :payload, :expiry, '')
+    ON CONFLICT (scope_hash) DO UPDATE SET
+        payload_hash = excluded.payload_hash, expires_at = excluded.expires_at, reply = ''
+    WHERE vowfox_idempotency.expires_at <= :now
+    RETURNING scope_hash
+""")
+_LOOKUP = text("""
+    SELECT payload_hash, reply FROM vowfox_idempotency WHERE scope_hash = :scope
+""")
+_STORE = text("""
+    UPDATE vowfox_idempotency SET reply = :reply WHERE scope_hash = :scope
+""")
+
+
+def _digest(value: object) -> str:
+    data = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
+async def run_once(
+    session: AsyncSession,
+    request: Request,
+    claims: dict[str, object],
+    key: str | None,
+    operation: str,
+    result_type: type[T],
+    invoke: Callable[[], Awaitable[T]],
+    *,
+    missing_status: int = 404,
+) -> T:
+    adapter = TypeAdapter(result_type)
+    async with session.begin():
+        if key is not None:
+            subject = claims.get("sub")
+            issuer = claims.get("iss", "")
+            if not isinstance(subject, str) or not subject or not isinstance(issuer, str):
+                raise HTTPException(status_code=401, detail="A caller identity is required")
+            if len(request.headers.getlist("idempotency-key")) != 1:
+                raise HTTPException(status_code=400, detail="Duplicate Idempotency-Key")
+
+            scope = _digest([issuer, subject, operation, key])
+            # Use the accepted JSON input before model serialization masks secret fields.
+            body = await request.json() if request.method == "POST" else None
+            payload = _digest([request.method, request.url.path, body])
+            now = int(time.time())
+            params = {"scope": scope, "payload": payload, "expiry": now + 86400, "now": now}
+            # The unique key serializes competing transactions. A failed operation
+            # rolls back the claim along with the business write.
+            claimed = await session.execute(_CLAIM, params)
+            if claimed.scalar_one_or_none() is None:
+                saved = await session.execute(_LOOKUP, {"scope": scope})
+                previous, reply = saved.one()
+                if previous != payload:
+                    raise HTTPException(status_code=409, detail="Key reused with different input")
+                return adapter.validate_json(reply)
+
+        result = await invoke()
+        if result is False:
+            raise HTTPException(status_code=missing_status, detail="not found")
+        if key is not None:
+            encoded = adapter.dump_json(result).decode("utf-8")
+            await session.execute(_STORE, {"scope": scope, "reply": encoded})
+        return result

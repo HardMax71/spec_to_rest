@@ -88,7 +88,8 @@ final case class ProfiledOperation(
     dafnyCandidates: List[CandidateInput] = Nil,
     // alternative security scheme names (OpenAPI security-array OR semantics);
     // empty = public
-    requiresAuth: List[String] = Nil
+    requiresAuth: List[String] = Nil,
+    idempotencyKey: Boolean = false
 )
 
 final case class ProfiledService(

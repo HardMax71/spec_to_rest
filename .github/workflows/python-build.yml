@@ -21,6 +21,8 @@ on:
       - "fixtures/spec/url_shortener.spec"
       - "fixtures/spec/todo_list.spec"
       - "fixtures/runtime/transition.py"
+      - "fixtures/runtime/keyed_loans.spec"
+      - "fixtures/runtime/idempotency.py"
       - "fixtures/spec/ecommerce.spec"
       - "fixtures/spec/auth_service.spec"
   push:
@@ -187,6 +189,21 @@ jobs:
           uv run alembic upgrade head
           uv run alembic downgrade base
           uv run alembic upgrade head
+
+      - name: Check transactional replay on a fresh database
+        if: matrix.fixture == 'todo_list' && matrix.dialect == 'sqlite'
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./replay.db
+        run: |
+          sbt -batch "cli/run compile fixtures/runtime/keyed_loans.spec --framework fastapi --db sqlite --out replay --no-tests"
+          cp fixtures/runtime/idempotency.py replay/
+          cd replay
+          JWT_SECRET="$(openssl rand -hex 32)"
+          export JWT_SECRET
+          uv sync --all-extras
+          uv run alembic upgrade head
+          uv run python idempotency.py
+          uv run alembic downgrade base
 
       - name: Mint per-run admin token
         run: echo "ADMIN_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"

@@ -150,6 +150,7 @@ where
       else if prop = STR ''http_header''         then parseHttpHeaderPv e
       else if prop = STR ''db_table''            then parseNonEmptyStringPv e
       else if prop = STR ''db_timestamps''       then parseBoolPv e
+      else if prop = STR ''idempotency_key''     then parseBoolPv e
       else if prop = STR ''plural''              then parseNonEmptyStringPv e
       else if prop = STR ''partial_index''       then parseNonEmptyStringPv e
       else if prop = STR ''test_strategy''       then parseTestStrategyPv e
