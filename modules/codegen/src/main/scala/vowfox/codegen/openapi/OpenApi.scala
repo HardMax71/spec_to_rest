@@ -91,7 +91,11 @@ final case class ParameterObject(
     schema: SchemaObject
 )
 
-final case class MediaTypeObject(schema: SchemaObject)
+final case class EncodingObject(contentType: String)
+final case class MediaTypeObject(
+    schema: SchemaObject,
+    encoding: Option[Map[String, EncodingObject]] = None
+)
 final case class HeaderObject(description: Option[String], schema: SchemaObject)
 
 final case class RequestBodyObject(
@@ -660,6 +664,8 @@ object Paths:
       case _                             => false
     if isGetOrDelete then None
     else if op.endpoint.bodyParams.isEmpty && !(op.idempotencyKey && isCreate) then None
+    else if op.uploads.nonEmpty then
+      inlineBodySchema(op, ctx).map(schema => multipartBody(op, schema))
     else if isCreate || isKindCreate then
       Some(componentBody(entity.createSchemaName))
     else if isKindReplaceOrPartialUpdate then
@@ -671,6 +677,36 @@ object Paths:
           description = None,
           content = Map("application/json" -> MediaTypeObject(inline))
         )
+
+  private def multipartBody(op: ProfiledOperation, schema: SchemaObject): RequestBodyObject =
+    val file = SchemaObject(
+      `type` = Some(List("string")),
+      format = Some("binary"),
+      description = Some("At most 1 MiB per file")
+    )
+    val files = op.uploads.map: binding =>
+      val part = if binding.cardinality == "many" then
+        SchemaObject(
+          `type` = Some(List("array")),
+          items = Some(file),
+          minItems = Some(1),
+          maxItems = Some(4)
+        )
+      else file
+      binding.field -> part
+    val encoding = op.uploads.map(b => b.field -> EncodingObject(b.media)).toMap
+    val optional = op.uploads.filter(_.cardinality == "optional").map(_.field).toSet
+    val required = op.endpoint.bodyParams.map(_.name).filterNot(optional)
+    val body = schema.copy(
+      properties = schema.properties.map(_ ++ files),
+      required = Option.when(required.nonEmpty)(required),
+      additionalProperties = Some(SOBBool(false))
+    )
+    RequestBodyObject(
+      true,
+      Some("At most 8 MiB including multipart framing"),
+      Map("multipart/form-data" -> MediaTypeObject(body, Some(encoding)))
+    )
 
   private def componentBody(schemaName: String): RequestBodyObject =
     RequestBodyObject(
@@ -729,6 +765,10 @@ object Paths:
     val success   = buildSuccessResponse(op, entity, routeKind)
     val responses = collection.mutable.LinkedHashMap.empty[String, ResponseObject]
     responses(status) = success
+    if op.uploads.nonEmpty then
+      responses("400") = errorResponseRef("Invalid multipart body")
+      responses("413") = errorResponseRef("Upload too large")
+      responses("415") = errorResponseRef("Unsupported media type")
     if op.idempotencyKey then
       responses("400") = errorResponseRef("Duplicate Idempotency-Key")
       responses("401") = errorResponseRef("Missing or invalid caller identity")

@@ -30,7 +30,7 @@ make docker-down
 
 ## Development without Docker
 
-Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
+Requires Python 3.{{#if needsUploads}}11{{else}}10{{/if}}+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync --all-extras

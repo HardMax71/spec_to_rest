@@ -76,6 +76,7 @@ final case class RenderContext(
     routerImport: String = "admin",
     authSettingLines: List[String] = Nil,
     needsJwt: Boolean = false,
+    needsUploads: Boolean = false,
     pins: ActionPins = ActionPins.Current
 )
 
@@ -92,6 +93,7 @@ object RenderContext:
       "profile"           -> ctx.profile,
       "scalarStateFields" -> ctx.scalarStateFields,
       "hasScalarOps"      -> ctx.hasScalarOps,
+      "needsUploads"      -> ctx.needsUploads,
       "needsJwt"          -> ctx.needsJwt,
       "pagination"        -> Pagination.view,
       "pins"              -> ctx.pins
@@ -132,6 +134,7 @@ object RenderContext:
         modules.sorted.mkString(", ")
       },
       authSettingLines = vowfox.codegen.python.SecurityPython.settingLines(profiled.ir),
+      needsUploads = profiled.operations.exists(_.uploads.nonEmpty),
       needsJwt = AuthSchemes.needsJwt(profiled.ir)
     )
 

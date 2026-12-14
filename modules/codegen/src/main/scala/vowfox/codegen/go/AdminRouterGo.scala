@@ -4,6 +4,7 @@ import vowfox.codegen.AdminModel
 import vowfox.codegen.KernelTypes
 import vowfox.convention.ScalarState
 import vowfox.ir.Naming
+import vowfox.ir.generated.VowfoxGenerated.ServiceIRFull
 import vowfox.ir.generated.VowfoxGenerated.entFields
 import vowfox.ir.generated.VowfoxGenerated.entName
 import vowfox.ir.generated.VowfoxGenerated.entity_decl
@@ -133,7 +134,7 @@ object AdminRouterGo:
       else ""
     val seedTargets = AdminModel.seedTargets(ir)
     val seedHandlers = seedTargets
-      .map(e => seedHandler(e, isPg))
+      .map(e => seedHandler(e, isPg, ir))
       .mkString("\n\n")
     val seedSection = if seedTargets.isEmpty then "" else "\n\n" + seedHandlers
 
@@ -246,9 +247,9 @@ object AdminRouterGo:
         |}
         |""".stripMargin
 
-  private def seedHandler(e: entity_decl, isPg: Boolean): String =
+  private def seedHandler(e: entity_decl, isPg: Boolean, ir: ServiceIRFull): String =
     val snake  = Naming.toSnakeCase(entName(e))
-    val pk     = AdminModel.primaryKeyField(e).getOrElse("id")
+    val pk     = AdminModel.primaryKeyField(e, ir).getOrElse("id")
     val pkCol  = Naming.toColumnName(pk)
     val fields = entFields(e)
     val cols   = fields.map(f => (fldName(f), Naming.toColumnName(fldName(f))))

@@ -4,6 +4,27 @@ router = APIRouter(tags=["{{snake_case entity.entityName}}"])
 
 {{#each entityOperations}}
 
+{{#if this.uploads}}
+_{{this.handlerName}}_uploads = Uploads(
+    {{this.requestBodyType}},
+    {
+{{#each this.uploads}}
+        "{{this.field}}": ("{{this.media}}", "{{this.cardinality}}"),
+{{/each}}
+    },
+)
+
+
+@router.{{this.method}}(
+    "{{this.path}}",
+    status_code={{this.successStatus}},
+    openapi_extra=_{{this.handlerName}}_uploads.openapi(),
+    responses=_{{this.handlerName}}_uploads.responses,
+{{#if this.authDependency}}
+    dependencies=[Depends({{this.authDependency}})],
+{{/if}}
+)
+{{else}}
 {{#if this.idempotencyKey}}
 @router.{{this.method}}(
     "{{this.path}}",
@@ -20,11 +41,14 @@ router = APIRouter(tags=["{{snake_case entity.entityName}}"])
 {{else}}
 @router.{{this.method}}("{{this.path}}", status_code={{this.successStatus}}{{#if this.authDependency}}, dependencies=[Depends({{this.authDependency}})]{{/if}})
 {{/if}}
+{{/if}}
 async def {{this.handlerName}}(
 {{#each this.pathParamsWithTypes}}
     {{this.name}}: {{this.routerType}},
 {{/each}}
-{{#if this.hasRequestBody}}
+{{#if this.uploads}}
+    request: Request,
+{{else if this.hasRequestBody}}
     body: {{this.requestBodyType}},
 {{/if}}
 {{#each this.queryParamsWithTypes}}
@@ -42,6 +66,9 @@ async def {{this.handlerName}}(
 {{/if}}
     session: AsyncSession = Depends(get_session),
 ) -> {{this.responseAnnotation}}:
+{{#if this.uploads}}
+    body = await _{{this.handlerName}}_uploads.read(request)
+{{/if}}
     svc = {{../entity.entityName}}Service(session)
 {{#if this.idempotencyKey}}
 {{#if (eq this.routeKind "delete")}}
