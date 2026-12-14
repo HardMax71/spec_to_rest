@@ -27,6 +27,14 @@ class UrlMappingRead(BaseModel):
             return value.replace(tzinfo=timezone.utc)
         return value
 
+    @field_validator("created_at")
+    @classmethod
+    def _stored_utc(cls, value: datetime | None) -> datetime | None:
+        # SQLite and MySQL return naive datetimes for UTC columns.
+        if value is not None and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
 
 class UrlMappingUpdate(BaseModel):
     code: str | None = Field(default=None, min_length=6, pattern="^[a-zA-Z0-9]+$")

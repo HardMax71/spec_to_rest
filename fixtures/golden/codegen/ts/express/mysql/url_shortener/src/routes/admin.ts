@@ -17,6 +17,7 @@ type AnyPrisma = Record<string, {
 
 function rowToDict_UrlMapping(r: Record<string, unknown>): Record<string, unknown> {
   return {
+    id: r.id,
     code: r.code,
     url: r.url,
     created_at: r.created_at == null ? null : new Date(r.created_at as string | Date).toISOString(),
