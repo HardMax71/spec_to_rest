@@ -243,6 +243,18 @@ lazy val testgen = (project in file("modules/testgen"))
     ) ++ commonMainDeps ++ commonTestDeps
   )
 
+// Keep the editor classpath independent of the solvers and synthesis providers.
+lazy val lsp = (project in file("modules/lsp"))
+  .settings(noTestWarts *)
+  .dependsOn(ir, parser, lint)
+  .settings(
+    name                := "vowfox-lsp",
+    Compile / mainClass := Some("vowfox.lsp.Main"),
+    libraryDependencies ++= Seq(
+      "org.eclipse.lsp4j" % "org.eclipse.lsp4j" % "1.0.0"
+    ) ++ commonMainDeps ++ commonTestDeps
+  )
+
 lazy val bench = (project in file("modules/bench"))
   .dependsOn(ir, parser, verify)
   .enablePlugins(JmhPlugin)
@@ -327,6 +339,7 @@ lazy val arch = (project in file("modules/arch"))
     testgen,
     lint,
     bench,
+    lsp,
     cli
   )
   .settings(
@@ -355,6 +368,7 @@ lazy val root = (project in file("."))
     synth,
     cli,
     bench,
+    lsp,
     arch
   )
   .settings(
