@@ -21,8 +21,19 @@ class UploadTest extends CatsEffectSuite:
         val profile = Annotate.buildProfiledService(ir, s"python-fastapi-$db")
         assertEquals(Validate.validateConventions(svcConventions(ir), ir), Nil)
         assertEquals(UploadSupport.unsupported(profile), None)
+        val bridge = vowfox.codegen.python.StateBridge.plan(profile)
+        assert(
+          bridge.exists(_.entityRowRelations.exists(r =>
+            r.stateField == "scans" && r.generatedKey
+          )),
+          bridge
+        )
+        assert(vowfox.codegen.python.StateBridge.emit(profile).contains("id=scan_key"))
         val emitted = Emit.emitProject(profile).map(f => f.path -> f.content).toMap
-        assert(emitted.contains("app/uploads.py"))
+        val runtime = emitted("app/uploads.py")
+        assert(runtime.contains("_FILE_LIMIT = 1024 * 1024"))
+        assert(runtime.contains("_REQUEST_LIMIT = 8 * _FILE_LIMIT"))
+        assert(runtime.contains("""4 if kind == "many" else 1"""))
         assert(emitted("pyproject.toml").contains("python-multipart"))
         assert(emitted("pyproject.toml").contains("""requires-python = ">=3.11""""))
         assert(emitted("README.md").contains("Requires Python 3.11+"))
@@ -38,6 +49,8 @@ class UploadTest extends CatsEffectSuite:
           Set("file", "title", "pages", "extras")
         )
         val fields = form.schema.properties.toList.flatten.toMap
+        assert(fields("file").description.exists(_.contains("1 MiB")))
+        assert(post.flatMap(_.requestBody).flatMap(_.description).exists(_.contains("8 MiB")))
         assert(fields("file").format.contains("binary"))
         assert(fields("extras").items.flatMap(_.format).contains("binary"))
         assertEquals(fields("extras").maxItems, Some(4))

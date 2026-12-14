@@ -22,7 +22,7 @@ async def run():
     assert set(content["schema"]["required"]) == {"file", "title", "pages", "extras"}
     assert content["schema"]["properties"]["extras"]["items"]["format"] == "binary"
     data = bytes(range(256))
-    pdf = ("file", ("ignore.pdf", data, "application/pdf"))
+    pdf = ("file", ("ignore.pdf", data, "application/pdf; version=1.7"))
     cover = ("cover", ("cover.png", b"", "image/png"))
     extra = ("extras", ("a.bin", b"a", "application/octet-stream"))
     second = ("extras", ("b.bin", b"b", "application/octet-stream"))

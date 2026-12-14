@@ -31,7 +31,7 @@ def _invalid(field: str) -> RequestValidationError:
 async def _encode(part: str | UploadFile, field: str, media: str) -> str:
     if not isinstance(part, UploadFile):
         raise _invalid(field)
-    if (part.content_type or "").lower() != media:
+    if (part.content_type or "").partition(";")[0].strip().lower() != media:
         raise HTTPException(415, "Unsupported file media type")
     data = await part.read(_FILE_LIMIT + 1)
     if len(data) > _FILE_LIMIT:

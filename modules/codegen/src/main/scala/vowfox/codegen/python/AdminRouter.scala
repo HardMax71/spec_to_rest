@@ -96,7 +96,10 @@ object AdminRouter:
       case Nil   => ""
       case names => s"\nfrom sqlalchemy import ${names.mkString(", ")}"
 
-    s"""from datetime import date, datetime, timezone
+    val (dateImports, utc) = if profiled.operations.exists(_.uploads.nonEmpty) then
+      ("UTC, date, datetime", "UTC")
+    else ("date, datetime, timezone", "timezone.utc")
+    s"""from datetime import $dateImports
        |from typing import Any
        |
        |from fastapi import APIRouter, ${if seedTargets.nonEmpty then "Body, " else ""}Depends
@@ -138,7 +141,7 @@ object AdminRouter:
        |    if parsed.tzinfo is None:
        |        return parsed
        |    # Match the state bridge's naive UTC values for SQLAlchemy DateTime columns.
-       |    return parsed.astimezone(timezone.utc).replace(tzinfo=None)
+       |    return parsed.astimezone($utc).replace(tzinfo=None)
        |
        |
        |@router.post("/reset", status_code=204)
@@ -157,7 +160,7 @@ object AdminRouter:
 
   private def seedHandler(entity: entity_decl, ir: ServiceIRFull): String =
     val snake  = Naming.toSnakeCase(entName(entity))
-    val pkName = AdminModel.primaryKeyField(entity).getOrElse("id")
+    val pkName = AdminModel.primaryKeyField(entity, ir).getOrElse("id")
     val dtFields = entFields(entity)
       .filter(fld => isDateTimeType(svcTypeAliases(ir), fldType(fld)))
       .map(fldName)

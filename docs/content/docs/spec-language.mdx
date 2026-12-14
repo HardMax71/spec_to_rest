@@ -454,8 +454,9 @@ actually contains. Validate untrusted content before rendering or processing
 it. Each file can contain up to 1 MiB. The whole request, including boundaries,
 can use up to 8 MiB.
 
-A malformed multipart body returns 400. Oversize files and requests return 413.
-A wrong media type returns 415. Missing, duplicate or invalid fields return 422.
+A malformed multipart body or a part count over the parser limit returns 400.
+Oversize files and requests return 413. A wrong media type returns 415.
+Within the parser limits, missing, duplicate or invalid fields return 422.
 Validation runs before the write.
 
 The [scan example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/uploads.spec)
@@ -463,6 +464,7 @@ uses a direct FastAPI create with a database-generated ID. Install Python 3.11
 or later for multipart parsing. SQLite and PostgreSQL
 support this binding. Match each input to an entity field of the same name
 and type. Use POST with status 200 or 201 and require at least one file.
+Use the types shown directly. Upload fields do not accept aliases.
 Ordinary fields must be required `String`, `Int` or `Bool` values.
 Omit defaults, sensitive fields, preconditions and idempotency keys on this
 operation. Other operations continue to accept JSON.

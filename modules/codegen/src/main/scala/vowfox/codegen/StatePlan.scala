@@ -20,6 +20,9 @@ object StatePlan:
       valueField: Option[ProfiledField],
       isSeq: Boolean = false
   ):
+    def generatedKey: Boolean =
+      keyField.exists(k => k.fieldName == "id" && !entity.fields.exists(_.fieldName == "id"))
+
     def isEntityRow: Boolean =
       valueField.isEmpty && !isSeq
 
@@ -134,7 +137,13 @@ object StatePlan:
                       // profiled field; the bridge reinserts in seq order.
                       relations += RelationPlan(name, entity, None, None, isSeq = true)
                   else
-                    entity.fields.find(_.fieldName == p.keyFieldName) match
+                    val keyField = entity.fields.find(_.fieldName == p.keyFieldName).orElse:
+                      Option.when(
+                        p.keyFieldName == "id" && shape == AdminModel.ProjectionValue.EntityRow
+                      )(
+                        vowfox.profile.Annotate.generatedKey(profiled.profile)
+                      )
+                    keyField match
                       case None =>
                         problems += s"state field '$name': key field '${p.keyFieldName}' not on '${p.entityName}'"
                       case Some(key) =>

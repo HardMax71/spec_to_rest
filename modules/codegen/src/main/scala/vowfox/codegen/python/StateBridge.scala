@@ -428,6 +428,7 @@ object StateBridge:
       persistLines += s"            ${snake}_row = ${snake}_rows.get(${snake}_key)"
       persistLines += s"            if ${snake}_row is None:"
       persistLines += s"                session.add($model("
+      if r.generatedKey then persistLines += s"                    id=${snake}_key,"
       for f <- e.fields do
         persistLines += s"                    ${f.columnName}=${fromDafnyFieldExpr(kindFor(profiled, e.entityName, f), f, s"${snake}_value")},"
       persistLines += "                ))"

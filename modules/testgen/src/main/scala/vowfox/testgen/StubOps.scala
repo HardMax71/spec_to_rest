@@ -31,7 +31,7 @@ object StubOps:
           case SeqTypeF(_, _) => true
           case _              => false
       case _ => false
-    if op.uploads.nonEmpty then
+    if op.uploads.nonEmpty && !seqOut then
       operOutputs(opDecl).find(p =>
         prmType(p) match
           case NamedTypeF(n, _) => op.targetEntity.contains(n)

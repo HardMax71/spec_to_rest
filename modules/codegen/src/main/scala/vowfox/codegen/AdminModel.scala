@@ -3,6 +3,7 @@ package vowfox.codegen
 import vowfox.convention.ScalarState
 import vowfox.ir.TransitionContracts
 import vowfox.ir.generated.VowfoxGenerated.*
+import vowfox.profile.TypeMap
 
 object AdminModel:
 
@@ -36,7 +37,7 @@ object AdminModel:
       if projection.valueShape == ProjectionValue.EntityRow
       entity <- svcEntities(ir).find(e => entName(e) == projection.entityName).toList
       if TransitionContracts.rowRelations(ir, entName(entity)).contains(state)
-      if primaryKeyField(entity).contains(projection.keyFieldName)
+      if primaryKeyField(entity, ir).contains(projection.keyFieldName)
     yield SeedBinding(input, state, entity, projection.keyFieldName)).distinct
 
   // Entity names the /admin/state handler must query rows for: every
@@ -96,7 +97,7 @@ object AdminModel:
       case (Some(kn), Some(vn)) if entityList.exists(e => entName(e) == vn) =>
         for
           entity <- entityList.find(e => entName(e) == vn)
-          key <- if kn == "Int" && hasGeneratedKey(entity, ir) then Some("id")
+          key <- if isInteger(k, ir) && hasGeneratedKey(entity, ir) then Some("id")
                  else entFields(entity).find(f => typeName(fldType(f)).contains(kn)).map(fldName)
         yield Projection(vn, key, ProjectionValue.EntityRow)
       case (Some(kn), Some(vn)) =>
@@ -119,11 +120,18 @@ object AdminModel:
             )
       case _ => None
 
+  private def isInteger(t: type_expr, ir: ServiceIRFull): Boolean =
+    val aliases = svcTypeAliases(ir).map(a => talName(a) -> talType(a)).toMap
+    typeName(TypeMap.resolveTypeExpr(t, aliases)).contains("Int")
+
   def hasGeneratedKey(e: entity_decl, ir: ServiceIRFull): Boolean =
     !entFields(e).exists(f => fldName(f) == "id") && svcOperations(ir).exists: op =>
       val outputs = operOutputs(op)
-      outputs.exists(p => prmName(p) == "id" && typeName(prmType(p)).contains("Int")) &&
+      outputs.exists(p => prmName(p) == "id" && isInteger(prmType(p), ir)) &&
       outputs.exists(p => typeName(prmType(p)).contains(entName(e)))
+
+  def primaryKeyField(e: entity_decl, ir: ServiceIRFull): Option[String] =
+    if hasGeneratedKey(e, ir) then Some("id") else primaryKeyField(e)
 
   def primaryKeyField(e: entity_decl): Option[String] =
     val fs = entFields(e)

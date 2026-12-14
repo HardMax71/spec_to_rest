@@ -475,7 +475,7 @@ object Behavioral:
       val overrides = TestStrategyOverrides.from(ir)
       val pairs = params.map: p =>
         val ctx = StrategyCtx.OperationInput(pop.operationName, p.name)
-        val expr = TestFormat.inputStrategy(pop, p.name)(Strategies.expressionFor(
+        val expr = TestFormat.inputStrategy(pop, p.name, overrides)(Strategies.expressionFor(
           p.typeExpr,
           ir,
           ctx,

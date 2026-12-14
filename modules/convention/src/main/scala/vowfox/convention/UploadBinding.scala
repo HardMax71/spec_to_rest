@@ -24,7 +24,7 @@ object UploadBinding:
         Some("upload requires one lowercase media type, such as application/pdf")
       else
         Option.when(resolve(ir, op, field).isEmpty)(
-          s"$op.upload needs a String, Option[String] or Seq[String] input named '$field'"
+          s"$op.upload needs a String, Option[String] or Seq[String] input without aliases named '$field'"
         )
     case _ => None
 

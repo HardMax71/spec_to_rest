@@ -597,8 +597,13 @@ object Stateful:
       case head :: Nil => Some(head)
       case _           => None
 
-    val matchingEb = if pop.uploads.nonEmpty then None
-    else targetEbBundles.orElse(pkFieldNameMatch).orElse(uniqueTypeMatch)
+    val matchingEb =
+      if pop.uploads.exists(_.field == paramName) then None
+      else
+        pop.kind match
+          // A create receives data, not its own generated key. Only named references can use a bundle.
+          case _: Create | _: CreateChild => pkFieldNameMatch
+          case _                          => targetEbBundles.orElse(pkFieldNameMatch).orElse(uniqueTypeMatch)
 
     matchingEb match
       case Some(eb) =>
@@ -644,7 +649,7 @@ object Stateful:
           .find(o => operName(o) == pop.operationName)
           .map(o => flattenEnsures(operRequires(o)))
           .getOrElse(Nil)
-        TestFormat.inputStrategy(pop, paramName)(Strategies.expressionForInput(
+        TestFormat.inputStrategy(pop, paramName, overrides)(Strategies.expressionForInput(
           paramType,
           ir,
           ctx,

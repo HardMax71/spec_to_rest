@@ -60,17 +60,35 @@ private[testgen] object TestFormat:
         val sctx = StrategyCtx.OperationInput(pop.operationName, p.name)
         (
           p.name,
-          Strategies.expressionForInput(p.typeExpr, ir, sctx, overrides, p.name, atoms, backend)
+          inputStrategy(pop, p.name, overrides)(
+            Strategies.expressionForInput(p.typeExpr, ir, sctx, overrides, p.name, atoms, backend)
+          )
         )
       pairs.collectFirst { case (n, StrategyExpr.Skip(r)) => s"input '$n': $r" } match
         case Some(reason) => Left(reason)
         case None         => Right(pairs.collect { case (n, StrategyExpr.Code(t)) => (n, t) })
 
-  def inputStrategy(pop: ProfiledOperation, name: String)(default: => StrategyExpr): StrategyExpr =
+  def inputStrategy(
+      pop: ProfiledOperation,
+      name: String,
+      overrides: TestStrategyOverrides
+  )(default: => StrategyExpr): StrategyExpr =
     pop.uploads.find(_.field == name) match
-      case None => default
+      case None          => default
       case Some(binding) =>
-        val data = """st.binary(max_size=256).map(lambda b: base64.b64encode(b).decode("ascii"))"""
+        // Redact each generated blob before wrapping it in an optional or repeated part.
+        val ctx = StrategyCtx.OperationInput(pop.operationName, name)
+        val data = overrides.resolve(ctx) match
+          case Some("redacted") => """st.just(base64.b64encode(b"REDACTED").decode("ascii"))"""
+          case _ =>
+            val raw =
+              """st.binary(max_size=256).map(lambda b: base64.b64encode(b).decode("ascii"))"""
+            if vowfox.codegen.SensitiveFields.isSensitive(name) && !overrides.resolve(ctx).contains(
+                "live"
+              )
+            then
+              PythonHypothesisStrategy.redactWrap(raw)
+            else raw
         StrategyExpr.Code(binding.cardinality match
           case "many"     => s"st.lists($data, min_size=1, max_size=4)"
           case "optional" => s"st.one_of(st.none(), $data)"
@@ -81,7 +99,8 @@ private[testgen] object TestFormat:
     val parts = pop.endpoint.bodyParams.map: p =>
       val key = ExprToPython.pyString(p.name)
       pop.uploads.find(_.field == p.name) match
-        case None => s"($key, (None, str(${p.name})))"
+        case None =>
+          s"*[($key, (None, str(_value))) for _value in [${p.name}] if _value is not None]"
         case Some(binding) =>
           val values =
             if binding.cardinality == "many" then binding.field else s"[${binding.field}]"

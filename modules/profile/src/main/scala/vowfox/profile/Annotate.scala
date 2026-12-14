@@ -100,6 +100,14 @@ object Annotate:
       fields = profiledFlds
     )
 
+  def generatedKey(profile: DeploymentProfile): ProfiledField =
+    profileField(
+      "id",
+      NamedTypeF("Int", None),
+      profile,
+      TypeContext(Set.empty, Set.empty, Map.empty)
+    )
+
   private def profileField(
       fieldName: String,
       typeExpr: type_expr,

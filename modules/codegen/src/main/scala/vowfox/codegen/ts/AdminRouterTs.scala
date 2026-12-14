@@ -120,7 +120,7 @@ object AdminRouterTs:
     val seedHandlers = seedTargets
       .map: e =>
         val snake = Naming.toSnakeCase(entName(e))
-        val pk    = AdminModel.primaryKeyField(e).getOrElse("id")
+        val pk    = AdminModel.primaryKeyField(e, ir).getOrElse("id")
         val pkTs  = pk
         val cols  = colsOf(e)
         val dataPairs = cols
