@@ -422,6 +422,7 @@ Each property applies to a specific target kind.
     http_method: { type: 'enum', description: 'GET, POST, PUT, PATCH or DELETE.' },
     upload: { type: 'string', description: 'Bind an input to a file part with one allowed media type.' },
     async: { type: 'Bool', description: 'Queue an authenticated create and return a job ID. Off by default.' },
+    webhook: { type: 'Bool', description: 'Let callers subscribe to events from their own authenticated creates.' },
     idempotency_key: { type: 'Bool', description: 'Accept a retry key on a supported authenticated create or delete. Off by default.' },
     http_path: { type: 'string', description: 'Start with a slash. Each {param} must name an input.' },
     http_status_failure: { type: 'int', description: 'Override a missing resource or state conflict response using a qualifier.' },
@@ -517,6 +518,61 @@ and a non-sensitive body. Omit preconditions, success status overrides and
 `idempotency_key` on this operation. The queue retains the request until
 completion and the successful reply until you remove the row. Protect the
 queue as application data. Removing completed rows ends replay protection.
+
+### Notifying a receiver after a write
+
+A library has a separate service that prints checkout receipts. A librarian
+subscribes to events from their own successful checkouts. Add this rule to
+the service's `conventions` block.
+
+```text
+CreateLoan.webhook = true
+```
+
+The [checkout example](https://github.com/HardMax71/vowfox/blob/main/fixtures/runtime/hook_loans.spec)
+also enables retry keys. A replay returns the saved response and produces
+no additional event. The webhook binding works on direct POST creates with
+JSON bodies, database-generated IDs and one JWT bearer scheme. Omit
+preconditions. FastAPI supports SQLite 3.35 or later and PostgreSQL.
+
+Before starting the server, apply its migrations. Set `WEBHOOK_URL` to an
+HTTPS endpoint you control. The address must have no embedded credentials,
+query or fragment. For local tests, HTTP is allowed on `127.0.0.1` only.
+The sender ignores redirects and environment proxies. Clients supply no URL.
+Set `WEBHOOK_SECRET` to a Base64 encoding of at least 32 random bytes and
+provision the same signing key at the receiver.
+
+Call `PUT /subscriptions/create_loan` to subscribe and
+`DELETE /subscriptions/create_loan` to cancel. Both return 204 and can be
+repeated. The JWT issuer and subject identify the caller. A new endpoint
+requires a new subscription. Cancelling removes queued deliveries. A
+request already in flight may still arrive.
+
+The server saves the event in the same transaction as the loan. The
+worker can only see committed events. A rollback leaves no event to send.
+The receiver gets a POST with a JSON body like this one.
+
+```json
+{
+  "event_id": "aa93cf23-777f-4e31-b696-2a5765d25ef3",
+  "type": "CreateLoan.succeeded",
+  "data": { "id": 27 }
+}
+```
+
+Verify the raw body and the `webhook-id`, `webhook-timestamp` and
+`webhook-signature` headers with a [Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md)
+verifier. Deduplicate by event ID before printing. If the receiver
+processes a message but the acknowledgement is lost, the same event can
+arrive again. Each attempt signs the original body with a fresh timestamp.
+
+A 2xx response acknowledges delivery. Other responses and transport failures
+schedule retries after 1, 2, 4 and 8 seconds. After five recorded failures the
+row stays in `vowfox_deliveries` with `outcome` set to `failed`. An interrupted sender
+can reclaim its work after 60 seconds. Keep lifespan events enabled so the
+worker runs. The generated `openapi.yaml` describes subscription endpoints
+in `paths` and the outbound request in `webhooks`. An admin reset removes
+all subscriptions and delivery history.
 
 ### Retrying a write
 

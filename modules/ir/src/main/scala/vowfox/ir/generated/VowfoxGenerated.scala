@@ -17904,20 +17904,23 @@ object VowfoxGenerated {
                               case true => parseBoolPv(e)
                               case false => prop == "async" match {
                                   case true => parseBoolPv(e)
-                                  case false => prop ==
-                                      "idempotency_key" match {
+                                  case false => prop == "webhook" match {
                                       case true => parseBoolPv(e)
-                                      case false => prop == "upload" match {
-                                          case true => parseNonEmptyStringPv(e)
-                                          case false => prop == "plural" match {
+                                      case false => prop == "idempotency_key" match {
+                                          case true => parseBoolPv(e)
+                                          case false => prop == "upload" match {
                                               case true => parseNonEmptyStringPv(e)
-                                              case false => prop == "partial_index" match {
+                                              case false => prop == "plural" match {
                                                   case true => parseNonEmptyStringPv(e)
-                                                  case false => prop == "test_strategy" match {
-                                                      case true => parseTestStrategyPv(e)
-                                                      case false => prop == "strategy" match {
-                                                          case true  => parseStrategyPv(e)
-                                                          case false => CvUnknown(e)
+                                                  case false => prop == "partial_index" match {
+                                                      case true => parseNonEmptyStringPv(e)
+                                                      case false => prop ==
+                                                          "test_strategy" match {
+                                                          case true => parseTestStrategyPv(e)
+                                                          case false => prop == "strategy" match {
+                                                              case true  => parseStrategyPv(e)
+                                                              case false => CvUnknown(e)
+                                                            }
                                                         }
                                                     }
                                                 }

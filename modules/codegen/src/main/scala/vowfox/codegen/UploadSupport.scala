@@ -30,7 +30,7 @@ object UploadSupport:
           case _       => false
         val simple = post && Set(200, 201)(op.endpoint.successStatus) &&
           op.uploads.exists(_.cardinality != "optional") &&
-          !op.asyncJob && !op.idempotencyKey && op.dafnyMethod.isEmpty &&
+          !op.webhook && !op.asyncJob && !op.idempotencyKey && op.dafnyMethod.isEmpty &&
           op.endpoint.pathParams.isEmpty && op.endpoint.queryParams.isEmpty &&
           svcOperations(service.ir).exists(o =>
             operName(o) == op.operationName && operRequires(o).isEmpty

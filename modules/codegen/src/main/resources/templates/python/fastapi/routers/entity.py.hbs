@@ -4,6 +4,13 @@ router = APIRouter(tags=["{{snake_case entity.entityName}}"])
 
 {{#each entityOperations}}
 
+{{#if this.subscriptionPath}}
+subscriptions(
+    router, "{{this.subscriptionPath}}", "{{this.operationName}}", {{this.authDependency}},
+)
+
+
+{{/if}}
 {{#if this.jobPath}}
 @handler("{{this.operationName}}")
 async def _run_{{this.handlerName}}(
@@ -86,7 +93,11 @@ _{{this.handlerName}}_uploads = Uploads(
     },
 )
 {{else}}
+{{#if this.subscriptionPath}}
+@router.post("{{this.path}}", status_code={{this.successStatus}})
+{{else}}
 @router.{{this.method}}("{{this.path}}", status_code={{this.successStatus}}{{#if this.authDependency}}, dependencies=[Depends({{this.authDependency}})]{{/if}})
+{{/if}}
 {{/if}}
 {{/if}}
 async def {{this.handlerName}}(
@@ -110,6 +121,8 @@ async def {{this.handlerName}}(
     idempotency_key: str | None = Header(
         default=None, min_length=1, max_length=128, pattern=r"^[!-~]+$"
     ),
+{{else if this.subscriptionPath}}
+    claims: dict[str, object] = Depends({{this.authDependency}}),
 {{/if}}
     session: AsyncSession = Depends(get_session),
 ) -> {{this.responseAnnotation}}:
@@ -117,6 +130,23 @@ async def {{this.handlerName}}(
     body = await _{{this.handlerName}}_uploads.read(request)
 {{/if}}
     svc = {{../entity.entityName}}Service(session)
+{{#if this.subscriptionPath}}
+
+    async def create_and_queue() -> {{this.responseAnnotation}}:
+        result = await svc.{{this.handlerName}}({{this.serviceCallArgs}})
+        await enqueue(session, claims, "{{this.operationName}}", result.id)
+        return result
+
+{{#if this.idempotencyKey}}
+    return await run_once(
+        session, request, claims, idempotency_key, "{{this.operationName}}",
+        {{this.responseAnnotation}}, create_and_queue,
+    )
+{{else}}
+    async with session.begin():
+        return await create_and_queue()
+{{/if}}
+{{else}}
 {{#if this.idempotencyKey}}
 {{#if (eq this.routeKind "delete")}}
     await run_once(
@@ -144,6 +174,7 @@ async def {{this.handlerName}}(
 {{else if (eq this.routeKind "redirect")}}    url = await svc.{{this.handlerName}}({{this.serviceCallArgs}})
     return RedirectResponse(url=url, status_code={{this.successStatus}})
 {{else}}    return await svc.{{this.handlerName}}({{this.serviceCallArgs}})
+{{/if}}
 {{/if}}
 {{/if}}
 {{/each}}

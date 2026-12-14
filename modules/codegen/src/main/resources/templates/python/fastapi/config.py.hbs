@@ -7,6 +7,10 @@ class Settings(BaseSettings):
     base_url: str = "http://localhost:8000"
     log_level: str = "info"
     admin_token: SecretStr | None = None
+{{#if hasWebhooks}}
+    webhook_url: str | None = None
+    webhook_secret: SecretStr | None = None
+{{/if}}
 {{#each authSettingLines}}
     {{{this}}}
 {{/each}}

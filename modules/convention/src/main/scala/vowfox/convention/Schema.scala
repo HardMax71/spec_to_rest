@@ -48,6 +48,7 @@ object Schema:
 
     ScalarState.stateTable(ir).foreach(tables += _)
     if AsyncJobs.operations(ir).nonEmpty then tables += AsyncJobs.table
+    if Webhooks.operations(ir).nonEmpty then tables ++= Webhooks.tables
     if Idempotency.operations(ir).nonEmpty then tables += Idempotency.table
 
     val builtTables        = tables.result()

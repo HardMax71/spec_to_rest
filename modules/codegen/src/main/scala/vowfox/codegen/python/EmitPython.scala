@@ -103,6 +103,8 @@ final private case class EnrichedOperation(
     handlerName: String,
     routeThroughKernel: Boolean,
     jobPath: Option[String],
+    subscriptionPath: Option[String],
+    callerTransaction: Boolean,
     idempotencyKey: Boolean,
     uploads: List[vowfox.convention.UploadBinding],
     kind: String,
@@ -212,6 +214,11 @@ object EmitPython:
     files += EmittedFile("app/database.py", engine.renderAny(templates.database, ctx))
     if ctx.needsUploads then files += EmittedFile("app/uploads.py", templates.uploads)
     if ctx.hasJobs then files += EmittedFile("app/jobs.py", templates.jobs)
+    if ctx.hasWebhooks then
+      files += EmittedFile(
+        "app/webhooks.py",
+        engine.renderAny(templates.webhooks, Map("utc" -> utc))
+      )
     if profiled.operations.exists(_.idempotencyKey) then
       files += EmittedFile("app/idempotency.py", templates.idempotency)
     files += EmittedFile("app/redaction.py", engine.renderAny(templates.redaction, ctx))
@@ -410,7 +417,14 @@ object EmitPython:
         v,
         Some("Credential for the spec's security scheme; unset rejects requests (401)")
       )
-    files ++= EmitShared.composeAndEnvFiles(composeIn, authEnv)
+    val webhookEnv =
+      if ctx.hasWebhooks then
+        List(
+          EnvExample.Entry("WEBHOOK_URL", "", Some("Trusted HTTPS receiver for subscriptions")),
+          EnvExample.Entry("WEBHOOK_SECRET", "", Some("Base64 signing key of at least 32 bytes"))
+        )
+      else Nil
+    files ++= EmitShared.composeAndEnvFiles(composeIn, authEnv ++ webhookEnv)
     files += EmittedFile("Makefile", engine.renderAny(templates.makefile, ctx))
     files += EmittedFile(".gitignore", engine.renderAny(templates.gitignore, ctx))
     files += EmittedFile(".dockerignore", engine.renderAny(templates.dockerignore, ctx))
@@ -926,6 +940,8 @@ object EmitPython:
       handlerName = op.handlerName,
       routeThroughKernel = dafnyMethodFinal.isDefined,
       jobPath = Option.when(op.asyncJob)(vowfox.convention.AsyncJobs.path(op.handlerName)),
+      subscriptionPath = Option.when(op.webhook)(vowfox.convention.Webhooks.path(op.handlerName)),
+      callerTransaction = op.asyncJob || op.webhook || op.idempotencyKey,
       idempotencyKey = op.idempotencyKey,
       uploads = op.uploads,
       kind = kindName,
@@ -1187,7 +1203,10 @@ object EmitPython:
             s"from app.services.$snake import ${entity.entityName}Service"
           )
           .toList :::
-        Option.when(multipart)("from app.uploads import Uploads").toList
+        Option.when(multipart)("from app.uploads import Uploads").toList :::
+        Option.when(operations.exists(_.subscriptionPath.isDefined))(
+          "from app.webhooks import enqueue, subscriptions"
+        ).toList
 
     List(stdlib, thirdParty, firstParty)
       .filter(_.nonEmpty)

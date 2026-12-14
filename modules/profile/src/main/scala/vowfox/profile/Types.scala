@@ -91,7 +91,8 @@ final case class ProfiledOperation(
     requiresAuth: List[String] = Nil,
     idempotencyKey: Boolean = false,
     uploads: List[vowfox.convention.UploadBinding] = Nil,
-    asyncJob: Boolean = false
+    asyncJob: Boolean = false,
+    webhook: Boolean = false
 )
 
 final case class ProfiledService(

@@ -76,6 +76,8 @@ final case class RenderContext(
     routerImport: String = "admin",
     authSettingLines: List[String] = Nil,
     hasJobs: Boolean = false,
+    hasWebhooks: Boolean = false,
+    workerContexts: List[String] = Nil,
     needsJwt: Boolean = false,
     needsUploads: Boolean = false,
     pins: ActionPins = ActionPins.Current
@@ -96,6 +98,7 @@ object RenderContext:
       "hasScalarOps"      -> ctx.hasScalarOps,
       "needsUploads"      -> ctx.needsUploads,
       "hasJobs"           -> ctx.hasJobs,
+      "hasWebhooks"       -> ctx.hasWebhooks,
       "needsJwt"          -> ctx.needsJwt,
       "pagination"        -> Pagination.view,
       "pins"              -> ctx.pins
@@ -111,6 +114,8 @@ object RenderContext:
       profiled: ProfiledService,
       dafnyKernel: Option[DafnyKernel] = None
   ): RenderContext =
+    val jobs  = profiled.operations.exists(_.asyncJob)
+    val hooks = profiled.operations.exists(_.webhook)
     RenderContext(
       service = ServiceNames(
         name = svcName(profiled.ir),
@@ -137,7 +142,10 @@ object RenderContext:
       },
       authSettingLines = vowfox.codegen.python.SecurityPython.settingLines(profiled.ir),
       needsUploads = profiled.operations.exists(_.uploads.nonEmpty),
-      hasJobs = profiled.operations.exists(_.asyncJob),
+      hasJobs = jobs,
+      hasWebhooks = hooks,
+      workerContexts =
+        List(Option.when(jobs)("worker()"), Option.when(hooks)("deliveries()")).flatten,
       needsJwt = AuthSchemes.needsJwt(profiled.ir)
     )
 

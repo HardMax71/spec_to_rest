@@ -37,6 +37,8 @@ object AdminRouter:
         s"\n$stmt"
       else ""
     val resetRetries = List(
+      Option.when(profiled.operations.exists(_.webhook))(vowfox.convention.Webhooks.outbox),
+      Option.when(profiled.operations.exists(_.webhook))(vowfox.convention.Webhooks.subscriptions),
       Option.when(profiled.operations.exists(_.asyncJob))(vowfox.convention.AsyncJobs.tableName),
       Option.when(profiled.operations.exists(_.idempotencyKey))(
         vowfox.convention.Idempotency.tableName

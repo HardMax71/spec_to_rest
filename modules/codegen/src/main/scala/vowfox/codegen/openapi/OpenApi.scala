@@ -156,7 +156,8 @@ final case class OpenApiDocument(
     components: ComponentsObject,
     tags: List[TagObject],
     xInvariant: Option[Map[String, String]] = None,
-    xTemporal: Option[Map[String, TemporalAnnotation]] = None
+    xTemporal: Option[Map[String, TemporalAnnotation]] = None,
+    webhooks: Option[Map[String, PathItemObject]] = None
 )
 
 final case class BuildContext(
@@ -325,6 +326,8 @@ object Paths:
         if op.asyncJob then
           paths(vowfox.convention.AsyncJobs.path(op.handlerName)) =
             PathItemObject(get = Some(pollOperation(op, entity)))
+        if op.webhook then
+          paths(vowfox.convention.Webhooks.path(op.handlerName)) = subscriptionRoutes(op)
     val scalarFields = ScalarOps.stateFields(profiled)
     for v <- ScalarOps.views(profiled) do
       val ep        = v.operation.endpoint
@@ -346,7 +349,8 @@ object Paths:
       GET(),
       metricsOperation
     )
-    paths("/admin/reset") = PathItemObject(post = Some(adminResetOperation))
+    paths("/admin/reset") =
+      PathItemObject(post = Some(adminResetOperation(profiled.operations.exists(_.webhook))))
     paths("/admin/state") = PathItemObject(get = Some(adminStateOperation))
     for e <- AdminModel.seedTargets(profiled.ir) do
       val snake = Naming.toSnakeCase(entName(e))
@@ -388,13 +392,15 @@ object Paths:
   private def looseObjectSchema: SchemaObject =
     SchemaObject(`type` = Some(List("object")), additionalProperties = Some(SOBBool(true)))
 
-  private def adminResetOperation: OperationObject =
+  private def adminResetOperation(hasWebhooks: Boolean): OperationObject =
     OperationObject(
       operationId = "admin_reset",
       summary = Some("Re-initialize service state"),
       description = Some(
         "Deletes all entity rows and restores scalar state fields to their " +
-          "invariant-derived seeds."
+          "invariant-derived seeds." + (if hasWebhooks then
+                                          " Clears webhook subscriptions and delivery history."
+                                        else "")
       ),
       tags = List("admin"),
       parameters = None,
@@ -588,6 +594,24 @@ object Paths:
 
   // one single-entry map per scheme name = OR-alternatives (OpenAPI security
   // array); requiresAuth is empty for public operations, emitting no field
+  private def subscriptionRoutes(op: ProfiledOperation): PathItemObject =
+    def endpoint(action: String): OperationObject =
+      OperationObject(
+        operationId = s"webhook.$action.${op.handlerName}",
+        summary = Some(s"${action.capitalize} to ${op.operationName} events"),
+        description =
+          Some("Applies to the authenticated caller and the deployment's configured receiver."),
+        tags = List("subscriptions"),
+        parameters = None,
+        requestBody = None,
+        responses = Map(
+          "204" -> ResponseObject("Subscription updated", None, None),
+          "401" -> errorResponseRef("Missing or invalid identity")
+        ),
+        security = operationSecurity(op)
+      )
+    PathItemObject(put = Some(endpoint("subscribe")), delete = Some(endpoint("unsubscribe")))
+
   private def operationSecurity(
       op: ProfiledOperation
   ): Option[List[Map[String, List[String]]]] =
@@ -774,6 +798,7 @@ object Paths:
       responses("400") = errorResponseRef("Invalid multipart body")
       responses("413") = errorResponseRef("Upload too large")
       responses("415") = errorResponseRef("Unsupported media type")
+    if op.webhook then responses("401") = errorResponseRef("Missing or invalid identity")
     if op.idempotencyKey || op.asyncJob then
       responses("400") = errorResponseRef("Duplicate Idempotency-Key")
       responses("401") = errorResponseRef("Missing or invalid caller identity")
@@ -976,8 +1001,45 @@ object OpenApi extends JavaValues:
       components = Components.buildComponents(profiled, ctx),
       tags = buildTags(profiled),
       xInvariant = buildXInvariant(profiled),
-      xTemporal = buildXTemporal(profiled)
+      xTemporal = buildXTemporal(profiled),
+      webhooks = buildWebhooks(profiled)
     )
+
+  private def buildWebhooks(profiled: ProfiledService): Option[Map[String, PathItemObject]] =
+    val signals = profiled.operations.filter(_.webhook).map: op =>
+      val name = s"${op.operationName}.succeeded"
+      val text = SchemaObject(`type` = Some(List("string")))
+      val data = SchemaObject(
+        `type` = Some(List("object")),
+        required = Some(List("id")),
+        properties =
+          Some(Map("id" -> SchemaObject(`type` = Some(List("integer")), format = Some("int64"))))
+      )
+      val body = SchemaObject(
+        `type` = Some(List("object")),
+        required = Some(List("event_id", "type", "data")),
+        properties = Some(Map(
+          "event_id" -> text.copy(format = Some("uuid")),
+          "type"     -> text.copy(enum_ = Some(List(name))),
+          "data"     -> data
+        ))
+      )
+      val headers = List("webhook-id", "webhook-timestamp", "webhook-signature").map(n =>
+        ParameterObject(n, "header", true, None, text)
+      )
+      val notification = OperationObject(
+        operationId = s"webhook.receive.${op.handlerName}",
+        summary = Some(name),
+        description = Some("Signed delivery after commit. Deduplicate using webhook-id."),
+        tags = List("webhooks"),
+        parameters = Some(headers),
+        requestBody =
+          Some(RequestBodyObject(true, None, Map("application/json" -> MediaTypeObject(body)))),
+        responses = Map("2XX" -> ResponseObject("Accepted", None, None)),
+        security = None
+      )
+      name -> PathItemObject(post = Some(notification))
+    Option.when(signals.nonEmpty)(signals.toMap)
 
   private def buildXInvariant(profiled: ProfiledService): Option[Map[String, String]] =
     val pairs = svcInvariants(profiled.ir).zipWithIndex.map:
