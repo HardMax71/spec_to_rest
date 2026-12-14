@@ -460,11 +460,11 @@ failure. Changing the body returns 409. This key lasts as long as the job row.
 
 FastAPI supports this mode on PostgreSQL and on [SQLite 3.35 or later](https://www.sqlite.org/lang_returning.html).
 Run the migration and enable the server's [lifespan events](https://fastapi.tiangolo.com/advanced/events/).
-Each server process starts a worker. It claims a pending row and runs the
-create inside a [savepoint](https://docs.sqlalchemy.org/en/20/orm/session_transaction.html#using-savepoint).
-A process that stops before commit leaves the job pending. A restarted
-worker can pick it up. A rejected write leaves a failed receipt. The worker
-retries storage interruptions.
+Each server process starts a worker. It claims a pending row for 60 seconds,
+commits the claim and then starts the create. An interruption leaves the
+job pending. Another worker can take over when the claim expires. The
+database rejects the old worker's result and rolls back its write if the
+job has changed hands. A rejected create leaves a failed receipt.
 
 SQLite serializes writers. The worker holds its write lock while flushing
 one direct create and recording the outcome. Keep this transaction short.

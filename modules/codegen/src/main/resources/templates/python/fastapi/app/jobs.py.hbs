@@ -53,8 +53,8 @@ def _hash(value: str) -> str:
 _INSERT = text("""
     INSERT INTO vowfox_jobs
         (job_id, operation, owner_hash, scope_hash, payload_hash,
-         payload, outcome, reply, submitted)
-    VALUES (:job, :operation, :owner, :scope, :digest, :body, 'pending', '', :submitted)
+         payload, outcome, reply, submitted, lease)
+    VALUES (:job, :operation, :owner, :scope, :digest, :body, 'pending', '', :submitted, 0)
     ON CONFLICT (scope_hash) DO NOTHING
 """)
 _RECEIPT = text("SELECT job_id, payload_hash FROM vowfox_jobs WHERE scope_hash = :scope")
@@ -100,45 +100,55 @@ async def poll(
 
 
 _NEXT = text("""
-    SELECT job_id FROM vowfox_jobs WHERE operation = :operation AND outcome = 'pending'
+    SELECT job_id FROM vowfox_jobs
+    WHERE operation = :operation AND outcome = 'pending' AND lease <= :now
     ORDER BY submitted, job_id LIMIT 1
 """)
 _CLAIM = text("""
-    UPDATE vowfox_jobs SET outcome = 'running'
-    WHERE job_id = :job AND outcome = 'pending'
-    RETURNING job_id, payload
+    UPDATE vowfox_jobs SET lease = :lease
+    WHERE job_id = :job AND outcome = 'pending' AND lease <= :now
+    RETURNING payload
 """)
 _FINISH = text("""
-    UPDATE vowfox_jobs SET outcome = :outcome, reply = :reply, payload = ''
-    WHERE job_id = :job
+    UPDATE vowfox_jobs SET outcome = :outcome, reply = :reply, payload = '', lease = 0
+    WHERE job_id = :job AND lease = :lease AND outcome = 'pending'
+    RETURNING job_id
 """)
 
 
 async def process_one(operation: str, execute: Handler) -> bool:
-    # Poll without taking SQLite's writer lock. The conditional update still arbitrates
-    # concurrent workers. Only the direct insert and receipt share this write transaction.
+    # Idle polling takes no writer lock. Commit the short claim before invoking the handler.
+    now = time.time_ns()
     async with async_session_factory() as reader:
-        job = (await reader.execute(_NEXT, {"operation": operation})).scalar_one_or_none()
+        job = await reader.scalar(_NEXT, {"operation": operation, "now": now})
     if job is None:
         return False
-    async with async_session_factory.begin() as session:
-        row = (await session.execute(_CLAIM, {"job": job})).one_or_none()
-        if row is None:
-            return False
-        try:
-            async with session.begin_nested():
-                reply = (await execute(session, row.payload)).model_dump_json()
-        except Exception as exc:
-            if isinstance(exc, OperationalError) or (
-                isinstance(exc, DBAPIError) and exc.connection_invalidated
-            ):
-                raise
-            # The savepoint removed every write, including a partially flushed entity.
-            outcome, reply = "failed", ""
-        else:
-            outcome = "succeeded"
-        await session.execute(_FINISH, {"job": row.job_id, "outcome": outcome, "reply": reply})
-        return True
+    # A successor can only claim after this deadline, so each claim has a distinct token.
+    params = {"job": job, "lease": now + 60_000_000_000}
+    async with async_session_factory.begin() as writer:
+        payload = await writer.scalar(_CLAIM, {**params, "now": now})
+    if payload is None:
+        return False
+    try:
+        async with async_session_factory.begin() as session:
+            reply = (await execute(session, payload)).model_dump_json()
+            saved = await session.scalar(_FINISH, {
+                **params, "outcome": "succeeded", "reply": reply,
+            })
+            if saved is None:
+                # A replacement worker took over or an admin reset deleted this receipt.
+                await session.rollback()
+                return False
+            return True
+    except Exception as exc:
+        if isinstance(exc, OperationalError) or (
+            isinstance(exc, DBAPIError) and exc.connection_invalidated
+        ):
+            raise
+        # The create transaction rolled back before the failed receipt is recorded.
+        async with async_session_factory.begin() as failed:
+            saved = await failed.scalar(_FINISH, {**params, "outcome": "failed", "reply": ""})
+            return saved is not None
 
 
 async def _work() -> None:

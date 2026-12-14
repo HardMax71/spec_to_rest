@@ -27,7 +27,8 @@ object AsyncJobs:
       tableName,
       "",
       fields.map(name => ColumnSpec(name, "TEXT", false, None)) :+
-        ColumnSpec("submitted", "BIGINT", false, None),
+        ColumnSpec("submitted", "BIGINT", false, None) :+
+        ColumnSpec("lease", "BIGINT", false, None),
       "job_id",
       Nil,
       Nil,

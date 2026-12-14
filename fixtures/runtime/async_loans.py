@@ -72,6 +72,12 @@ async def run():
                 raise AssertionError("Cancellation must propagate")
         assert await count() == 0
         assert (await client.get(submitted, headers=auth)).json()["status"] == "pending"
+        async def expire_claims():
+            async with engine.begin() as db:
+                await db.execute(text("UPDATE vowfox_jobs SET lease = 0"))
+
+        assert not await process_one("CreateLoan", _run_create_loan)
+        await expire_claims()
         claims = await asyncio.gather(*(
             process_one("CreateLoan", _run_create_loan) for _ in range(3)
         ))
@@ -95,7 +101,24 @@ async def run():
         assert (await submit(key="reject")).headers["location"] == failure
         assert await count() == 1
 
+        # A slow worker must allow new submissions and roll back after a replacement wins.
+        slow = (await submit(key="slow")).headers["location"]
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def delayed(session, payload):
+            started.set()
+            await release.wait()
+            return await _run_create_loan(session, payload)
+
+        stale = asyncio.create_task(process_one("CreateLoan", delayed))
+        await asyncio.wait_for(started.wait(), 3)
         others = await asyncio.gather(*(submit(sub="other") for _ in range(4)))
+        await expire_claims()
+        assert await process_one("CreateLoan", _run_create_loan)
+        assert (await client.get(slow, headers=auth)).json()["status"] == "succeeded"
+        release.set()
+        assert not await stale
+        assert await count() == 2
         path = others[0].headers["location"]
         assert path != submitted and all(r.headers["location"] == path for r in others)
         async with worker():
@@ -106,7 +129,7 @@ async def run():
                 await asyncio.sleep(0.05)
             else:
                 raise AssertionError("worker did not finish")
-        assert await count() == 2
+        assert await count() == 3
 
     await engine.dispose()
 
