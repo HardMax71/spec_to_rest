@@ -75,6 +75,7 @@ final case class RenderContext(
     hasScalarOps: Boolean = false,
     routerImport: String = "admin",
     authSettingLines: List[String] = Nil,
+    hasJobs: Boolean = false,
     needsJwt: Boolean = false,
     needsUploads: Boolean = false,
     pins: ActionPins = ActionPins.Current
@@ -94,6 +95,7 @@ object RenderContext:
       "scalarStateFields" -> ctx.scalarStateFields,
       "hasScalarOps"      -> ctx.hasScalarOps,
       "needsUploads"      -> ctx.needsUploads,
+      "hasJobs"           -> ctx.hasJobs,
       "needsJwt"          -> ctx.needsJwt,
       "pagination"        -> Pagination.view,
       "pins"              -> ctx.pins
@@ -135,6 +137,7 @@ object RenderContext:
       },
       authSettingLines = vowfox.codegen.python.SecurityPython.settingLines(profiled.ir),
       needsUploads = profiled.operations.exists(_.uploads.nonEmpty),
+      hasJobs = profiled.operations.exists(_.asyncJob),
       needsJwt = AuthSchemes.needsJwt(profiled.ir)
     )
 

@@ -1,0 +1,176 @@
+import asyncio
+import hashlib
+import logging
+import time
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from typing import Generic, Literal, TypeVar
+from uuid import uuid4
+
+from fastapi import HTTPException, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, OperationalError, SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import async_session_factory
+
+Result = TypeVar("Result", bound=BaseModel)
+Handler = Callable[[AsyncSession, str], Awaitable[BaseModel]]
+_handlers: dict[str, Handler] = {}
+_log = logging.getLogger(__name__)
+
+
+class Accepted(BaseModel):
+    job_id: str
+
+
+class Job(Accepted, Generic[Result]):
+    status: Literal["pending", "succeeded", "failed"]
+    result: Result | None = None
+
+
+def handler(operation: str) -> Callable[[Handler], Handler]:
+    def register(fn: Handler) -> Handler:
+        _handlers[operation] = fn
+        return fn
+
+    return register
+
+
+def _owner(claims: dict[str, object]) -> str:
+    subject = claims.get("sub")
+    issuer = claims.get("iss", "")
+    if not isinstance(subject, str) or not subject or not isinstance(issuer, str):
+        raise HTTPException(401, "A caller identity is required")
+    return _hash(f"{len(issuer)}:{issuer}{subject}")
+
+
+def _hash(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+_INSERT = text("""
+    INSERT INTO vowfox_jobs
+        (job_id, operation, owner_hash, scope_hash, payload_hash,
+         payload, outcome, reply, submitted, lease)
+    VALUES (:job, :operation, :owner, :scope, :digest, :body, 'pending', '', :submitted, 0)
+    ON CONFLICT (scope_hash) DO NOTHING
+""")
+_RECEIPT = text("SELECT job_id, payload_hash FROM vowfox_jobs WHERE scope_hash = :scope")
+_STATUS = text("""
+    SELECT outcome, reply FROM vowfox_jobs
+    WHERE job_id = :job AND owner_hash = :owner AND operation = :operation
+""")
+
+
+async def submit(
+    session: AsyncSession, request: Request, response: Response, claims: dict[str, object],
+    key: str, operation: str, path: str, body: BaseModel,
+) -> Accepted:
+    if len(request.headers.getlist("idempotency-key")) != 1:
+        raise HTTPException(400, "Duplicate Idempotency-Key")
+    owner = _owner(claims)
+    scope = _hash(f"{owner}:{operation}:{key}")
+    payload = body.model_dump_json()
+    digest = _hash(payload)
+    async with session.begin():
+        await session.execute(_INSERT, {
+            "job": str(uuid4()), "operation": operation, "owner": owner, "scope": scope,
+            "digest": digest, "body": payload, "submitted": time.time_ns(),
+        })
+        row = (await session.execute(_RECEIPT, {"scope": scope})).one()
+        if row.payload_hash != digest:
+            raise HTTPException(409, "Key reused with different input")
+        job_id = str(row.job_id)
+    response.headers["Location"] = path.format(job_id=job_id)
+    return Accepted(job_id=job_id)
+
+
+async def poll(
+    session: AsyncSession, claims: dict[str, object], operation: str, job_id: str,
+    model: type[Result],
+) -> Job[Result]:
+    params = {"owner": _owner(claims), "operation": operation, "job": job_id}
+    row = (await session.execute(_STATUS, params)).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Job not found")
+    result = model.model_validate_json(row.reply) if row.outcome == "succeeded" else None
+    return Job(job_id=job_id, status=row.outcome, result=result)
+
+
+_NEXT = text("""
+    SELECT job_id FROM vowfox_jobs
+    WHERE operation = :operation AND outcome = 'pending' AND lease <= :now
+    ORDER BY submitted, job_id LIMIT 1
+""")
+_CLAIM = text("""
+    UPDATE vowfox_jobs SET lease = :lease
+    WHERE job_id = :job AND outcome = 'pending' AND lease <= :now
+    RETURNING payload
+""")
+_FINISH = text("""
+    UPDATE vowfox_jobs SET outcome = :outcome, reply = :reply, payload = '', lease = 0
+    WHERE job_id = :job AND lease = :lease AND outcome = 'pending'
+    RETURNING job_id
+""")
+
+
+async def process_one(operation: str, execute: Handler) -> bool:
+    # Idle polling takes no writer lock. Commit the short claim before invoking the handler.
+    now = time.time_ns()
+    async with async_session_factory() as reader:
+        job = await reader.scalar(_NEXT, {"operation": operation, "now": now})
+    if job is None:
+        return False
+    # A successor can only claim after this deadline, so each claim has a distinct token.
+    params = {"job": job, "lease": now + 60_000_000_000}
+    async with async_session_factory.begin() as writer:
+        payload = await writer.scalar(_CLAIM, {**params, "now": now})
+    if payload is None:
+        return False
+    try:
+        async with async_session_factory.begin() as session:
+            reply = (await execute(session, payload)).model_dump_json()
+            saved = await session.scalar(_FINISH, {
+                **params, "outcome": "succeeded", "reply": reply,
+            })
+            if saved is None:
+                # A replacement worker took over or an admin reset deleted this receipt.
+                await session.rollback()
+                return False
+            return True
+    except Exception as exc:
+        if isinstance(exc, OperationalError) or (
+            isinstance(exc, DBAPIError) and exc.connection_invalidated
+        ):
+            raise
+        # The create transaction rolled back before the failed receipt is recorded.
+        async with async_session_factory.begin() as failed:
+            saved = await failed.scalar(_FINISH, {**params, "outcome": "failed", "reply": ""})
+            return saved is not None
+
+
+async def _work() -> None:
+    while True:
+        active = False
+        for operation, execute in _handlers.items():
+            try:
+                if await process_one(operation, execute):
+                    active = True
+            except SQLAlchemyError:
+                _log.warning("Job storage unavailable for %s. Will retry.", operation)
+        await asyncio.sleep(0 if active else 0.5)
+
+
+@asynccontextmanager
+async def worker() -> AsyncIterator[None]:
+    task = asyncio.create_task(_work())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass

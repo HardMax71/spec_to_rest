@@ -41,6 +41,7 @@ object Annotate:
     }
 
     val uploads = vowfox.convention.UploadBinding.bindings(ir)
+    val jobs    = vowfox.convention.AsyncJobs.operations(ir)
     val keyed   = vowfox.convention.Idempotency.operations(ir)
     val operations = svcOperations(ir).map { op =>
       val classification = classificationMap(operName(op))
@@ -52,7 +53,11 @@ object Annotate:
         endpoint,
         profile,
         ctx
-      ).copy(idempotencyKey = keyed(operName(op)), uploads = uploads.getOrElse(operName(op), Nil))
+      ).copy(
+        asyncJob = jobs(operName(op)),
+        idempotencyKey = keyed(operName(op)),
+        uploads = uploads.getOrElse(operName(op), Nil)
+      )
     }
 
     ProfiledService(ir, profile, endpoints, schema, entities, operations)
@@ -67,7 +72,7 @@ object Annotate:
       profiled.copy(operations =
         profiled.operations.map: op =>
           bindings.get(op.operationName) match
-            case Some(callable) if !op.idempotencyKey && op.uploads.isEmpty =>
+            case Some(callable) if !op.asyncJob && !op.idempotencyKey && op.uploads.isEmpty =>
               op.copy(
                 dafnyMethod = Some(callable),
                 dafnyCandidates = candidates.getOrElse(op.operationName, Nil)

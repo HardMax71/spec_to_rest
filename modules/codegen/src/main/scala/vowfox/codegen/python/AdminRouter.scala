@@ -36,15 +36,19 @@ object AdminRouter:
               List("        )", "    )")).mkString("\n")
         s"\n$stmt"
       else ""
-    val resetRetries = if profiled.operations.exists(_.idempotencyKey) then
-      "\n    await session.execute(text(\"DELETE FROM vowfox_idempotency\"))"
-    else ""
+    val resetRetries = List(
+      Option.when(profiled.operations.exists(_.asyncJob))(vowfox.convention.AsyncJobs.tableName),
+      Option.when(profiled.operations.exists(_.idempotencyKey))(
+        vowfox.convention.Idempotency.tableName
+      )
+    ).flatten.map(name => s"""    await session.execute(text("DELETE FROM $name"))""")
     val deleteStatements =
       if entities.isEmpty && !hasScalars then "    pass"
       else
-        entities
-          .map(e => s"    await session.execute(delete(${entName(e)}))")
-          .mkString("\n") + scalarResets + resetRetries
+        // Wait for in-flight creates before clearing rows committed by their workers.
+        (resetRetries ++ entities
+          .map(e => s"    await session.execute(delete(${entName(e)}))"))
+          .mkString("\n") + scalarResets
 
     val stateFieldsList = irStateFields(ir)
     val stateProjections =

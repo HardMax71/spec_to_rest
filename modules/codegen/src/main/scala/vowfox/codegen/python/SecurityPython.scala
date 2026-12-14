@@ -45,7 +45,8 @@ object SecurityPython:
 
     val combos = AuthSchemes.orCombos(profiled.operations)
 
-    val keyed          = profiled.operations.filter(_.idempotencyKey).flatMap(_.requiresAuth).toSet
+    val keyed =
+      profiled.operations.filter(o => o.idempotencyKey || o.asyncJob).flatMap(_.requiresAuth).toSet
     val schemeSections = schemes.map(s => schemeSection(s, keyed(ssdName(s))))
     val comboSections  = combos.map(comboSection(schemes, _))
     val unauthorizedHelper =

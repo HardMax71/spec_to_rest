@@ -90,7 +90,8 @@ final case class ProfiledOperation(
     // empty = public
     requiresAuth: List[String] = Nil,
     idempotencyKey: Boolean = false,
-    uploads: List[vowfox.convention.UploadBinding] = Nil
+    uploads: List[vowfox.convention.UploadBinding] = Nil,
+    asyncJob: Boolean = false
 )
 
 final case class ProfiledService(

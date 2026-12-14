@@ -102,6 +102,7 @@ final private case class EnrichedOperation(
     operationName: String,
     handlerName: String,
     routeThroughKernel: Boolean,
+    jobPath: Option[String],
     idempotencyKey: Boolean,
     uploads: List[vowfox.convention.UploadBinding],
     kind: String,
@@ -210,6 +211,7 @@ object EmitPython:
     files += EmittedFile("app/security.py", SecurityPython.emit(profiled))
     files += EmittedFile("app/database.py", engine.renderAny(templates.database, ctx))
     if ctx.needsUploads then files += EmittedFile("app/uploads.py", templates.uploads)
+    if ctx.hasJobs then files += EmittedFile("app/jobs.py", templates.jobs)
     if profiled.operations.exists(_.idempotencyKey) then
       files += EmittedFile("app/idempotency.py", templates.idempotency)
     files += EmittedFile("app/redaction.py", engine.renderAny(templates.redaction, ctx))
@@ -923,6 +925,7 @@ object EmitPython:
       operationName = op.operationName,
       handlerName = op.handlerName,
       routeThroughKernel = dafnyMethodFinal.isDefined,
+      jobPath = Option.when(op.asyncJob)(vowfox.convention.AsyncJobs.path(op.handlerName)),
       idempotencyKey = op.idempotencyKey,
       uploads = op.uploads,
       kind = kindName,
@@ -1140,6 +1143,7 @@ object EmitPython:
         )).sortBy(_._1).map(_._2)
 
     val multipart = operations.exists(_.uploads.nonEmpty)
+    val jobs      = operations.exists(_.jobPath.isDefined)
     val keyed     = operations.exists(_.idempotencyKey)
     val fastapiNames = List(
       Some("APIRouter"),
@@ -1147,10 +1151,10 @@ object EmitPython:
       Option.when(kinds.contains("read") || operations.exists(o =>
         !o.idempotencyKey && o.routeKind == "delete"
       ))("HTTPException"),
-      Option.when(keyed)("Header"),
+      Option.when(keyed || jobs)("Header"),
       Option.when(needsAnnotated)("Path"),
-      Option.when(keyed || multipart)("Request"),
-      Option.when(kinds.contains("delete"))("Response")
+      Option.when(keyed || jobs || multipart)("Request"),
+      Option.when(jobs || kinds.contains("delete"))("Response")
     ).flatten
     val thirdParty =
       s"from fastapi import ${fastapiNames.mkString(", ")}" ::
@@ -1166,6 +1170,7 @@ object EmitPython:
     val firstParty =
       Option.when(operations.nonEmpty)("from app.database import get_session").toList :::
         Option.when(keyed)("from app.idempotency import run_once").toList :::
+        Option.when(jobs)("from app.jobs import Accepted, Job, handler, poll, submit").toList :::
         Option.when(kinds.contains("list"))("from app.pagination import Pagination").toList :::
         (if schemaSet.nonEmpty then
            List(
