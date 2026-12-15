@@ -1,0 +1,13 @@
+edition 1
+flow Instalments {
+  use Payment as Deposit, Balance finish Done
+  capacity Terminal 2 when Deposit.Waiting | Balance.Waiting
+
+  offer Deposit.Billing.Collect(order = @First)
+  offer Deposit.Bank.Paid(order = @First)
+  offer Balance.Billing.Collect(order = @Last)
+  offer Balance.Bank.Paid(order = @Last)
+
+  check EF(Deposit.Waiting and Balance.Waiting)
+  check 2 cases AG((Deposit.Waiting[1] and Balance.Waiting[1]) implies not Deposit.Waiting[2])
+}

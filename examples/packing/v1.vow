@@ -1,0 +1,35 @@
+edition 1
+module Warehouse.Packing version 1
+key Lot
+type Units = Int[0..5]
+type Fee = decimal[0.00..0.10]
+type Label = optional[Gift | Return]
+type Steps = sequence[Wrap | Print, 2]
+
+source Desk = Open(units: Units, label: Label, steps: Steps)
+source Meter = Read(fee: Fee)
+sink Work = Prepare(label: Label, steps: Steps)
+sink Ledger = Charge(fee: Fee)
+
+process Pack by Lot {
+  state Ready(units: Units)
+      | Billed(fee: Fee)
+  start Desk.Open(units, label, steps) -> Ready(units) emit Work.Prepare(label, steps)
+  in Ready(units) {
+    on Meter.Read(fee) when fee < 0.10 -> Billed(fee = fee + 0.01) emit Ledger.Charge(fee = fee + 0.01)
+    on Meter.Read(fee) when fee == 0.10 -> reject Limit
+  }
+  otherwise reject NotApplicable
+}
+
+expect WithLabel {
+  Desk.Open(units = 4, label = [Gift], steps = [Print, Wrap])
+    -> Ready(units = 4) emit Work.Prepare(label = [Gift], steps = [Print, Wrap])
+  Meter.Read(fee = 0.09) -> Billed(fee = 0.10) emit Ledger.Charge(fee = 0.10)
+}
+
+expect AtLimits {
+  Desk.Open(units = 3, label = [], steps = [])
+    -> Ready(units = 3) emit Work.Prepare(label = [], steps = [])
+  Meter.Read(fee = 0.10) -> reject Limit
+}

@@ -1,0 +1,201 @@
+package vow
+
+import cats.data.Validated
+import cats.syntax.all.*
+import vow.Resolve.Checked
+
+import scala.collection.mutable
+
+final private[vow] case class Scenario(
+    name: Option[Name],
+    initial: Option[Record],
+    steps: List[Scenario.Step],
+    keys: Vector[String]
+):
+  def replay(plan: Plan): Either[Problem, Scenario.Run] =
+    val label  = name.fold("Trace")(_.text)
+    val schema = plan.schema
+    @scala.annotation.tailrec
+    def advance(
+        rest: List[Scenario.Step],
+        saved: Option[Record],
+        index: Int,
+        seen: List[Scenario.Decision]
+    ): Either[Problem, Scenario.Run] =
+      rest match
+        case Nil => Right(Scenario.Run(label, keys, seen.reverse))
+        case step :: tail =>
+          val route  = Route(saved.map(_.shape), step.input.shape)
+          val cell   = new Cell(route, saved.toVector.flatMap(_.values) ++ step.input.values)
+          val actual = cell.decide(plan)
+          step.expected match
+            case Some(expected) if actual != expected =>
+              Left(step.at.error(
+                "V208",
+                s"$label step $index failed for ${cell.render(schema, keys)}.",
+                s"Expected ${expected.render(schema, keys)}. Got ${actual.render(schema, keys)} (${cell.reason(plan)})."
+              ))
+            case _ =>
+              val next = actual match
+                case Outcome.Commit(state, _) => Some(state)
+                case Outcome.Reject(_)        => saved
+              advance(tail, next, index + 1, Scenario.Decision(cell, actual) :: seen)
+    advance(steps, initial, 1, Nil)
+
+object Scenario:
+  final private[vow] case class Step(at: Name, input: Record, expected: Option[Outcome])
+  final private[vow] case class Decision(cell: Cell, outcome: Outcome)
+  final private[vow] case class Run(label: String, keys: Vector[String], decisions: List[Decision]):
+    def render(plan: Plan, explain: Boolean): String =
+      val lines = decisions.zipWithIndex.map: (step, index) =>
+        val input  = step.cell.render(plan.schema, keys)
+        val result = step.outcome.render(plan.schema, keys)
+        val duties = if plan.commitments.isEmpty then ""
+        else
+          val saved = step.outcome match
+            case Outcome.Commit(state, _) => Some(state)
+            case Outcome.Reject(_)        => step.cell.state
+          val open =
+            plan.projections.flatMap(d => saved.flatMap(d.open)).map(_.render(plan.schema, keys))
+          " | pending " + (if open.isEmpty then "none" else open.mkString(", "))
+        val detail = if explain then step.cell.explain(plan) else ""
+        s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties$detail"
+      (label :: lines).mkString("\n")
+
+  final private[vow] class Reader(
+      schema: Schema,
+      keys: mutable.LinkedHashMap[String, Int] = mutable.LinkedHashMap.empty[String, Int]
+  ):
+    val resolver = new Resolve.Resolver(schema)
+
+    def key(id: String): Int =
+      keys.getOrElseUpdate(id, keys.size)
+
+    def labels: Vector[String] =
+      keys.keysIterator.toVector
+
+    def value(arg: Name, field: Field): Checked[Scalar] =
+      val kind = field.kind
+      if arg.text.startsWith("@") && schema.domains(kind) == Domain.Key then
+        Scalar.Key(key(arg.text)).validNec
+      else if arg.text.headOption.exists(_.isDigit) && arg.text.endsWith("ms") then
+        if schema.domains(kind) != Domain.Instant then
+          arg.error("V129", s"A timestamp cannot provide a $kind value.").invalidNec
+        else
+          arg.text.stripSuffix("ms").toLongOption.map(Scalar.Moment.apply)
+            .toValidNec(arg.error(
+              "V129",
+              "Expected milliseconds between 0 and 9223372036854775807."
+            ))
+      else if arg.text.startsWith("[") then resolver.items(arg, kind).map(Scalar.Items.apply)
+      else if arg.text.headOption.exists(_.isDigit) then
+        resolver.literal(arg, kind).map(Scalar.Number.apply)
+      else if arg.text.headOption.exists(_.isUpper) then
+        resolver.member(arg, kind).map(Scalar.Member.apply)
+      else
+        val example = schema.domains(kind) match
+          case Domain.Instant              => "1700000000000ms"
+          case Domain.Key                  => "@A12"
+          case Domain.Range(low, _, scale) => Numbers.render(low, scale)
+          case Domain.Series(_, _, _)      => "[]"
+          case Domain.Choice(members)      => members.head
+        arg.error(
+          "V114",
+          s"Expected a concrete $kind value for '${field.name}'.",
+          s"Use a named assignment such as '${field.name} = $example'."
+        ).invalidNec
+
+    def record(pattern: Source.Pattern, options: List[Shape], group: String): Checked[Record] =
+      if pattern.expressions.nonEmpty then
+        pattern.name.error("V114", "Use concrete values in traces and offers.").invalidNec
+      else
+        resolver.matchFields(pattern, options, group).andThen: (shape, args) =>
+          args.zip(shape.fields).traverse(value).map(Record(shape, _))
+
+    def result(action: Source.Action): Checked[Outcome] =
+      action match
+        case Source.Action.Reject(reason) => Outcome.Reject(reason.text).validNec
+        case Source.Action.Move(state, requests) =>
+          (
+            record(state, schema.states, "state"),
+            requests.traverse(record(_, schema.requests, "sink request"))
+          )
+            .mapN(Outcome.Commit.apply)
+
+  private[vow] def resolve(
+      schema: Schema,
+      name: Option[Name],
+      trace: Source.Trace
+  ): Checked[Scenario] =
+    val reader  = new Reader(schema)
+    val initial = trace.initial.traverse(reader.record(_, schema.states, "state"))
+    val steps = trace.entries.traverse: entry =>
+      val input = reader.record(entry.input, schema.inputs, "source event")
+      val required = Validated.condNec(
+        name.isEmpty || entry.expected.isDefined,
+        (),
+        entry.input.name.error(
+          "V115",
+          "An example must give an answer for every event.",
+          "Add '-> State(...)' with any requests, or '-> reject Reason'."
+        )
+      )
+      (input, entry.expected.traverse(reader.result), required).mapN((event, expected, _) =>
+        Step(entry.input.name, event, expected)
+      )
+    (initial, steps).mapN((start, entries) =>
+      Scenario(name, start, entries, reader.labels)
+    )
+
+  private[vow] def verify(
+      plan: Plan,
+      cases: List[Scenario],
+      histories: List[Ledger.History],
+      budget: Int
+  ): Either[List[Problem], (List[Run], List[Ledger.Run])] =
+    val count = cases.foldLeft(0L)(_ + _.steps.size) + histories.foldLeft(0L)(_ + _.steps.size)
+    if count > budget then
+      val at = cases.headOption.flatMap(_.steps.headOption).map(_.at)
+        .orElse(histories.headOption.flatMap(_.steps.headOption).map(_.at)).getOrElse(plan.module)
+      Left(List(at.error(
+        "V207",
+        s"Examples need $count steps.",
+        s"Set --budget to at least $count."
+      )))
+    else
+      (
+        cases.traverse(_.replay(plan).toValidatedNec),
+        histories.traverse(_.replay(plan).toValidatedNec)
+      )
+        .tupled.toEither.leftMap(_.toChain.toList)
+
+  def run(
+      checked: Verify.Checked,
+      trace: Option[Source.Trace],
+      budget: Int,
+      explain: Boolean = false
+  ): Either[List[Problem], String] =
+    val plan = checked.plan
+    val runs = trace match
+      case None if checked.runs.isEmpty && checked.journals.isEmpty =>
+        Left(List(plan.module.error(
+          "V209",
+          "This process has no named examples.",
+          "Add an 'expect Name { ... }' example after the process or pass a trace file."
+        )))
+      case None => Right(checked.runs -> checked.journals)
+      case Some(input) if input.posts.nonEmpty =>
+        Ledger.resolve(plan.schema, plan.journal, None, input.posts).toEither.leftMap(
+          _.toChain.toList
+        )
+          .flatMap(history => verify(plan, Nil, List(history), budget))
+      case Some(input) =>
+        resolve(plan.schema, None, input).toEither.leftMap(_.toChain.toList)
+          .flatMap(example => verify(plan, List(example), Nil, budget))
+    if !checked.proved then Left(checked.unresolved)
+    else
+      runs.map: (completed, journals) =>
+        val header =
+          s"SIMULATED | ${plan.module.text}.${plan.process} v${plan.version} | no requests sent"
+        (header :: (completed.map(_.render(plan, explain)) ++ journals.map(_.render(plan))))
+          .mkString("\n")

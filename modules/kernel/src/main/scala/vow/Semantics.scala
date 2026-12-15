@@ -1,0 +1,203 @@
+package vow
+
+final private[vow] case class Record(shape: Shape, values: Vector[Scalar]) derives CanEqual:
+  def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
+    val fields = shape.fields.zip(values).map: (f, v) =>
+      val text = v match
+        case Scalar.Key(index) =>
+          keys.lift(index).getOrElse(schema.sampleKey(f.kind, index))
+        case Scalar.Moment(ms)      => s"${ms}ms"
+        case Scalar.Number(value)   => Numbers.show(schema.domains(f.kind), value)
+        case Scalar.Items(items)    => items.mkString("[", ",", "]")
+        case Scalar.Invalid(reason) => reason
+        case Scalar.Member(name)    => name
+      s"${f.name}=$text"
+    if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
+
+private[vow] object Record:
+  def construct(c: Construct, values: Vector[Scalar]): Record =
+    Record(c.shape, c.args.map(_.read(values)))
+
+private[vow] enum Outcome derives CanEqual:
+  case Commit(next: Record, requests: List[Record])
+  case Reject(reason: String)
+
+  def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
+    this match
+      case Reject(code) => "reject " + code
+      case Commit(next, requests) =>
+        requests.foldLeft(next.render(schema, keys))((s, r) =>
+          s + " emit " + r.render(schema, keys)
+        )
+
+final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
+  def state: Option[Record] =
+    route.state.map(s => Record(s, values.take(s.fields.size)))
+
+  def input: Record =
+    Record(route.input, values.takeRight(route.input.fields.size))
+
+  def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
+    state.fold("start")(_.render(schema, keys)) + " / " + input.render(schema, keys)
+
+  private def record(c: Construct): Record =
+    Record.construct(c, values)
+
+  def outcome(action: Action): Outcome =
+    action match
+      case Action.Move(next, effects) => Outcome.Commit(record(next), effects.map(record))
+      case Action.Reject(code)        => Outcome.Reject(code)
+
+  def matches(rule: Rule): Boolean =
+    rule.tests.forall(_.matches(values))
+
+  def choose(rule: Rule): Option[Action] =
+    if matches(rule) then Some(rule.result) else rule.alternative
+
+  private def selection(plan: Plan): Option[(Rule, Action)] =
+    plan.rulesFor(route).iterator.filterNot(_.expectation)
+      .flatMap(rule => choose(rule).map(rule -> _)).nextOption()
+
+  def decide(plan: Plan): Outcome =
+    selection(plan).fold[Outcome](Outcome.Reject(plan.fallback))(pair => outcome(pair._2))
+
+  def explain(plan: Plan): String =
+    val rules = plan.rulesFor(route).filterNot(_.expectation)
+    if rules.isEmpty then "\n     No handler for this state and event."
+    else
+      def label(atom: Atom): String =
+        atom match
+          case Atom.Slot(index) =>
+            val prefix = if index < route.state.fold(0)(_.fields.length) then "state" else "event"
+            prefix + "." + route.fields(index).name
+          case Atom.Member(_, value) => value
+          case Atom.Items(_, data)   => data.mkString("[", ",", "]")
+          case Atom.Number(n)        => n.toString
+          case _                     => "expression"
+      rules.map: rule =>
+        val guards = rule.tests.map: t =>
+          val kind = List(t.left, t.right).collectFirst { case Atom.Slot(i) =>
+            plan.schema.domains(route.fields(i).kind)
+          }
+          def display(a: Atom): String =
+            a match
+              case Atom.Number(n) => kind.fold(n.toString)(Numbers.show(_, n))
+              case _              => label(a)
+          s"${display(t.left)} ${t.op.symbol} ${display(t.right)} = ${t.matches(values)}"
+        val matched = if matches(rule) then "matched"
+        else if rule.alternative.nonEmpty then "else" else "skipped"
+        val detail = if guards.isEmpty then "unconditional" else guards.mkString(", ")
+        s"\n     line ${rule.at.line} | $matched | $detail"
+      .mkString
+
+  def reason(plan: Plan): String =
+    selection(plan) match
+      case None => s"otherwise line ${plan.fallbackAt.line}"
+      case Some((rule, _)) =>
+        val branch = if route.state.isEmpty then "start" else if matches(rule) then "on" else "else"
+        s"$branch line ${rule.at.line}"
+
+private[vow] object Examples:
+  private def outputs(rule: Rule): List[Atom] =
+    def results(action: Action): List[Atom] =
+      action match
+        case Action.Reject(_)            => Nil
+        case Action.Move(next, requests) => (next :: requests).flatMap(_.args)
+    results(rule.result) ++ rule.alternative.toList.flatMap(results)
+
+  private def atoms(rule: Rule): List[Atom] =
+    (rule.tests.flatMap(t => List(t.left, t.right)) ++ outputs(rule)).flatMap(_.parts)
+
+  def ordered(plan: Plan): Set[Domain] =
+    plan.rules.flatMap: rule =>
+      val selectors = outputs(rule).collect { case Atom.Select(t, _, _) => t }
+      (rule.tests ++ selectors).collect:
+        case Test(Atom.Slot(i), op, Atom.Slot(_)) if op != Comparison.Eq && op != Comparison.Ne =>
+          plan.schema.domains(rule.route.fields(i).kind)
+    .toSet
+
+  def pivots(plan: Plan): List[Int] =
+    plan.rules.flatMap(atoms).collect { case Atom.Number(n) => n }.distinct.sorted
+
+  def calculated(plan: Plan): Set[String] =
+    plan.rules.flatMap(atoms).collect { case Atom.Calculate(kind, _, _, _, _, _) => kind }.toSet
+
+  // Within an open interval, at most width distinct values can be observed at once.
+  private def range(lo: Int, hi: Int, width: Int, pivots: List[Int]): Axis =
+    val cuts = pivots.filter(n => lo <= n && n <= hi).map(_.toLong)
+    val intervals = (lo.toLong - 1 :: cuts).zip(cuts :+ (hi.toLong + 1)).map: (left, right) =>
+      val end = math.min(right, left + 1 + width)
+      (left + 1, end, Option.when(right <= hi)(right.toInt))
+    val size = intervals.map((start, end, last) => end - start + last.size).sum
+    Axis(
+      size,
+      () =>
+        intervals.iterator.flatMap: (start, end, last) =>
+          Iterator.iterate(start)(_ + 1).takeWhile(_ < end).map(v => Scalar.Number(v.toInt)) ++
+            last.iterator.map(Scalar.Number.apply)
+    )
+
+  final class Inputs(schema: Schema, active: Set[Route], pivots: List[Int], exact: Set[String]):
+    val defaults: Long = (schema.states.size.toLong + 1) * schema.inputs.size - active.size
+
+    def spaces: List[Space] =
+      active.toList.sortBy(_.label).map(new Space(_, schema, pivots, exact))
+
+    def testCases: Iterator[Cell] =
+      schema.routes.iterator.flatMap: route =>
+        val rows = new Space(route, schema, pivots, exact).cells
+        if active(route) then rows else rows.take(1)
+
+  final private case class Axis(size: BigInt, elements: () => Iterator[Scalar])
+
+  final case class Support(width: Domain => Int, exact: Set[Domain], moments: Vector[Scalar])
+
+  final class Space(
+      route: Route,
+      schema: Schema,
+      pivots: List[Int],
+      exact: Set[String] = Set.empty,
+      support: Option[Support] = None
+  ):
+    private def axis(name: String, count: Int): Axis =
+      def axisOf(values: Vector[Scalar]): Axis =
+        Axis(values.size, () => values.iterator)
+      val domain = schema.domains(name)
+      val width  = support.fold(count)(_.width(domain))
+      domain match
+        case Domain.Instant =>
+          axisOf(support.fold[Vector[Scalar]](Vector.tabulate(count)(i => Scalar.Moment(i.toLong)))(
+            _.moments
+          ))
+        case Domain.Key             => axisOf(Vector.tabulate(width)(Scalar.Key.apply))
+        case Domain.Choice(members) => axisOf(members.map(Scalar.Member.apply))
+        case Domain.Series(items, max, _) =>
+          def rows(length: Int): Iterator[Vector[String]] =
+            if length == 0 then Iterator.single(Vector.empty)
+            else rows(length - 1).flatMap(prefix => items.iterator.map(prefix :+ _))
+          val lengths = 0 to max
+          Axis(
+            lengths.map(n => BigInt(items.length).pow(n)).sum,
+            () => lengths.iterator.flatMap(rows).map(Scalar.Items.apply)
+          )
+        case Domain.Range(low, high, _) if exact(name) || support.exists(_.exact(domain)) =>
+          Axis(
+            BigInt(high) - low + 1,
+            () =>
+              Iterator.iterate(low.toLong)(_ + 1).takeWhile(_ <= high).map(n =>
+                Scalar.Number(n.toInt)
+              )
+          )
+        case Domain.Range(low, high, _) =>
+          range(low, high, width, pivots)
+
+    private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map((name, count) =>
+      name -> axis(name, count)
+    )
+    private val axes = route.fields.map(f => choices(f.kind))
+    val size: BigInt = axes.foldLeft(BigInt(1))((n, a) => n * a.size)
+
+    def cells: Iterator[Cell] =
+      axes.foldLeft(Iterator.single(Vector.empty[Scalar])) { (rows, axis) =>
+        rows.flatMap(row => axis.elements().map(row :+ _))
+      }.map(new Cell(route, _))

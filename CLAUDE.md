@@ -1,5 +1,14 @@
 # Project Rules
 
+## Runtime policy
+
+- Use the JVM only for development, compilation and verification. Distributed executables and
+  production deployments must run without a JVM. Never ship a JRE, a JDK or a JVM fallback.
+- Generate portable Scala 3 using the standard library. Keep Java-specific APIs out of generated
+  code. Check the generated modules and test applications with Scala Native.
+- Treat example processes as test fixtures. Keep the compiler, build, CI and release independent
+  of any particular business domain.
+
 ## Formatting
 
 - No ASCII art diagrams. Use Mermaid (or similar renderable notation) for diagrams and flowcharts
@@ -29,8 +38,7 @@
 
 - No `asInstanceOf` in application code. Use pattern matching, `match` on sealed hierarchies, or
   restructure types so the compiler can infer them. Exception: conforming to Java/third-party APIs
-  at FFI boundaries (e.g., `com.microsoft.z3.*` generic type erasure in
-  `modules/verify/.../z3/Backend.scala`).
+  at FFI boundaries when required by generic erasure.
 - No `Any` in public signatures. Use concrete types or union types. `Any` is only acceptable when
   interoperating with Java reflection / generic erasure at the FFI boundary.
 - No `null` in domain code. Use `Option[A]`. `null` is only acceptable when calling Java APIs that
@@ -41,14 +49,12 @@
 
 ## Cats Effect idioms (CE3)
 
-- Prefer `IO.blocking(body).onCancel(finalizer)` over `IO.async { cb => new Thread(...) }` when all
-  you need is an external-signal cancel hook. `onCancel` on `IO.blocking` fires concurrently with
-  the still-blocked thread, which suffices for wrapping native code that has a thread-safe interrupt
-  API (e.g., `ctx.interrupt()`).
+- Keep the kernel pure. Use `Resource` for ownership and `IO.blocking` for blocking work.
+  Its cancellation finalizer cannot reliably interrupt a running call. For APIs with explicit
+  cancellation, test signal delivery and wait for worker exit before releasing the resource.
 - Do not factor a private sync helper just to reduce nesting. Inline the body inside
   `IO.blocking { ... }`. A 40-line block is fine; an artificial `private def checkSync` is not.
-- Single source of truth for config defaults. `VerificationConfig.Default` is the only place
-  timeout/scope/parallelism defaults live. Do not duplicate them at call sites.
+- Keep the default analysis budget in `Verify.DefaultBudget`. Do not duplicate it at call sites.
 - Do not weaken test assertions to paper over flakiness. Find and fix the root cause. If a test's
   invariant is already covered deterministically elsewhere, delete the redundant test rather than
   relaxing it.
@@ -56,8 +62,7 @@
 ## Testing
 
 - Prefer test parametrization over code duplication. Use munit's
-  `List(...).foreach: case => test(name): ...` pattern (see `modules/verify/.../ParallelTest.scala`,
-  `modules/cli/.../CliSmokeTest.scala`) instead of copy-pasting nearly identical test cases.
+  `List(...).foreach: case => test(name): ...` pattern (see `CompilerTest.scala`) instead of copy-pasting nearly identical test cases.
 - Every new test extends `CatsEffectSuite` (munit-cats-effect). Return `IO[Unit]` from test bodies;
   use `.assertEquals(...)` on `IO[A]` directly. No `unsafeRunSync` in test code.
 - Wall-clock / timing tests use generous tolerances. CI machines vary, so a test that passes in 200

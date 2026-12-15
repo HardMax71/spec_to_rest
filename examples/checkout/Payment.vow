@@ -1,0 +1,23 @@
+edition 1
+module Checkout.Payment version 1
+import Shop.Types version 1 { Order }
+source Billing = Collect(order: Order)
+source Bank = Paid(order: Order)
+sink Work = Charge(order: Order)
+sink Proof = Paid(order: Order)
+
+process Payment by Order {
+  state Waiting(order: Order) | Done(order: Order)
+  start Billing.Collect(order) -> Waiting(order) emit Work.Charge(order)
+  in Waiting(order) {
+    on Bank.Paid(order as ref) when ref == order -> Done(order) emit Proof.Paid(order)
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Payment {
+  issue on Billing.Collect
+  keep order
+  pending Waiting
+  settle on Bank.Paid into Done
+}

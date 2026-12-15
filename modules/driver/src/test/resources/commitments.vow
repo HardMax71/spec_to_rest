@@ -1,0 +1,44 @@
+edition 1
+module Test.Parallel version 1
+
+key Job
+key Commitment
+source Desk = Open(id: Commitment)
+source Team = Sent(id: Commitment) | Saved(id: Commitment)
+
+process Parallel by Job {
+  state Both(id: Commitment) | Sending(id: Commitment) | Saving(id: Commitment) | Closed
+  start Desk.Open(id) -> Both(id)
+  in Both(id) {
+    on Team.Sent(id as proof) when proof == id -> Saving(id)
+    on Team.Saved(id as proof) when proof == id -> Sending(id)
+  }
+  in Saving(id) {
+    on Team.Saved(id as proof) when proof == id -> Closed
+  }
+  in Sending(id) {
+    on Team.Sent(id as proof) when proof == id -> Closed
+  }
+  otherwise reject Unexpected
+}
+
+commitment Send {
+  issue on Desk.Open
+  keep id
+  pending Both | Sending
+  settle on Team.Sent
+}
+
+commitment Save {
+  issue on Desk.Open
+  keep id
+  pending Both | Saving
+  settle on Team.Saved
+}
+
+expect OneAtATime {
+  Desk.Open(id = @One) -> Both(id = @One)
+  Team.Sent(id = @One) -> Saving(id = @One)
+  Team.Saved(id = @Two) -> reject Unexpected
+  Team.Saved(id = @One) -> Closed
+}

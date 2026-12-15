@@ -1,0 +1,437 @@
+package vow.driver
+
+import cats.effect.IO
+import cats.syntax.all.*
+import munit.CatsEffectSuite
+import vow.Migration
+import vow.ScalaTarget
+import vow.Verify
+import vow.syntax.Parser
+
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import scala.concurrent.duration.Duration
+import scala.concurrent.duration.DurationInt
+import scala.jdk.CollectionConverters.*
+import scala.util.Using
+
+class TargetTest extends CatsEffectSuite:
+  override def munitIOTimeout: Duration =
+    // This test also compiles and links the generated applications on cold CI runners.
+    12.minutes
+
+  private val resources      = Path.of("modules/driver/src/test/resources")
+  private val nativeCompiler = sys.props.get("vow.native")
+
+  private def library(cls: Class[?]): String =
+    Path.of(cls.getProtectionDomain.getCodeSource.getLocation.toURI).toString
+
+  private val libraries =
+    List(classOf[Option[?]], classOf[scala.deriving.Mirror]).map(library).mkString(
+      File.pathSeparator
+    )
+
+  private val warnings = List("-deprecation", "-feature", "-Wunused:all", "-Werror")
+
+  private def compile(files: List[String], output: Path): Unit =
+    val options = List(
+      "-d",
+      output.toString,
+      "-classpath",
+      libraries,
+      "-Yexplicit-nulls",
+      "-language:strictEquality",
+      "-color:never"
+    )
+    val result = dotty.tools.dotc.Main.process((options ++ warnings ++ files).toArray)
+    assert(!result.hasErrors, "Generated modules must compile against the Scala libraries alone.")
+
+  private def run(
+      command: Seq[String],
+      standalone: Boolean = false,
+      expectFailure: Boolean = false
+  ): String =
+    val builder = new ProcessBuilder(command.asJava)
+    val _ = if expectFailure then builder.redirectErrorStream(true)
+    else builder.redirectError(ProcessBuilder.Redirect.INHERIT)
+    if standalone then
+      builder.environment().clear()
+      val _ = builder.environment().put("PATH", "/nonexistent")
+    val process = builder.start()
+    val result  = new String(process.getInputStream.readAllBytes(), StandardCharsets.UTF_8)
+    val status  = process.waitFor()
+    if expectFailure then assertNotEquals(status, 0, result)
+    else assertEquals(status, 0, s"${command.head} failed:\n$result")
+    result.trim
+
+  final private case class Upgrade(previous: Path, file: Path, generated: ScalaTarget.Generated)
+  final private case class Fixture(
+      file: Path,
+      checked: Verify.Checked,
+      upgrade: Option[Upgrade] = None
+  ):
+    val version: Int               = checked.plan.version
+    val identity: (String, String) = (checked.plan.module.text, checked.plan.process)
+
+  private def latest(
+      inputs: List[String],
+      folder: Path,
+      mappings: List[Path] = Nil,
+      sources: List[Path] = Nil
+  ): List[Fixture] =
+    val upgrades = mappings.map: path =>
+      val spec = Parser.migration(Files.readString(path)).fold(
+        errors => fail(errors.mkString(", ")),
+        identity
+      )
+      val key = ((spec.module.text, spec.process.text), spec.previous.text, spec.current.text)
+      key -> (path, spec)
+    val byVersion = scala.collection.mutable.Map.from(upgrades)
+    assertEquals(byVersion.size, upgrades.size, "Duplicate migration")
+    val raw = inputs.zipWithIndex.map: (input, index) =>
+      Files.writeString(folder.resolve(s"$index.vow"), input)
+    val cases = (raw ++ sources).map: file =>
+      val checked = Workspace.open(file.toString).checked(Verify.DefaultBudget)
+        .fold(response => fail(response.ascii), identity)
+      assert(checked.proved, checked.unresolved)
+      nativeCompiler.foreach: vow =>
+        val _ = run(List(vow, "check", file.toString), standalone = true)
+        if checked.runs.nonEmpty || checked.journals.nonEmpty then
+          val result = run(List(vow, "run", file.toString), standalone = true)
+          (checked.runs.map(_.label) ++ checked.journals.map(_.label)).foreach(label =>
+            assert(result.contains(label), result)
+          )
+      Fixture(file, checked)
+
+    val result = cases.groupBy(_.identity).toList.sortBy(_._1).map: (key, versions) =>
+      val ordered = versions.sortBy(_.version)
+      assertEquals(ordered.map(_.version).distinct.size, ordered.size, s"Duplicate version of $key")
+      ordered.tail.foldLeft(ordered.head) { (before, after) =>
+        val mapping = byVersion.remove((key, before.version.toString, after.version.toString))
+        nativeCompiler.foreach: vow =>
+          val options = mapping.toList.flatMap((file, _) => List("--migration", file.toString))
+          val _ = run(
+            List(vow, "diff", before.file.toString, after.file.toString) ++ options,
+            standalone = true
+          )
+        val upgrade = mapping.map: (path, spec) =>
+          val verified = Migration.check(before.checked, after.checked, spec, Verify.DefaultBudget)
+            .fold(errors => fail(errors.mkString(", ")), identity)
+          val generated =
+            verified.generate(Verify.DefaultBudget).fold(p => fail(p.message), identity)
+          Upgrade(before.file, path, generated.getOrElse(fail(verified.report.render)))
+        after.copy(upgrade = upgrade)
+      }
+    assert(byVersion.isEmpty, s"No adjacent fixtures for ${byVersion.keys}")
+    result
+
+  private def generate(fixture: Fixture, folder: Path, selector: Boolean = false): List[String] =
+    val output = Files.createTempDirectory(folder, "generated-")
+    val input  = fixture.file.toString
+    val decision = ScalaTarget.build(fixture.checked, Verify.DefaultBudget, selector)
+      .fold(errors => fail(errors.mkString(", ")), identity)
+    val build = List("build", input) ++ Option.when(selector)("--proof")
+    val targets = List(build -> decision) ++ fixture.upgrade.toList.map: upgrade =>
+      List("emit-migration", upgrade.previous.toString, input, upgrade.file.toString) -> upgrade.generated
+    targets.flatMap: (command, generated) =>
+      nativeCompiler.foreach: vow =>
+        val _ = run((vow :: command) ++ List("--out", output.toString), standalone = true)
+      generated.files.map: module =>
+        List("java.", "javax.", "scala.jdk.", ".read(", "def from(").foreach: forbidden =>
+          assert(!module.source.contains(forbidden), s"${module.filename} contains $forbidden")
+        val file = output.resolve(module.filename)
+        if nativeCompiler.isDefined then assertEquals(Files.readString(file), module.source)
+        else
+          val _ = Files.writeString(file, module.source)
+        file.toString
+
+  private def testApps(folder: Path, demos: List[Path], fixtures: List[Fixture]): List[String] =
+    val callers = demos.sortBy(_.getFileName.toString) ++ List(
+      "GeneratedApi.scala",
+      "FlowApi.scala"
+    ).map(resources.resolve(_))
+    val calls = callers.map: app =>
+      val name = app.getFileName.toString.stripSuffix(".scala")
+      s"    $name.main(args)"
+    val checks = fixtures.flatMap: fixture =>
+      val (module, process) = fixture.identity
+      val suites = (process + "DecisionChecks") :: fixture.upgrade.toList.map(
+        _.generated.checks.filename.stripSuffix(".scala")
+      )
+      suites.map(name => s"    vow.generated.$module.$name.verify()")
+    val entry = "object TestApps:\n  def main(args: Array[String]): Unit =\n" +
+      (checks ++ calls).mkString("\n")
+    val main = Files.writeString(folder.resolve("TestApps.scala"), entry)
+    (main :: callers).map(_.toString)
+
+  private def onJvm(folder: Path, main: String, expectFailure: Boolean = false): String =
+    val java      = Path.of(sys.props("java.home"), "bin", "java").toString
+    val classpath = folder.toString + File.pathSeparator + libraries
+    run(List(java, "-cp", classpath, main), expectFailure = expectFailure)
+
+  private def linkSelector(test: Path): List[String] =
+    val name     = test.getFileName.toString.stripSuffix("Checks.scala")
+    val assembly = test.resolveSibling(name + ".S")
+    val symbol = Files.readString(assembly).linesIterator.collectFirst:
+      case s"#define SELECT vow_$id" => "vow_" + id
+    .getOrElse(fail(s"Missing selector symbol in $assembly"))
+    val binding = name + "Selector"
+    val caller = s"""
+      |import scala.scalanative.unsafe.*
+      |
+      |@extern object $binding:
+      |  @name("$symbol")
+      |  def choose(bits: Ptr[Byte]): Int = extern
+      |""".stripMargin
+    val probe =
+      s"""    import scala.scalanative.unsafe.*
+         |    val selected = D.decideWith(previous, input)(bits => $binding.choose(bits.at(0)))
+      |    if !selected.contains(expected) then sys.error(s"Native selector $symbol returned $$selected for $$previous / $$input")
+      |""".stripMargin
+    val line     = "    val actual = D.decide(previous, input)"
+    val original = Files.readString(test)
+    assert(original.contains(line))
+    val _   = Files.writeString(test, original.replace(line, probe + line) + caller)
+    val obj = test.resolveSibling(name + ".o").toString
+    val _   = run(List("clang", "-c", assembly.toString, "-o", obj))
+    List("--native-linking", obj)
+
+  private def checkCallers(files: List[String], folder: Path): Unit =
+    val expected = Files.readString(resources.resolve("TestApps.expected")).trim
+    compile(files, folder)
+    assertEquals(onJvm(folder, "TestApps"), expected)
+    nativeCompiler.foreach: _ =>
+      val exe = folder.resolve("test-apps").toString
+      val options = List(
+        "scala-cli",
+        "--power",
+        "package",
+        "--native",
+        "--native-version",
+        "0.5.10",
+        "--scala",
+        "3.6.3",
+        "--server=false",
+        "--jvm",
+        "system",
+        "--main-class",
+        "TestApps",
+        "-o",
+        exe
+      )
+      val linking =
+        files.filter(_.endsWith("DecisionChecks.scala")).flatMap(f => linkSelector(Path.of(f)))
+      val _ = run(options ++ warnings ++ linking ++ files)
+      assertEquals(run(List(exe), standalone = true), expected)
+
+  private def checkCorruption(
+      folder: Path,
+      input: String,
+      module: String,
+      process: String,
+      named: String,
+      edit: String => String,
+      expected: List[String]
+  ): Unit =
+    val spec = Files.writeString(
+      folder.resolve("test.vow"),
+      s"edition 1 module $module version 1 -> 2 process $process {}"
+    )
+    val versions = List(input, input.replace("version 1", "version 2"))
+    val fixture  = latest(versions, folder, List(spec)).head
+    val files    = generate(fixture, folder)
+    files.filter(_.endsWith("Checks.scala")).foreach: path =>
+      assert(Files.readString(Path.of(path)).contains(named))
+    val decision = Path.of(files.head)
+    val source   = Files.readString(decision)
+    val broken   = edit(source)
+    assertNotEquals(broken, source)
+    val _ = Files.writeString(decision, broken)
+    compile(files, folder)
+    List("DecisionChecks", "MigrationV1ToV2Checks").foreach: suite =>
+      val failure = onJvm(folder, s"vow.generated.$module.$process$suite", expectFailure = true)
+      expected.foreach(part => assert(failure.contains(part), failure))
+      assert(!failure.contains("|  |"), failure)
+
+  test("the emitted checks reject a compiled module with two requests reversed"):
+    Samples.scratch.use: folder =>
+      Samples.read(resources.resolve("ordered.vow").toString).flatMap: input =>
+        IO.blocking:
+          val owner = input + """
+            |expect WaitingPair {
+            |  in Held(left = 2, right = 3)
+            |  Command.Finish -> Closed emit Log.Entry(item = 2) emit Log.Entry(item = 3)
+            |}""".stripMargin
+          val left  = "Request.Log_Entry(saved.left)"
+          val right = "Request.Log_Entry(saved.right)"
+          checkCorruption(
+            folder,
+            owner,
+            "Test.Order",
+            "Pair",
+            "WaitingPair step 1",
+            _.replace(s"$left, $right", s"$right, $left"),
+            List(
+              "Held(1,2)",
+              "Command_Finish",
+              "expected Commit(Closed,List(Log_Entry(1), Log_Entry(2)))",
+              "got Commit(Closed,List(Log_Entry(2), Log_Entry(1)))"
+            )
+          )
+
+  test("decision and migration suites detect an omitted pending commitment"):
+    Samples.scratch.use: folder =>
+      Samples.read(resources.resolve("commitments.vow").toString).flatMap: input =>
+        IO.blocking:
+          checkCorruption(
+            folder,
+            input,
+            "Test.Parallel",
+            "Parallel",
+            "OneAtATime step 1",
+            _.replace(
+              "Commitment.Send(saved.id), Commitment.Save(saved.id)",
+              "Commitment.Send(saved.id)"
+            ),
+            List("commitments on Some(Both(", "expected List(Send(", "Save(", "got List(Send(")
+          )
+
+  test("the emitted checks detect a correction that credits the wrong quantity"):
+    Samples.scratch.use: folder =>
+      Samples.read("examples/printing/v1.vow").flatMap: input =>
+        IO.blocking:
+          checkCorruption(
+            folder,
+            input,
+            "Print.Jobs",
+            "PrintRun",
+            "Recount step 6",
+            _.replace("left.toLong + prior - amount", "left.toLong + prior - amount + 1"),
+            List("Recount step 6", "expected Commit", "got Commit")
+          )
+
+  test("migration checks catch a corrupted field in a request that no decision emits"):
+    Samples.scratch.use: folder =>
+      IO.blocking:
+        val old = """edition 1 module Test.Pending version 1
+                    |key Previous
+                    |type Count = Int[1..7]
+                    |source Input = Start
+                    |sink Queue = Pair(left: Count, right: Count)
+                    |process Job by Previous {
+                    |  state Ready
+                    |  start Input.Start -> Ready
+                    |  otherwise reject Duplicate
+                    |}""".stripMargin
+        val next = old.replace("version 1", "version 2")
+        val spec = Files.writeString(
+          folder.resolve("pending.vow"),
+          "edition 1 module Test.Pending version 1 -> 2 process Job {}"
+        )
+        val files = generate(latest(List(old, next), folder, List(spec)).head, folder)
+        val converter = Path.of(
+          files.find(_.endsWith("JobMigrationV1ToV2.scala")).getOrElse(fail("missing converter"))
+        )
+        val source = Files.readString(converter)
+        val broken = source.replace("Current.Count(saved.left)", "Current.Count(saved.right)")
+        assertNotEquals(broken, source)
+        val _ = Files.writeString(converter, broken)
+        compile(files, folder)
+        val failure =
+          onJvm(folder, "vow.generated.Test.Pending.JobMigrationV1ToV2Checks", expectFailure = true)
+        List(
+          "request Queue_Pair(7,1)",
+          "expected Some(Queue_Pair(7,1))",
+          "got Some(Queue_Pair(1,1))"
+        ).foreach: part =>
+          assert(failure.contains(part), failure)
+
+  test("a same-version edit invalidates old checks and blocks the old converter"):
+    Samples.scratch.use: folder =>
+      Samples.read(resources.resolve("ordered.vow").toString).flatMap: input =>
+        IO.blocking:
+          val next = input.replace("version 1", "version 2")
+          val spec = Files.writeString(
+            folder.resolve("pair.vow"),
+            "edition 1 module Test.Order version 1 -> 2 process Pair {}"
+          )
+          val fixture = latest(List(input, next), folder, List(spec)).head
+          val files   = generate(fixture, folder)
+          val edited = Samples.check(next + "\n// new revision").fold(
+            errors => fail(errors.mkString(", ")),
+            identity
+          )
+          val changed = ScalaTarget.build(edited, Verify.DefaultBudget).fold(
+            errors => fail(errors.mkString(", ")),
+            identity
+          )
+          val _ = Files.writeString(Path.of(files.head), changed.code.source)
+          val probe = Files.writeString(
+            folder.resolve("Mismatch.scala"),
+            """import vow.generated.Test.Order.PairMigrationV1ToV2 as U
+            |object Mismatch:
+            |  def main(args: Array[String]): Unit =
+            |    assert(U.state(U.Previous.State.Closed).isEmpty)
+            |    assert(U.event(U.Previous.Event.Command_Finish).isEmpty)
+            |""".stripMargin
+          )
+          compile(probe.toString :: files, folder)
+          assertEquals(onJvm(folder, "Mismatch"), "")
+          List("PairDecisionChecks", "PairMigrationV1ToV2Checks").foreach: suite =>
+            val failure = onJvm(folder, s"vow.generated.Test.Order.$suite", expectFailure = true)
+            assert(failure.contains("Decision source changed"), failure)
+
+  private def flowUpgrades(folder: Path): IO[List[String]] =
+    List(
+      "checkout/shop"     -> "checkout/record",
+      "checkout/payments" -> "checkout/payments",
+      "studio/batch"      -> "studio/batch",
+      "appointments/room" -> "appointments/room"
+    ).flatTraverse: (a, b) =>
+      Main.execute(List(
+        "emit-migration",
+        s"examples/$a.vow",
+        s"examples/$b.vow",
+        "--out",
+        folder.toString
+      )).map: result =>
+        assertEquals(result.status, 0, result)
+        result.text.linesIterator.collect { case s"BUILT $file" => file }.toList
+
+  private def flows(folder: Path): IO[List[String]] =
+    flowUpgrades(folder).flatMap: migrations =>
+      List(
+        "archive/history",
+        "receiving/stock",
+        "appointments/room",
+        "checkout/payments",
+        "checkout/record",
+        "checkout/instalments",
+        "studio/batch"
+      )
+        .flatTraverse: path =>
+          Main.execute(List("build", s"examples/$path.vow", "--out", folder.toString)).map:
+            result =>
+              assertEquals(result.status, 0, result)
+              result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
+        .map(_ ++ migrations)
+
+  test("compile checked decisions and run the test applications"):
+    Samples.scratch.use: folder =>
+      (Samples.corpus, flows(folder)).tupled.flatMap: (corpus, generated) =>
+        IO.blocking:
+          assertEquals(corpus.size, 19)
+          val examples = Using.resource(Files.walk(Path.of("examples"))): stream =>
+            stream.iterator().asScala.filter(p => Files.isRegularFile(p)).toList
+          val demos  = examples.filter(_.toString.endsWith("Demo.scala"))
+          val extras = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
+          val sources = (examples ++ extras).filter(_.toString.endsWith(".vow")).groupBy(p =>
+            Parser.kind(Files.readString(p))
+          )
+          val specs      = sources.getOrElse(Parser.Kind.Process, Nil)
+          val migrations = sources.getOrElse(Parser.Kind.Migration, Nil)
+          val fixtures   = latest(corpus, folder, migrations, specs)
+          val files      = fixtures.flatMap(generate(_, folder, selector = true))
+          checkCallers(testApps(folder, demos, fixtures) ++ files ++ generated, folder)

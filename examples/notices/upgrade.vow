@@ -1,0 +1,7 @@
+edition 1
+module Notice.Desk version 1 -> 2
+
+process Notice {
+  state Pending(channel) -> Pending(channel, format = Full)
+  sink Outbox.Send(channel) -> Outbox.Send(channel, format = Full)
+}

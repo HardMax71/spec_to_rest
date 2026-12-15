@@ -1,75 +1,261 @@
-name: CI
+name: Vow
 
 on:
+  pull_request:
+  workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["docs/**"]
-  pull_request:
+    tags: ['v[0-9]*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: vow-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  changes:
-    uses: ./.github/workflows/changes.yml
+  compiler:
+    env:
+      COURSIER_REPOSITORIES: 'central|https://repo.maven.apache.org/maven2'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@0426e2e191540e8514dff98dc52a5f5146a2a276
+        with:
+          java-version: "21"
+          distribution: graalvm-community
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          native-image-job-reports: false
+      - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8
+      - uses: VirtusLab/scala-cli-setup@8db5313925605c20e292348c1749e80dac7eed0f
+        with:
+          jvm: ''
+          scala-cli-version: '1.13.0'
+      - name: Verify the native compiler and generated test applications
+        run: sbt -Dvow.native=target/vow driver/nativeImage validate
+      - name: Check generated decisions and flow certificates
+        shell: bash
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          mkdir target/certificate
+          cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Native,Population,Temporal}.thy target/certificate/
+          for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow; do
+            grep -qE '^[[:space:]]*process ' "$source" || continue
+            output=$(./target/vow build "$source" --proof --out target/certificate)
+            snapshot=$(printf '%s\n' "$output" | awk '/\.vowsrc$/ {print $2}')
+            cmp "$source" "$snapshot"
+          done
+          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate Vow_Population Vow_Temporal\n' > target/certificate/ROOT
+          (
+            cd target/certificate
+            for asm in *Decision.S; do
+              name=${asm%.S}
+              clang -target x86_64-linux-gnu -c "$asm" -o "$name.o"
+              llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AMD64.bin"
+              clang -target aarch64-linux-gnu -c "$asm" -o "$name.o"
+              llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AArch64.bin"
+              echo "  Vow_${name}_Native" >> ROOT
+            done
+          )
+          cp target/certificate/ROOT target/session
+          for flow in examples/*/*.vow; do
+            grep -qE '^[[:space:]]*flow ' "$flow" || continue
+            cp target/session target/certificate/ROOT
+            ./target/vow build "$flow" --proof --out target/certificate |
+              awk '/Vow_Check_[0-9]+[.]thy$/ {sub(/^.*\//, "", $2); sub(/[.]thy$/, "", $2); print "  " $2}' >> target/certificate/ROOT
+            ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
+            ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > target/certificate/Vow_Temporal.thy
+            docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
+          done
+      - name: Check editor protocol with the native compiler
+        run: |
+          npm ci --prefix editor --ignore-scripts
+          npm --prefix editor test
+          node --test examples/workers/*.test.mjs
+      - name: Package native compiler, sources and guides
+        id: package
+        shell: bash
+        run: |
+          set -eu
+          platform=$(uname -s | tr '[:upper:]' '[:lower:]')
+          arch=$(uname -m)
+          if [[ "$arch" == aarch64 ]]; then arch=arm64; fi
+          name="vow-$platform-$arch"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          tar -czf "target/$name.tar.gz" README.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
+            CONTRIBUTING.md LICENSE mkdocs.yml examples proofs editor/{README.md,*.mjs,package*.json} \
+            modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt} \
+            .jvmopts .scalafmt.conf .scalafix.conf -C target vow
+          cd target
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          mkdir extracted
+          tar -xzf "$name.tar.gz" -C extracted
+          cd extracted
+          env -i PATH=/nonexistent ./vow --help
+          for flow in examples/*/*.vow; do
+            grep -qE '^[[:space:]]*flow ' "$flow" || continue
+            env -i PATH=/nonexistent ./vow explore "$flow" --all-inputs --any-cases
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: target/vow-*.tar.gz*
+          if-no-files-found: error
 
-  build-and-test:
-    needs: changes
-    # skip only when detection is certain the change set is docs-only; fail open to testing
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+  proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@0426e2e191540e8514dff98dc52a5f5146a2a276
+        with:
+          java-version: "21"
+          distribution: graalvm-community
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          native-image-job-reports: false
+      - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8
+      - run: sbt coverage test coverageAggregate
+
+  check-branch-name:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate branch name and PR title (Conventional Commits)
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          BRANCH="${BRANCH_NAME}"
+          TITLE="${PR_TITLE}"
+
+          bot_re='^(release-please--.+|dependabot/.+)$'
+          branch_re='^(feat(ure)?|fix|docs|chore|refactor|perf|ci|build|test|style|revert)/.+'
+          title_re='^(feat|fix|docs|chore|refactor|perf|ci|build|test|style|revert)(\([^)]+\))?!?: .+'
+
+          # Bot branches carry their own title formats.
+          if [[ "$BRANCH" =~ $bot_re ]]; then
+            echo "Bot branch '$BRANCH'; skipping conventional checks."
+            exit 0
+          fi
+
+          if [[ ! "$BRANCH" =~ $branch_re ]]; then
+            echo "::error::Branch '$BRANCH' must be <type>/<slug>, type one of: feat (or feature), fix, docs, chore, refactor, perf, ci, build, test, style, revert. Example: refactor/decouple-model-schema"
+            exit 1
+          fi
+
+          if [[ ! "$TITLE" =~ $title_re ]]; then
+            echo "::error::PR title '$TITLE' must be a Conventional Commit, '<type>(optional-scope)!?: description'. Use 'feat:' (not 'feature:')."
+            exit 1
+          fi
+
+          echo "OK: branch '$BRANCH' and PR title '$TITLE' are conventional."
+
+  actionlint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - uses: coursier/cache-action@95e5b1029b6b86e7bac033ee44a0697d8a527d2d # v8.1.1
-
-      - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8 # v1.5.9
-
-      # SolverCrossCheckTest re-solves the compiler's freshly-dumped VCs with
-      # native z3 and cvc5 (and Alloy) and fails on any disagreement. It skips
-      # when the solvers are absent, so these installs are what make it run.
-      - name: Install native solvers (z3, cvc5)
-        run: sudo apt-get update && sudo apt-get install -y z3 cvc5
-
-      - name: Record solver versions
-        run: z3 --version && cvc5 --version
-
-      - name: Cache Alloy 6.2.0 CLI jar
-        id: alloy-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/alloy/alloy.jar
-          key: alloy-6.2.0
-
-      - name: Download Alloy 6.2.0 CLI jar
-        if: steps.alloy-cache.outputs.cache-hit != 'true'
+      - name: Install actionlint v1.7.12
         run: |
-          mkdir -p ~/.cache/alloy
-          curl -fsSL -o ~/.cache/alloy/alloy.jar \
-            https://github.com/AlloyTools/org.alloytools.alloy/releases/download/v6.2.0/org.alloytools.alloy.dist.jar
+          set -euo pipefail
+          curl -fsSL -o actionlint.tgz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz" | sha256sum -c -
+          tar -xzf actionlint.tgz actionlint
 
-      - name: Check formatting
-        run: sbt scalafmtCheckAll
+      - name: Run actionlint
+        run: ./actionlint -color
 
-      - name: Compile all modules
-        run: sbt "all compile Test/compile"
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Reject one-line Scala definitions and duplicate blocks
-        run: sbt sourceQuality
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@cc914d7f3750a2d13d75c7f184a1060aa0e9d482 # v0.6.4
+        with:
+          advanced-security: false
+          annotations: true
 
-      - name: Check lint rules
-        run: sbt "scalafixAll --check"
+  documentation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.15'
+          enable-cache: false
+      - name: Build searchable documentation from the release sources
+        run: |
+          mkdir -p target/guide
+          git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
+            editor/README.md examples proofs modules/{arch,driver,kernel,syntax}/src | tar -xf - -C target/guide
+          uv run --no-project --with 'mkdocs==1.6.1' --with 'mkdocs-material==9.7.1' \
+            --with 'pymdown-extensions==14.0' --with 'pygments==2.21.0' mkdocs build --strict
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: target/site
 
-      - name: Run all tests
-        run: sbt test
+  publish-docs:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [documentation, compiler, proofs, coverage, actionlint, zizmor]
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [compiler, proofs, coverage, documentation, actionlint, zizmor]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify the native bundles and publish the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh run download "$GITHUB_RUN_ID" --pattern 'vow-*' --dir assets
+          files=()
+          for platform in linux-x86_64 linux-arm64 darwin-arm64; do
+            (cd "assets/vow-$platform" && sha256sum -c "vow-$platform.tar.gz.sha256")
+            files+=("assets/vow-$platform/vow-$platform.tar.gz"{,.sha256})
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$GITHUB_REF_NAME" \
+            --notes "Native compiler for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
+            "${files[@]}"

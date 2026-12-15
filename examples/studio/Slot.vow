@@ -1,0 +1,31 @@
+edition 1
+module Studio.Slot version 1
+key Batch
+type Part = Cover | Insert
+source Desk = Open | Choose(first: Part)
+source Cover = Released
+source Insert = Released
+sink Front = Queue | Start
+sink Inside = Queue | Start
+
+process Slot by Batch {
+  state Free | FirstCover | FirstInsert | LastCover | LastInsert | Complete
+  start Desk.Open -> Free emit Front.Queue emit Inside.Queue
+  in Free {
+    on Desk.Choose(first) when first == Cover -> FirstCover emit Front.Start
+      else -> FirstInsert emit Inside.Start
+  }
+  in FirstCover {
+    on Cover.Released -> LastInsert emit Inside.Start
+  }
+  in FirstInsert {
+    on Insert.Released -> LastCover emit Front.Start
+  }
+  in LastCover {
+    on Cover.Released -> Complete
+  }
+  in LastInsert {
+    on Insert.Released -> Complete
+  }
+  otherwise reject Busy
+}

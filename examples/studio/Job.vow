@@ -1,0 +1,19 @@
+edition 1
+module Studio.Page version 1
+key JobId
+source Desk = Queue | Start
+source Press = Printed
+sink Machine = Print
+sink Slot = Release
+
+process Page by JobId {
+  state Queued | Printing | Done
+  start Desk.Queue -> Queued
+  in Queued {
+    on Desk.Start -> Printing emit Machine.Print
+  }
+  in Printing {
+    on Press.Printed -> Done emit Slot.Release
+  }
+  otherwise reject NotReady
+}

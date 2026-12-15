@@ -1,8 +1,0 @@
-services:
-  app:
-    build: .
-    env_file: .env
-    environment:
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
-    ports:
-      - "8080:8080"

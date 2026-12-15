@@ -1,0 +1,6 @@
+edition 1
+module Store.Books version 1
+
+import Store.Types version 1 { Branch, Cents }
+
+sink Ledger = Charge(branch: Branch, amount: Cents) | Credit(branch: Branch, amount: Cents)

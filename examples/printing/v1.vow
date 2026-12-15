@@ -1,0 +1,62 @@
+edition 1
+module Print.Jobs version 1
+
+key CaseId
+key Job
+key EntryId
+type Copies = Int[1..2147483647]
+
+source Desk = Start(job: Job, planned: Copies)
+source Press = Count(job: Job, left: Copies) | Complete(job: Job, left: Copies)
+sink Packing = Prepare(job: Job, planned: Copies)
+
+process PrintRun by CaseId {
+  state Active(job: Job, planned: Copies, left: Copies)
+      | Finished(job: Job, planned: Copies, left: Copies)
+  start Desk.Start(job, planned) -> Active(job, planned, left = planned)
+  in Active(job, planned, left) {
+    on Press.Count(job as ref, left as balance) when ref == job and balance < left
+      -> Active(job, planned, left = balance)
+    on Press.Complete(job as ref, left as batch) when ref == job and batch == left
+      -> Finished(job, planned, left) emit Packing.Prepare(job, planned)
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Produce {
+  issue on Desk.Start
+  keep job
+  pending Active
+  partial on Press.Count remaining left from planned
+  settle on Press.Complete into Finished
+}
+
+journal Produce by EntryId {
+  amend by Desk
+  correct by Press
+  reverse by Press
+}
+
+history Recount {
+  @start at 0 Desk.Start(job = @Book, planned = 12)
+    -> Active(job = @Book, planned = 12, left = 12)
+  @first at 1 Press.Count(job = @Book, left = 8)
+    -> Active(job = @Book, planned = 12, left = 8)
+  @second at 2 Press.Count(job = @Book, left = 5)
+    -> Active(job = @Book, planned = 12, left = 5)
+  @smaller at 3 amend by Desk to 10
+    -> Active(job = @Book, planned = 10, left = 3)
+  @wrong at 4 correct @first by Desk to 2 -> reject Unauthorized
+  @recount at 4 correct @first by Press to 2
+    -> Active(job = @Book, planned = 10, left = 5)
+  @void at 5 reverse @second by Press
+    -> Active(job = @Book, planned = 10, left = 8)
+  @void at 5 reverse @second by Press -> reject Duplicate
+  @void at 6 reverse @first by Press -> reject ConflictingId
+  @retry at 6 reverse @second by Press -> reject ReversedReceipt
+  @stale at 4 Press.Count(job = @Book, left = 3) -> reject StaleRevision
+  @below at 6 amend by Desk to 1 -> reject InvalidBalance
+  @last at 6 Press.Complete(job = @Book, left = 8)
+    -> Finished(job = @Book, planned = 10, left = 8) emit Packing.Prepare(job = @Book, planned = 10)
+  @late at 7 reverse @first by Press -> reject NotPending
+}

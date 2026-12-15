@@ -1,0 +1,11 @@
+edition 1
+module Checkout.Audit version 1
+import Shop.Types version 1 { Order }
+source Proof = Paid(order: Order)
+sink Release = Cleared(order: Order)
+
+process Audit by Order {
+  state Recorded(order: Order)
+  start Proof.Paid(order) -> Recorded(order) emit Release.Cleared(order)
+  otherwise reject AlreadyRecorded
+}

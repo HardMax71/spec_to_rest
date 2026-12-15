@@ -1,0 +1,5 @@
+Commit(Closed,List(Inventory_Restock(B12)))
+Commit(Queued,List(Machine_Queue(A12,3)))
+Printing(10,book,12)
+Commit(Sent(12500),List(Customer_Quote(12500,1)))
+Commit(Review(5000),List())

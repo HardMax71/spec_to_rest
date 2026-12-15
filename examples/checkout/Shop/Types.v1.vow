@@ -1,0 +1,3 @@
+edition 1
+module Shop.Types version 1
+key Order

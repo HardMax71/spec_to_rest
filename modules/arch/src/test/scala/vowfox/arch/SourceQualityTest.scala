@@ -51,10 +51,10 @@ class SourceQualityTest extends CatsEffectSuite:
       inspect(code)
     .assertEquals(Vector.empty[String])
 
-  private def method(name: String, edits: Int): String =
-    // The block has 100 tokens. Each changed integer contributes one edit.
-    val values = (1 to 24).map(i => s"    val x$i = ${if i <= edits then i + 100 else i}")
-    s"def $name: Int = {\n${values.mkString("\n")}\n    -x24\n}\n"
+  private def method(name: String, edits: Int, count: Int = 24): String =
+    // The default block has 100 tokens. Each changed integer contributes one edit.
+    val values = (1 to count).map(i => s"    val x$i = ${if i <= edits then i + 100 else i}")
+    s"def $name: Int = {\n${values.mkString("\n")}\n    -x$count\n}\n"
 
   List((0, 1), (19, 1), (20, 0), (21, 0)).foreach: (edits, expected) =>
     test(s"strict threshold with $edits edits per hundred tokens across files"):
@@ -64,12 +64,17 @@ class SourceQualityTest extends CatsEffectSuite:
         SourceQuality.findings(Vector(left, right)).size
       .assertEquals(expected)
 
-  test("small bodies are excluded and a body never matches itself or a nested part"):
+  test("duplicate blocks immediately below and above the 75 token minimum"):
     IO:
-      val small  = method("first", 0).replace("    val x1 = 1\n", "")
+      def copies(count: Int): Int =
+        inspect(method("first", 0, count) + method("second", 0, count)).size
+      assertEquals((copies(17), copies(18)), (0, 1))
+
+  test("a body never matches itself or a nested part"):
+    IO:
       val nested = s"def outer: Int = {\n${method("inner", 0)}  inner\n}\n"
-      (inspect(small + small.replace("first", "second")).size, inspect(nested).size)
-    .assertEquals((0, 0))
+      inspect(nested).size
+    .assertEquals(0)
 
   test("block expressions count even without a surrounding method"):
     IO:

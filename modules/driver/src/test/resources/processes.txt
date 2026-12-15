@@ -1,0 +1,439 @@
+edition 1
+module Cargo.Route version 1
+key RouteId
+key StopId
+source Desk = Open(origin: StopId) | Append(origin: StopId, destination: StopId)
+process Route by RouteId {
+  state At(stop: StopId)
+  start Desk.Open(origin) -> At(stop = origin)
+  in At(stop) {
+    on Desk.Append(origin, destination)
+      when origin == stop -> At(stop = destination)
+      else -> reject Disconnected
+  }
+  otherwise reject OutOfOrder
+}
+
+edition 1
+module Cargo.Readiness version 1
+key JobId
+key RequestId
+key PacketId
+key RateId
+source Sales = Accepted(request: RequestId, rate: RateId)
+source Inbox = Linked(request: RequestId, packet: PacketId) | Ambiguous
+source Check = Valid(packet: PacketId, rate: RateId) | Changed(rate: RateId)
+sink Work = Ask(request: RequestId) | Recheck(packet: PacketId, rate: RateId)
+  | Prepare(packet: PacketId, rate: RateId) | Investigate
+process Readiness by JobId {
+  state Waiting(request: RequestId, rate: RateId) | Checking(packet: PacketId, rate: RateId)
+    | Ready(packet: PacketId) | Held
+  start Sales.Accepted(request, rate) -> Waiting(request, rate) emit Work.Ask(request)
+  in Waiting(request, rate) {
+    on Inbox.Linked(request as reply, packet) when reply == request
+      -> Checking(rate, packet) emit Work.Recheck(packet, rate)
+    on Inbox.Ambiguous -> Held emit Work.Investigate
+  }
+  in Checking(packet, rate) {
+    on Check.Valid(packet as checked, rate as priced) when packet == checked and rate == priced
+      -> Ready(packet) emit Work.Prepare(packet, rate)
+    on Check.Changed(rate as old) when old == rate -> Held emit Work.Investigate
+  }
+  otherwise reject Unmatched
+}
+
+edition 1
+module Cargo.Batch version 1
+key GroupJob
+key Snapshot
+key DeskId
+source Report = Frozen(batch: Snapshot, group: DeskId)
+source Reviewer = Approve(batch: Snapshot, group: DeskId) | Decline
+sink Mail = Queue(batch: Snapshot, group: DeskId)
+process Dispatch by GroupJob {
+  state Awaiting(batch: Snapshot, group: DeskId) | Queued | Stopped
+  start Report.Frozen(batch, group) -> Awaiting(batch, group)
+  in Awaiting(batch, group) {
+    on Reviewer.Approve(group as target, batch as seen) when batch == seen and group == target
+      -> Queued emit Mail.Queue(group, batch)
+    on Reviewer.Decline -> Stopped
+  }
+  otherwise reject StaleOrDuplicate
+}
+
+edition 1
+module Cargo.Delivery version 1
+key DeliveryId
+key FileId
+key ReceiptId
+source Partner = Proof(file: FileId)
+source Store = Saved(file: FileId, receipt: ReceiptId) | NoReply
+source Clerk = Located(file: FileId, receipt: ReceiptId)
+sink Files = Upload(file: FileId) | Locate(file: FileId)
+process Delivery by DeliveryId {
+  state Sending(file: FileId) | Checking(file: FileId) | Filed(receipt: ReceiptId)
+  start Partner.Proof(file) -> Sending(file) emit Files.Upload(file)
+  in Sending(file) {
+    on Store.Saved(file as copy, receipt) when copy == file -> Filed(receipt)
+    on Store.NoReply -> Checking(file) emit Files.Locate(file)
+  }
+  in Checking(file) {
+    on Clerk.Located(file as copy, receipt) when copy == file -> Filed(receipt)
+    on Store.Saved(file as copy, receipt) when copy == file -> Filed(receipt)
+  }
+  otherwise reject NoAuthority
+}
+
+edition 1
+module Cargo.Tariff version 1
+key InquiryId
+key ScheduleId
+type Kilometres = Int[1..3000]
+type Cents = Int[1..99999]
+source Desk = Ask(card: ScheduleId, distance: Kilometres)
+source Table = Quote(card: ScheduleId, low: Kilometres, high: Kilometres, price: Cents) | Missing
+sink DeskView = Show(price: Cents) | Refer
+process Price by InquiryId {
+  state Asked(card: ScheduleId, distance: Kilometres) | Priced(price: Cents) | Held
+  start Desk.Ask(card, distance) -> Asked(card, distance)
+  in Asked(card, distance) {
+    on Table.Quote(card as offer, low, high, price)
+      when card == offer and distance >= low and distance <= high
+      -> Priced(price) emit DeskView.Show(price)
+    on Table.Missing -> Held emit DeskView.Refer
+  }
+  otherwise reject WrongBand
+}
+
+edition 1
+module Cargo.Booking version 1
+key JobId
+key OfferId
+key ReceiptId
+type Minute = Int[0..999999]
+source Quotes = Selected(offer: OfferId, expires: Minute)
+source Desk = Confirm(offer: OfferId, at: Minute)
+source Supplier = Accepted(offer: OfferId, receipt: ReceiptId) | TimedOut
+sink Orders = Place(offer: OfferId) | Find(offer: OfferId)
+process Booking by JobId {
+  state Offered(offer: OfferId, expires: Minute) | Waiting(offer: OfferId)
+    | Checking(offer: OfferId) | Booked(receipt: ReceiptId)
+  start Quotes.Selected(offer, expires) -> Offered(offer, expires)
+  in Offered(offer, expires) {
+    on Desk.Confirm(offer as chosen, at) when offer == chosen and at < expires
+      -> Waiting(offer) emit Orders.Place(offer)
+  }
+  in Waiting(offer) {
+    on Supplier.TimedOut -> Checking(offer) emit Orders.Find(offer)
+    on Supplier.Accepted(offer as confirmed, receipt) when confirmed == offer -> Booked(receipt)
+  }
+  in Checking(offer) {
+    on Supplier.Accepted(offer as confirmed, receipt) when confirmed == offer -> Booked(receipt)
+  }
+  otherwise reject ExpiredOrUnexpected
+}
+
+edition 1
+module Cargo.Cursor version 1
+key FeedId
+key Epoch
+type Offset = Int[0..999999]
+source Inbox = Connected(epoch: Epoch, floor: Offset)
+  | Window(epoch: Epoch, after: Offset, through: Offset)
+source Worker = Stored(through: Offset)
+sink Importer = Read(after: Offset, through: Offset) | Advance(through: Offset)
+process Feed by FeedId {
+  state Ready(epoch: Epoch, floor: Offset) | Loading(epoch: Epoch, through: Offset)
+  start Inbox.Connected(epoch, floor) -> Ready(epoch, floor)
+  in Ready(epoch, floor) {
+    on Inbox.Window(epoch as seen, after, through) when epoch == seen and after == floor and through > after
+      -> Loading(epoch, through) emit Importer.Read(after, through)
+  }
+  in Loading(epoch, through) {
+    on Worker.Stored(through as done) when through == done
+      -> Ready(epoch, floor = through) emit Importer.Advance(through)
+  }
+  otherwise reject GapOrStale
+}
+
+edition 1
+module Office.Estimate version 1
+key JobId
+key LineId
+type Revision = Int[1..999999]
+key DraftId
+source Desk = Start(line: LineId, revision: Revision) | Approve(revision: Revision, draft: DraftId) | Revise(revision: Revision)
+source Analyst = Prepared(line: LineId, revision: Revision, draft: DraftId) | Incomplete
+source Ledger = Recalculated(line: LineId, revision: Revision, draft: DraftId)
+sink Staff = Clarify(line: LineId) | Transfer(line: LineId, revision: Revision, draft: DraftId)
+  | Compare(line: LineId, revision: Revision, draft: DraftId)
+process Estimate by JobId {
+  state Reading(line: LineId, revision: Revision) | Review(line: LineId, revision: Revision, draft: DraftId)
+    | Held | Submitted(line: LineId, revision: Revision, draft: DraftId) | ComparisonRequested
+  start Desk.Start(line, revision) -> Reading(line, revision)
+  in Reading(line, revision) {
+    on Analyst.Prepared(line as item, revision as seen, draft) when line == item and revision == seen
+      -> Review(line, revision, draft)
+    on Analyst.Incomplete -> Held emit Staff.Clarify(line)
+  }
+  in Review(line, revision, draft) {
+    on Desk.Revise(revision as next) when next > revision -> Reading(line, revision = next)
+    on Desk.Approve(revision as seen, draft as approved) when revision == seen and draft == approved
+      -> Submitted(line, revision, draft) emit Staff.Transfer(line, revision, draft)
+  }
+  in Submitted(line, revision, draft) {
+    on Ledger.Recalculated(line as item, revision as seen, draft as cost)
+      when line == item and revision == seen and draft == cost
+      -> ComparisonRequested emit Staff.Compare(line, revision, draft)
+  }
+  otherwise reject StaleOrWrongLine
+}
+
+edition 1
+module Office.Document version 1
+key JobId
+key DraftId
+key FileId
+source Editor = Begin(draft: DraftId)
+source Drive = Created(file: FileId) | Written(file: FileId, draft: DraftId) | Uncertain(file: FileId)
+sink Documents = Create(draft: DraftId) | Fill(file: FileId, draft: DraftId)
+sink Staff = Investigate(file: FileId, draft: DraftId)
+process Document by JobId {
+  state Creating(draft: DraftId) | Writing(file: FileId, draft: DraftId)
+    | Partial(file: FileId, draft: DraftId) | Complete(file: FileId)
+  start Editor.Begin(draft) -> Creating(draft) emit Documents.Create(draft)
+  in Creating(draft) {
+    on Drive.Created(file) -> Writing(file, draft) emit Documents.Fill(file, draft)
+  }
+  in Writing(file, draft) {
+    on Drive.Written(file as target, draft as text) when file == target and draft == text -> Complete(file)
+    on Drive.Uncertain(file as target) when target == file
+      -> Partial(file, draft) emit Staff.Investigate(file, draft)
+  }
+  otherwise reject CheckHistory
+}
+
+edition 1
+module Office.Preview version 1
+key TaskId
+type ChangeId = Int[1..999999]
+key AccountId
+source Agent = Show(change: ChangeId, account: AccountId) | Replace(change: ChangeId)
+source Person = Confirm(change: ChangeId, account: AccountId) | Cancel
+source Access = Allowed(change: ChangeId, account: AccountId) | Revoked
+sink Work = Check(change: ChangeId, account: AccountId) | Apply(change: ChangeId, account: AccountId)
+process Preview by TaskId {
+  state Shown(change: ChangeId, account: AccountId) | Checking(change: ChangeId, account: AccountId)
+    | Stopped | Requested
+  start Agent.Show(change, account) -> Shown(change, account)
+  in Shown(change, account) {
+    on Agent.Replace(change as next) when change < next -> Shown(change = next, account)
+    on Person.Cancel -> Stopped
+    on Person.Confirm(change as seen, account as chosen) when seen == change and chosen == account
+      -> Checking(change, account) emit Work.Check(change, account)
+  }
+  in Checking(change, account) {
+    on Access.Revoked -> Stopped
+    on Access.Allowed(change as seen, account as chosen) when seen == change and chosen == account
+      -> Requested emit Work.Apply(change, account)
+  }
+  otherwise reject StaleOrOutOfOrder
+}
+
+edition 1
+module Office.Refresh version 1
+key SourceId
+key CopyId
+key AttemptId
+source Catalog = Existing(copy: CopyId) | Refresh(attempt: AttemptId)
+source Reader = Failed(attempt: AttemptId) | Loaded(attempt: AttemptId, copy: CopyId)
+sink Work = Fetch(attempt: AttemptId)
+process Refresh by SourceId {
+  state Available(copy: CopyId) | Reading(copy: CopyId, attempt: AttemptId) | Stale(copy: CopyId)
+  start Catalog.Existing(copy) -> Available(copy)
+  in Available(copy) {
+    on Catalog.Refresh(attempt) -> Reading(copy, attempt) emit Work.Fetch(attempt)
+  }
+  in Stale(copy) {
+    on Catalog.Refresh(attempt) -> Reading(copy, attempt) emit Work.Fetch(attempt)
+  }
+  in Reading(copy, attempt) {
+    on Reader.Failed(attempt as finished) when finished == attempt -> Stale(copy)
+    on Reader.Loaded(attempt as finished, copy as replacement) when finished == attempt
+      -> Available(copy = replacement)
+  }
+  otherwise reject StaleResult
+}
+
+edition 1
+module Office.Disconnect version 1
+key LinkId
+key Generation
+key TaskId
+source Account = Active(generation: Generation) | Remove
+source Operator = Run(generation: Generation, task: TaskId)
+source Service = Gone(generation: Generation) | Uncertain
+sink Action = Execute(task: TaskId) | Remove(generation: Generation) | Inspect(generation: Generation)
+process Link by LinkId {
+  state Ready(generation: Generation) | Removing(generation: Generation) | Disconnected
+  start Account.Active(generation) -> Ready(generation)
+  in Ready(generation) {
+    on Operator.Run(generation as seen, task) when seen == generation
+      -> Ready(generation) emit Action.Execute(task)
+    on Account.Remove -> Removing(generation) emit Action.Remove(generation)
+  }
+  in Removing(generation) {
+    on Service.Uncertain -> Removing(generation) emit Action.Inspect(generation)
+    on Service.Gone(generation as seen) when seen == generation -> Disconnected
+  }
+  otherwise reject Unavailable
+}
+
+edition 1
+module Office.Revision version 1
+key JobId
+key FileId
+key RevisionId
+key PatchId
+source Author = Edit(file: FileId, revision: RevisionId, patch: PatchId)
+source Drive = Conflict(file: FileId) | Applied(file: FileId, patch: PatchId)
+sink Documents = ConditionalWrite(file: FileId, revision: RevisionId, patch: PatchId)
+sink Staff = Reconcile(file: FileId)
+process Edit by JobId {
+  state Waiting(file: FileId, patch: PatchId) | Changed | Conflict
+  start Author.Edit(file, revision, patch)
+    -> Waiting(file, patch) emit Documents.ConditionalWrite(file, revision, patch)
+  in Waiting(file, patch) {
+    on Drive.Conflict(file as target) when target == file -> Conflict emit Staff.Reconcile(file)
+    on Drive.Applied(file as target, patch as applied) when file == target and patch == applied -> Changed
+  }
+  otherwise reject WrongOperation
+}
+
+edition 1
+module Office.Plan version 1
+key TaskId
+type Revision = Int[1..999999]
+type Minutes = Int[1..60000]
+source Planning = Open(revision: Revision, duration: Minutes) | Replace(revision: Revision, duration: Minutes)
+source Staff = Reserve(revision: Revision)
+sink Calendar = Request(revision: Revision, duration: Minutes)
+process Plan by TaskId {
+  state Proposed(revision: Revision, duration: Minutes) | Requested(revision: Revision)
+  start Planning.Open(revision, duration) -> Proposed(revision, duration)
+  in Proposed(revision, duration) {
+    on Planning.Replace(revision as next, duration as revised) when next > revision
+      -> Proposed(duration = revised, revision = next)
+    on Staff.Reserve(revision as approved) when revision == approved
+      -> Requested(revision) emit Calendar.Request(revision, duration)
+  }
+  otherwise reject StalePlan
+}
+
+edition 1
+module Cargo.Expectation version 1
+key CaseId
+key SenderId
+key RequestId
+key MessageId
+source Desk = Await(sender: SenderId, request: RequestId)
+source Mail = Answer(sender: SenderId, request: RequestId, message: MessageId)
+source Clock = Expired(request: RequestId)
+sink Work = Attach(message: MessageId) | FollowUp(request: RequestId)
+process Match by CaseId {
+  state Pending(sender: SenderId, request: RequestId) | Satisfied | Late
+  start Desk.Await(sender, request) -> Pending(sender, request)
+  in Pending(sender, request) {
+    on Mail.Answer(sender as author, request as thread, message)
+      when author == sender and thread == request -> Satisfied emit Work.Attach(message)
+    on Clock.Expired(request as timer) when timer == request -> Late emit Work.FollowUp(request)
+  }
+  otherwise reject NoMatch
+}
+
+edition 1
+module Cargo.Sandbox version 1
+key RunId
+key TaskId
+source Runner = Evaluate(task: TaskId) | Finish
+source Agent = WriteMemory(task: TaskId) | UseBrowser(task: TaskId)
+sink Mock = Store(task: TaskId) | Browse(task: TaskId)
+sink Live = Store(task: TaskId) | Browse(task: TaskId)
+process Sandbox by RunId {
+  state Testing(task: TaskId) | Done
+  start Runner.Evaluate(task) -> Testing(task)
+  in Testing(task) {
+    on Agent.WriteMemory(task as seen) when task == seen -> Testing(task) emit Mock.Store(task)
+    on Agent.UseBrowser(task as seen) when task == seen -> Testing(task) emit Mock.Browse(task)
+    on Runner.Finish -> Done
+  }
+  otherwise reject Inactive
+}
+
+edition 1
+module Office.Benchmark version 1
+key EstimateId
+key LineId
+type CostCents = Int[1..99999999]
+source Desk = Select(line: LineId)
+source Archive = Closed(line: LineId, cost: CostCents) | Unsettled(line: LineId, cost: CostCents)
+  | Missing(line: LineId)
+source Reviewer = Allow(line: LineId) | Decline
+sink Pricing = Reference(line: LineId, cost: CostCents) | Exception(line: LineId, cost: CostCents)
+process Benchmark by EstimateId {
+  state Checking(line: LineId) | Review(line: LineId, cost: CostCents) | Used | Excluded
+  start Desk.Select(line) -> Checking(line)
+  in Checking(line) {
+    on Archive.Closed(line as item, cost) when line == item -> Used emit Pricing.Reference(line, cost)
+    on Archive.Unsettled(line as item, cost) when line == item -> Review(line, cost)
+    on Archive.Missing(line as item) when line == item -> Excluded
+  }
+  in Review(line, cost) {
+    on Reviewer.Allow(line as item) when line == item -> Used emit Pricing.Exception(line, cost)
+    on Reviewer.Decline -> Excluded
+  }
+  otherwise reject Unsupported
+}
+
+edition 1
+module Office.Schedule version 1
+key OperationId
+type Day = Int[1..99999]
+type Minutes = Int[1..60000]
+source Planning = Import(day: Day, minutes: Minutes) | Change(day: Day, minutes: Minutes)
+sink Staff = Notify(day: Day)
+process Schedule by OperationId {
+  state Slot(day: Day, minutes: Minutes)
+  start Planning.Import(day, minutes) -> Slot(day, minutes)
+  in Slot(day, minutes) {
+    on Planning.Change(day as next, minutes as revised)
+      when next != day -> Slot(day = next, minutes = revised) emit Staff.Notify(day = next)
+      else -> Slot(day = next, minutes = revised)
+  }
+  otherwise reject MissingPlan
+}
+
+edition 1
+module Store.Refund version 2
+key ReturnId
+type Cents = Int[1..50000]
+source Counter = Received(amount: Cents, openingLimit: Cents)
+source Inspection = Passed(currentLimit: Cents) | Failed
+source Manager = Approved | Refused
+sink Refunds = Request(amount: Cents)
+process Refund by ReturnId {
+  state Pending(amount: Cents, openingLimit: Cents) | Review(amount: Cents)
+    | Requested(amount: Cents) | Denied
+  start Counter.Received(amount, openingLimit) -> Pending(amount, openingLimit)
+  in Pending(amount, openingLimit) {
+    on Inspection.Passed(currentLimit)
+      when amount < openingLimit -> Requested(amount) emit Refunds.Request(amount)
+      else -> Review(amount)
+    on Inspection.Failed -> Denied
+  }
+  in Review(amount) {
+    on Manager.Approved -> Requested(amount) emit Refunds.Request(amount)
+    on Manager.Refused -> Denied
+  }
+  otherwise reject OutOfOrder
+}

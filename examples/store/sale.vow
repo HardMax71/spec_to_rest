@@ -1,0 +1,22 @@
+edition 1
+module Store.Checkout version 1
+
+import Store.Types version 1 { Receipt, Branch, Cents }
+import Store.Counter version 1 { Counter }
+import Store.Books version 1 { Ledger }
+
+process Sale by Receipt {
+  state Pending(branch: Branch, amount: Cents) | Charged | Cancelled
+  start Counter.Open(branch, amount) -> Pending(branch, amount)
+  in Pending(branch, amount) {
+    on Counter.Confirm(branch as seen) when seen == branch
+      -> Charged emit Ledger.Charge(branch, amount)
+    on Counter.Cancel -> Cancelled
+  }
+  otherwise reject NotApplicable
+}
+
+expect ConfirmAtRegister {
+  Counter.Open(branch = @North, amount = 1750) -> Pending(branch = @North, amount = 1750)
+  Counter.Confirm(branch = @North) -> Charged emit Ledger.Charge(branch = @North, amount = 1750)
+}

@@ -20,9 +20,14 @@ dist/
 build/
 out/
 
-# docs/ (Fumadocs, TypeScript-based)
+# Editor tooling
+editor/node_modules/
+
+# Generated website files in older checkouts
 docs/node_modules/
 docs/.next/
+docs/.source/
+docs/lib/playground-examples.generated.ts
 docs/out/
 *.tsbuildinfo
 
@@ -30,7 +35,6 @@ docs/out/
 .env
 .env.*
 !.env.example
-!modules/codegen/src/main/resources/templates/**/env.example.hbs
 
 # AI assistants
 .cursorrules
@@ -60,12 +64,5 @@ Thumbs.db
 # Logs
 *.log
 
-# Legacy scratch dir (pre-#149-phase-2 synth cache location). The cache now
-# lives at fixtures/synth-cache/ and is tracked; keep this ignored so older
-# checkouts don't accidentally commit stale local-cache files.
-.spec-to-rest/
 .vowfox/
-
-# Lean / Lake (proofs/lean sidecar)
-proofs/lean/.lake/
 ml_issues_contents/

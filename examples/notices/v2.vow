@@ -1,0 +1,36 @@
+edition 1
+module Notice.Desk version 2
+
+import Notice.Delivery version 2 { Channel, Format }
+
+key NoticeId
+source Desk = Open(channel: Channel) | Confirm(channel: Channel) | Shorten
+sink Outbox = Send(channel: Channel, format: Format)
+
+process Notice by NoticeId {
+  state Pending(channel: Channel, format: Format) | Queued
+  start Desk.Open(channel) -> Pending(channel, format = Full)
+  in Pending(channel, format) {
+    on Desk.Shorten when channel == App -> Pending(channel, format = Brief)
+      else -> reject FullTextRequired
+    on Desk.Confirm(channel as selected) when selected == channel
+      -> Queued emit Outbox.Send(channel, format)
+      else -> reject WrongChannel
+    expect Desk.Confirm(channel as selected) when channel == Letter and selected == Email
+      -> reject WrongChannel
+  }
+  otherwise reject NotPending
+}
+
+expect NoSwitch {
+  Desk.Open(channel = Letter) -> Pending(channel = Letter, format = Full)
+  Desk.Shorten -> reject FullTextRequired
+  Desk.Confirm(channel = Email) -> reject WrongChannel
+  Desk.Confirm(channel = Letter) -> Queued emit Outbox.Send(channel = Letter, format = Full)
+}
+
+expect AppPreview {
+  Desk.Open(channel = App) -> Pending(channel = App, format = Full)
+  Desk.Shorten -> Pending(channel = App, format = Brief)
+  Desk.Confirm(channel = App) -> Queued emit Outbox.Send(channel = App, format = Brief)
+}

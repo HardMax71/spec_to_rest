@@ -1,0 +1,22 @@
+edition 1
+flow PrintBatch {
+  use Slot finish Complete
+  use Job as Cover finish Done
+  use Job as Insert finish Done
+
+  link Slot.Front.Queue -> Cover.Desk.Queue
+  link Slot.Inside.Queue -> Insert.Desk.Queue
+  link Slot.Front.Start -> Cover.Desk.Start
+  link Slot.Inside.Start -> Insert.Desk.Start
+  link Cover.Slot.Release -> Slot.Cover.Released
+  link Insert.Slot.Release -> Slot.Insert.Released
+
+  avoid Cover.Printing and Insert.Printing
+  capacity Press 1 when Cover.Printing | Insert.Printing
+
+  offer Slot.Desk.Open
+  offer Slot.Desk.Choose(first = Cover)
+  offer Slot.Desk.Choose(first = Insert)
+  offer Cover.Press.Printed
+  offer Insert.Press.Printed
+}

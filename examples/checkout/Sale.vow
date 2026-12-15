@@ -1,0 +1,25 @@
+edition 1
+module Checkout.Sale version 1
+import Shop.Types version 1 { Order }
+
+source Desk = Submit(order: Order)
+source Proof = Paid(order: Order) | Held(order: Order)
+sink Billing = Collect(order: Order)
+sink Warehouse = Reserve(order: Order)
+sink Courier = Dispatch(order: Order)
+
+process Sale by Order {
+  state Waiting(order: Order) | Paid(order: Order) | Reserved(order: Order) | Sent(order: Order)
+  start Desk.Submit(order) -> Waiting(order) emit Billing.Collect(order) emit Warehouse.Reserve(order)
+  in Waiting(order) {
+    on Proof.Paid(order as ref) when ref == order -> Paid(order)
+    on Proof.Held(order as ref) when ref == order -> Reserved(order)
+  }
+  in Paid(order) {
+    on Proof.Held(order as ref) when ref == order -> Sent(order) emit Courier.Dispatch(order)
+  }
+  in Reserved(order) {
+    on Proof.Paid(order as ref) when ref == order -> Sent(order) emit Courier.Dispatch(order)
+  }
+  otherwise reject NotApplicable
+}

@@ -1,0 +1,66 @@
+edition 1
+module Dispatch.Parcels version 2
+
+key Shipment
+key Parcel
+instant Time
+
+source Desk = Accept(parcel: Parcel, due: Time)
+source Clock = Tick(now: Time)
+source Courier = Signed(parcel: Parcel, occurred: Time, observed: Time)
+sink Support = Trace(parcel: Parcel)
+
+process Delivery by Shipment {
+  state Waiting(parcel: Parcel, due: Time)
+      | Escalated(due: Time, parcel: Parcel)
+      | Delivered(parcel: Parcel, due: Time, occurred: Time)
+      | DeliveredLate(parcel: Parcel, due: Time, occurred: Time)
+
+  start Desk.Accept(parcel, due) -> Waiting(parcel, due)
+
+  in Waiting(parcel, due) {
+    on Clock.Tick(now) when now > due -> Escalated(parcel, due) emit Support.Trace(parcel)
+    expect Clock.Tick(now) when now > due -> Escalated(parcel, due) emit Support.Trace(parcel)
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred <= due
+      -> Delivered(parcel, due, occurred)
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred > due
+      -> DeliveredLate(parcel, due, occurred)
+  }
+  in Escalated(parcel, due) {
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred <= due
+      -> Delivered(parcel, due, occurred)
+    on Courier.Signed(parcel as ref, occurred, observed) when ref == parcel and occurred > due
+      -> DeliveredLate(parcel, due, occurred)
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Deliver {
+  issue on Desk.Accept
+  keep parcel
+  pending Waiting | Escalated
+  settle on Courier.Signed
+  deadline due inclusive {
+    check on Clock.Tick at now overdue Escalated
+    receipt at occurred timely Delivered late DeliveredLate
+  }
+}
+
+expect DelayedReceipt {
+  Desk.Accept(parcel = @A, due = 1700000000000ms) -> Waiting(parcel = @A, due = 1700000000000ms)
+  Clock.Tick(now = 1700000000000ms) -> reject NotApplicable
+  Clock.Tick(now = 1700000000001ms)
+    -> Escalated(parcel = @A, due = 1700000000000ms) emit Support.Trace(parcel = @A)
+  Clock.Tick(now = 1700000000002ms) -> reject NotApplicable
+  Courier.Signed(parcel = @B, occurred = 1699999999999ms, observed = 1700000000003ms)
+    -> reject NotApplicable
+  Courier.Signed(parcel = @A, occurred = 1700000000000ms, observed = 1700000000004ms)
+    -> Delivered(parcel = @A, due = 1700000000000ms, occurred = 1700000000000ms)
+}
+
+expect LateWithoutCheck {
+  Desk.Accept(parcel = @B, due = 0ms) -> Waiting(parcel = @B, due = 0ms)
+  Courier.Signed(parcel = @B, occurred = 1ms, observed = 2ms)
+    -> DeliveredLate(parcel = @B, due = 0ms, occurred = 1ms)
+  Clock.Tick(now = 3ms) -> reject NotApplicable
+}

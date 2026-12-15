@@ -1,0 +1,55 @@
+edition 1
+module Freight.Desk version 2
+
+key Job
+type Places = Int[1..2]
+type Cents = Int[1..10000000]
+type Revision = Int[1..999]
+
+source Desk = Open(places: Places, cents: Cents)
+            | Revise(cents: Cents, revision: Revision)
+            | Approve(revision: Revision)
+source Clock = Timeout
+source Carrier = Accepted(revision: Revision) | Declined(revision: Revision)
+sink Booking = Reserve(places: Places, revision: Revision) | Trace(revision: Revision)
+sink Customer = Quote(cents: Cents, revision: Revision)
+
+process Quote by Job {
+  state Review(places: Places, cents: Cents, revision: Revision)
+      | Waiting(places: Places, cents: Cents, revision: Revision)
+      | Checking(places: Places, cents: Cents, revision: Revision)
+      | Sent(cents: Cents) | Closed
+
+  start Desk.Open(places, cents) -> Review(places, cents, revision = 1)
+
+  in Review(places, cents, revision) {
+    on Desk.Revise(cents as price, revision as next) when next > revision
+      -> Review(places, cents = price, revision = next)
+    on Desk.Approve(revision as approved) when approved == revision and places == 1
+      -> Waiting(places, cents, revision) emit Booking.Reserve(places, revision)
+
+    expect Desk.Approve(revision as approved) when approved != revision
+      -> reject NotApplicable
+    expect Desk.Approve(revision as approved) when approved == revision and places > 1
+      -> reject NotApplicable
+  }
+
+  in Waiting(places, cents, revision) {
+    on Clock.Timeout -> Checking(places, cents, revision) emit Booking.Trace(revision)
+    on Carrier.Accepted(revision as reply) when reply == revision
+      -> Sent(cents) emit Customer.Quote(cents, revision)
+    on Carrier.Declined(revision as reply) when reply == revision -> Closed
+  }
+
+  in Checking(places, cents, revision) {
+    on Carrier.Accepted(revision as reply) when reply == revision
+      -> Sent(cents) emit Customer.Quote(cents, revision)
+    on Carrier.Declined(revision as reply) when reply == revision -> Closed
+
+    // A timeout does not cancel the old promise to honor a matching reply.
+    expect Carrier.Accepted(revision as reply) when reply == revision
+      -> Sent(cents) emit Customer.Quote(cents, revision)
+  }
+
+  otherwise reject NotApplicable
+}

@@ -1,0 +1,16 @@
+edition 1
+module Test.Order version 1
+key Id
+type Item = Int[1..3]
+
+source Command = Open(left: Item, right: Item) | Finish
+sink Log = Entry(item: Item)
+
+process Pair by Id {
+  state Held(left: Item, right: Item) | Closed
+  start Command.Open(left, right) -> Held(left, right)
+  in Held(left, right) {
+    on Command.Finish -> Closed emit Log.Entry(item = left) emit Log.Entry(item = right)
+  }
+  otherwise reject Unexpected
+}

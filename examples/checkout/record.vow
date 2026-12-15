@@ -1,0 +1,20 @@
+edition 1
+flow Checkout {
+  use Sale finish Sent
+  use Payment finish Done
+  use Stock finish Done
+  use Audit finish Recorded
+
+  link Sale.Billing.Collect -> Payment.Billing.Collect
+  link Sale.Warehouse.Reserve -> Stock.Warehouse.Reserve
+  link Payment.Proof.Paid -> Audit.Proof.Paid
+  link Audit.Release.Cleared -> Sale.Proof.Paid
+  link Stock.Proof.Held -> Sale.Proof.Held
+
+  avoid Sale.Sent and Stock.Waiting
+  avoid Sale.Sent and Payment.Waiting
+
+  offer Sale.Desk.Submit(order = @Blue)
+  offer Payment.Bank.Paid(order = @Blue)
+  offer Stock.Depot.Held(order = @Blue)
+}

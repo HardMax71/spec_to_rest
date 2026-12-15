@@ -1,0 +1,8 @@
+edition 1
+module Library.Loans version 1 -> 2
+
+process Loan {
+  state Borrowed(book, days) -> Active(period = days, copy = book, renewals = 0)
+  source Desk.Return(book) -> Desk.CheckIn(copy = book)
+  sink Shelf.Store(book) -> Inventory.Restock(copy = book)
+}

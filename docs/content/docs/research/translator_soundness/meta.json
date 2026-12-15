@@ -1,8 +1,0 @@
-{
-  "title": "Translator soundness",
-  "pages": [
-    "theorem",
-    "verified-subset",
-    "ir-canonicalization"
-  ]
-}

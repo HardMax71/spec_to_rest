@@ -1,5 +1,0 @@
-{
-  "external|broken_decrement|verify|": "a88a54f7be90b2fb",
-  "external|unsat_invariants|verify|": "01f812d30cc05c7e",
-  "external|safe_counter|verify|-v": "f8eea96a4468d643"
-}

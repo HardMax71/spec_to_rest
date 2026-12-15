@@ -1,0 +1,5 @@
+edition 1
+module Warehouse.Types version 1
+
+key Consignment
+type Units = Int[1..6]

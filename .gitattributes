@@ -1,0 +1,2 @@
+*.vow text eol=lf
+*.vow.lock text eol=lf
