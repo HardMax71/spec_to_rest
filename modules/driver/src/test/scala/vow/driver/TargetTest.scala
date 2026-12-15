@@ -19,7 +19,8 @@ import scala.util.Using
 
 class TargetTest extends CatsEffectSuite:
   override def munitIOTimeout: Duration =
-    5.minutes
+    // A cold Scala Native build on Intel macOS can spend five minutes compiling before linking.
+    if sys.props.contains("vow.native") then 12.minutes else 5.minutes
 
   private val resources      = Path.of("modules/driver/src/test/resources")
   private val nativeCompiler = sys.props.get("vow.native")
