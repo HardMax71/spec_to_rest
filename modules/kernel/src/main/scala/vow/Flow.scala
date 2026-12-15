@@ -171,6 +171,32 @@ final private[vow] class Flow private (
       state.get(id).fold(id + ".start")(s => render(Message(id, s), labels))
     ).mkString(", ")
 
+  private[vow] def contracts: Set[String] =
+    def publicPort(id: String, shape: Shape, role: String): String =
+      val plan = actors(id).plan
+      val fields = shape.fields.map: f =>
+        val owner = if f.kind.contains('.') then f.kind else plan.module.text + "." + f.kind
+        f.name + ":" + owner + "=" + plan.schema.domains(f.kind).describe
+      val source = shape.owner.getOrElse(plan.module.text)
+      s"$role $id ${shape.name} $source " + fields.mkString(",")
+    val inputs =
+      (open ++ offers.map(m => m.actor -> m.data.shape)).map((id, s) => publicPort(id, s, "input"))
+    val outputs = actors.toList.flatMap: (id, actor) =>
+      actor.plan.schema.requests.filterNot(s => links.contains(id -> s)).map(publicPort(
+        id,
+        _,
+        "request"
+      ))
+    val protectedActors = actors.collect:
+      case (id, actor) if actor.plan.commitments.nonEmpty =>
+        "protected " + id + " " + actor.plan.digest
+    inputs ++ outputs ++ protectedActors
+
+  private[vow] def evidence(state: State, labels: Vector[String]): List[String] =
+    actors.keys.toList.sorted.flatMap: id =>
+      val plan = actors(id).plan
+      Option.when(plan.commitments.nonEmpty)(state.get(id).map(s => render(Message(id, s), labels))).flatten
+
   def finished(state: State): Boolean =
     actors.forall((id, actor) => state.get(id).exists(s => actor.finish(s.shape.name)))
 

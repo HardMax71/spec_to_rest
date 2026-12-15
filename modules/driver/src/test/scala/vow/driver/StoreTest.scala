@@ -118,3 +118,63 @@ class StoreTest extends CatsEffectSuite:
         yield
           assertEquals(error.status, 1, error)
           assertEquals(after, damaged)
+
+  test("split and merge internal work without redelivering accepted requests"):
+    opened: file =>
+      val added  = "examples/checkout/record.flow"
+      val newer  = file.resolveSibling("newer")
+      val merged = file.resolveSibling("merged")
+      def convert(from: String, to: String, old: Path, dest: Path): IO[Response] =
+        Main.execute(List("upgrade", from, to, old.toString, "--out", dest.toString))
+      for
+        _       <- run(file, "ack", "a.1")
+        _       <- run(file, "schedule", "--due", "0", "--id", "s", stock)
+        _       <- post(file, "p", 1, paid)
+        before  <- Samples.read(file.toString)
+        split   <- convert(source, added, file, newer)
+        _        = check(split, "Audit.Recorded(order=@Blue)")
+        _        = check(split, "revision 2 | 1 requests | 1 timers")
+        refused <- convert(source, added, file, newer)
+        _        = check(refused, "new output file")
+        _       <- convert(added, source, newer, merged)
+        replay  <- Samples.read(merged.toString)
+        left    <- Samples.read(file.toString)
+        after   <- Main.execute(List("tick", added, newer.toString))
+      yield
+        assertEquals(left, before)
+        assertEquals(replay, before)
+        check(after, "FINISHED | revision 3")
+
+  test("reject a history where the new flow closes at a different point"):
+    opened: file =>
+      val incompatible = file.resolveSibling("earlier.flow")
+      val out          = file.resolveSibling("newcase")
+      for
+        _        <- post(file, "p", 1, paid)
+        _        <- post(file, "s", 2, stock)
+        directory = Path.of(source).getParent
+        _ <- List("Sale.vow", "Stock.vow", "Payment.vow").traverse_ { name =>
+               List(name, name + ".lock").traverse_(part =>
+                 IO.blocking(Files.copy(directory.resolve(part), file.resolveSibling(part)))
+               )
+             }
+        _ <- IO.blocking(Files.createDirectory(file.resolveSibling("Shop")))
+        _ <- IO.blocking(Files.copy(
+               directory.resolve("Shop/Types.v1.vowlib"),
+               file.resolveSibling("Shop/Types.v1.vowlib")
+             ))
+        spec <- Samples.read(source)
+        _ <-
+          IO.blocking(Files.writeString(incompatible, spec.replace("finish Sent", "finish Paid")))
+        failed <- Main.execute(List(
+                    "upgrade",
+                    source,
+                    incompatible.toString,
+                    file.toString,
+                    "--out",
+                    out.toString
+                  ))
+      yield
+        assertEquals(failed.status, 1, failed)
+        check(failed, "Entry 3")
+        assert(!Files.exists(out))

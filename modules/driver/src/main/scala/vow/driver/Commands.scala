@@ -21,7 +21,23 @@ private[driver] object Commands:
           CaseStore(file, path, limit, task)
         }
       }
-    action("post", "Apply an event to a durable case.", (id, at, event).mapN(Command.Post.apply))
+    val upgrade = Opts.subcommand(
+      "upgrade",
+      "Replay an existing case into a new flow file without resending work."
+    ) {
+      (
+        Opts.argument[String]("old.flow"),
+        Opts.argument[String]("new.flow"),
+        Opts.argument[String]("case.log"),
+        Opts.option[String]("out", "Path to a new case log."),
+        budget
+      ).mapN(CaseStore.upgrade)
+    }
+    upgrade.orElse(action(
+      "post",
+      "Apply an event to a durable case.",
+      (id, at, event).mapN(Command.Post.apply)
+    ))
       .orElse(action(
         "pending",
         "Read the case and pending work.",

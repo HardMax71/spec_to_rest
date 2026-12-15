@@ -72,11 +72,28 @@ Use `schedule` to persist a future event and `tick` to attempt the earliest due 
 
 Only schedule a receipt if you already have trusted evidence. A timer alone cannot establish that the depot held stock. For business deadlines, schedule a clock event in a process with a [deadline](LANGUAGE.md#time-and-evidence). A worker must invoke `tick`. A due event can be rejected by the current state. The runtime records that attempt once without advancing the case revision.
 
+## Change the participants in a live case
+
+The [revised checkout](examples/checkout/record.flow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). The public inputs and delivery requests stay the same. With the case from the previous section, run the following commands while its workers are paused.
+
+```sh
+new=examples/checkout/record.flow
+./vow explore "$new"
+./vow upgrade "$flow" "$new" "$order" --out "$order.next"
+./vow pending "$new" "$order.next"
+```
+
+The new case contains the additional audit record. It retains the original event IDs, revision, delivery acknowledgements and scheduled work. Switch workers to the new flow and case file together. Keep the same external case identifier, and archive the old file. Running both copies could duplicate delivery.
+
+`upgrade` replays the accepted history on both flows. It compares each result, issued work, completion status and the saved states of participants with commitments. The flow name, external contract and sources of protected participants must stay stable. An incompatible record stops the replay and identifies its position. The command needs a fresh output path and a local filesystem with hard links.
+
+You can split or combine internal participants in one case this way. The check covers this particular history. It cannot combine two customers' logs or authorize a change to an external agreement. Use [process migrations](LANGUAGE.md#migrations) for a typed conversion of all old records.
+
 ## What survives failure
 
 One post drains internal links in first-in, first-out order. A failed link, a forbidden state or budget exhaustion leaves the whole step uncommitted. A successful step saves its event and the information needed to reconstruct the pending requests in one file. The runtime uses a sibling lock file, a flushed temporary file, an atomic replacement and a directory flush. Use a local filesystem supporting these operations. Retry ambiguous failures with the same input ID and revision.
 
-Every invocation replays the log and checks the flow and source hashes plus a checksum of the entries and results. A changed process, damaged log or failed replay stops the command. Keep the original sources and locks with the log. A checksum cannot prevent malicious edits or rollback to an older valid file. Back up the directory. The runtime replays the full history and rewrites it on each change. It is intended for small cases on one machine. It supplies no cluster coordination or automated log migration.
+Every invocation replays the log and checks the flow and source hashes plus a checksum of the entries and results. A changed process, damaged log or failed replay stops the command. Keep the original sources and locks with the log. A checksum cannot prevent malicious edits or rollback to an older valid file. Back up the directory. The runtime replays the full history and rewrites it on each change. It is intended for small cases on one machine. It supplies no cluster coordination or automatic cutover of live workers.
 
 ## Reading exploration results
 

@@ -15,7 +15,7 @@ private[driver] object CaseStore:
   private def channel(path: Path, options: java.nio.file.OpenOption*): Resource[IO, FileChannel] =
     Resource.fromAutoCloseable(IO.blocking(FileChannel.open(path, options*)))
 
-  private def write(path: Path, text: String): IO[Unit] =
+  private def write(path: Path, text: String, fresh: Boolean = false): IO[Unit] =
     val parent = path.getParent
     val tmp = Resource.make(IO.blocking(Files.createTempFile(parent, ".vow-case-", ".part")))(p =>
       IO.blocking(Files.deleteIfExists(p)).void
@@ -23,28 +23,48 @@ private[driver] object CaseStore:
     tmp.use: file =>
       IO.blocking(Files.writeString(file, text)) *>
         channel(file, StandardOpenOption.WRITE).use(c => IO.blocking(c.force(true))) *>
-        IO.blocking(Files.move(
-          file,
-          path,
-          StandardCopyOption.ATOMIC_MOVE,
-          StandardCopyOption.REPLACE_EXISTING
-        )) *>
+        IO.blocking {
+          if fresh then Files.createLink(path, file)
+          else
+            Files.move(
+              file,
+              path,
+              StandardCopyOption.ATOMIC_MOVE,
+              StandardCopyOption.REPLACE_EXISTING
+            )
+        } *>
         channel(parent, StandardOpenOption.READ).use(c => IO.blocking(c.force(true)))
+
+  private def exclusive(path: Path): Resource[IO, java.nio.channels.FileLock] =
+    val lock = path.resolveSibling(path.getFileName.toString + ".lock")
+    channel(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)
+      .flatMap(ch => Resource.fromAutoCloseable(IO.blocking(ch.lock())))
+
+  def upgrade(old: String, next: String, store: String, output: String, budget: Int): IO[Response] =
+    (FlowFile.open(old, budget), FlowFile.open(next, budget)).tupled.flatMap:
+      case (Left(failure), _) => IO.pure(failure)
+      case (_, Left(failure)) => IO.pure(failure)
+      case (Right(original), Right(target)) =>
+        val input = Path.of(store).toAbsolutePath.normalize()
+        val dest  = Path.of(output).toAbsolutePath.normalize()
+        List(input, dest).distinct.sortBy(_.toString).traverse(exclusive).use: _ =>
+          IO.blocking:
+            if Files.exists(dest, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(input) then
+              Left(CaseLog.invalid("Use a regular input and a new output file."))
+            else
+              CaseLog.restore(original, Some(Files.readString(input)), budget).flatMap(
+                CaseLog.upgrade(_, target)
+              )
+          .flatMap:
+            case Left(error) => IO.pure(error)
+            case Right(log)  => write(dest, log.serialize, true).as(log.show(s"UPGRADED $output"))
 
   def apply(source: String, store: String, budget: Int, command: CaseLog.Command): IO[Response] =
     FlowFile.open(source, budget).flatMap:
       case Left(response) => IO.pure(response)
       case Right(file) =>
         val path = Path.of(store).toAbsolutePath.normalize()
-        val lock = path.resolveSibling(path.getFileName.toString + ".lock")
-        val owner = channel(
-          lock,
-          StandardOpenOption.CREATE,
-          StandardOpenOption.WRITE,
-          LinkOption.NOFOLLOW_LINKS
-        )
-          .flatMap(ch => Resource.fromAutoCloseable(IO.blocking(ch.lock())))
-        owner.use: _ =>
+        exclusive(path).use: _ =>
           IO.blocking:
             if Files.isSymbolicLink(path) then Left(CaseLog.invalid("Refusing a symbolic link."))
             else

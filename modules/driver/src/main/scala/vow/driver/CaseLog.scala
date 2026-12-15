@@ -32,6 +32,42 @@ private[driver] object CaseLog:
       case List("defer", work, due)         => number(due).map(Command.Defer(work, _))
       case _                                => Left(invalid("Unknown case log entry."))
 
+  def upgrade(original: CaseLog, target: FlowFile): Result[CaseLog] =
+    val prior   = original.file.flow
+    val current = target.flow
+    if prior.name.text != current.name.text || prior.contracts != current.contracts then
+      Left(invalid("Flow name, external contract or protected participant changed."))
+    else
+      def empty(file: FlowFile): CaseLog =
+        new CaseLog(file, file.flow.keys, original.budget)
+      val start: Result[(CaseLog, CaseLog)] = Right(empty(original.file) -> empty(target))
+      original.entries.zipWithIndex.foldLeft(start): (pair, entry) =>
+        val (line, index) = entry
+        for
+          books   <- pair
+          command <- parse(line)
+          a       <- books._1.perform(command, Long.MaxValue)
+          b <- books._2.perform(command, Long.MaxValue).leftMap(error =>
+                 error.copy(text = s"Entry ${index + 1} failed. ${error.text}")
+               )
+          (before, oldResult) = a
+          (after, newResult)  = b
+          _ <- Either.cond(
+                 oldResult == newResult && before.revision == after.revision &&
+                   prior.finished(before.state) == current.finished(after.state) &&
+                   prior.evidence(before.state, before.labels) == current.evidence(
+                     after.state,
+                     after.labels
+                   ) &&
+                   after.entries.lastOption.contains(line),
+                 (),
+                 invalid(
+                   s"Entry ${index + 1} changes the result, pending work or protected evidence."
+                 )
+               )
+        yield before -> after
+      .map(_._2)
+
   def restore(file: FlowFile, saved: Option[String], budget: Int): Result[CaseLog] =
     val fresh = new CaseLog(file, labels = file.flow.keys, budget = budget)
     saved match
