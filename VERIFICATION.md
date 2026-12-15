@@ -109,6 +109,27 @@ The [migration test generator](modules/kernel/src/main/scala/vow/ScalaMigrationC
 
 This comparison can catch mistakes in code generation that checking the source alone would miss. Both paths share the resolved program, so a mistake in resolution can affect both. Keep independently written examples and expectations. A passing run establishes agreement on the tested inputs. It cannot certify arbitrary edits to the target or recover an unstated business requirement.
 
+### Check the emitted decision
+
+A generated test observes specific inputs. You can also check the structure of the whole decision method, including branches a test may never take. From an extracted bundle, run the following commands with Isabelle2025-2 on the build machine.
+
+```sh
+set -e
+check=$(mktemp -d)
+./vow build examples/packing/v2.vow --out "$check" --proof
+cp proofs/Decision.thy "$check/"
+printf 'session Check_Pack = HOL +\n  theories Vow_PackDecision\n' > "$check/ROOT"
+isabelle build -j 1 -o threads=2 -D "$check"
+```
+
+The build adds `Vow_PackDecision.thy` alongside `PackDecision.scala` and its tests. The theory records the [typed rules](modules/kernel/src/main/scala/vow/DecisionProof.scala) and the source digest. Regenerate it when the source changes. The compiler only writes the check. The last command runs it.
+
+[Decision.thy](proofs/Decision.thy) defines two ways to choose a result. The first reads the handlers directly. The second runs a list of pattern matches, turning each `else` into an unguarded branch for the same state and event. Both skip expectations. The `lowering_correct` theorem proves that these give the same symbolic answer for every route and every assignment of truth values to the tests. The answer includes the next state and ordered requests, or the rejection reason.
+
+Isabelle independently renders those matches, including guards, expressions and the default rejection. It reads the actual `decide` method in the adjacent Scala file and checks the lines for equality. Try changing `event.fee < 10` to `event.fee <= 10` in that file and running the last command again. The proof fails. A formatting change within the method can fail this exact comparison too.
+
+The boundary starts at the exported typed handlers. You still trust parsing, name resolution, the export of those handlers, the method reader and Scala's interpretation of the rendered code. The comparison excludes surrounding type declarations, the journal engine and migration code. Keep the executable tests for those parts.
+
 ## Comparing releases
 
 [The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, imported type aliases, declaring ports, constructor names, field names, types and order. Without a migration file, a schema difference stops the comparison with `V303`. Renumbering a module version alone leaves behavior unchanged.
@@ -152,9 +173,40 @@ Completed configurations get rank zero. A predecessor gets one plus the maximum 
 
 [Flow.thy](proofs/Flow.thy) proves that a decreasing natural rank bounds every path and precludes an infinite execution. Together with progress, it implies maximal runs end in a finish state. A separate lemma describes rollback when a suffix of a batch fails. These results assume the stated transition relation and rank conditions. They do not prove the graph construction, filesystem or adapter implementation. [Flow scope and runtime assumptions](FLOWS.md#reading-exploration-results)
 
+### Covering open inputs
+
+The [input analysis](modules/kernel/src/main/scala/vow/InputDomain.scala) retains every fixed offer and adds representative events on `accept` ports. A safe choice for one decision could miss a later interaction. For example, an event may need to differ from both an ID saved by the first participant and an ID saved by the last.
+
+For keys, keep all labels in the offers. For each participant, count the most key fields it can retain in a single state. Add those counts and the largest number of key fields in any one external event. Reserve that many more names. A new event can match any live name or choose a fresh one for each distinct new value. The [extension lemma](proofs/Representatives.thy) proves that a finite supply of that size suffices to extend an injection while preserving existing assignments.
+
+A linked message can only copy a key it received or already held. A settled step has no internal messages left, so names absent from the saved states and offers can be reused. Equality and inequality survive this renaming. Participants in separate cases only share capacity, which depends on state names. A comparison uses one supply large enough to keep both versions' records distinct. This reasoning covers the observations made by the flow commands. It would need revisiting if the language added key ordering, identity generation or cross-case lookups.
+
+Choices, optionals and bounded sequences are enumerated. Integer and decimal literals and fixed offers split numeric ranges into gaps. The same count of live and incoming fields bounds the number of representatives needed in each gap when values can only be distinguished by equality or comparisons to constants. Calculations and ordering between fields of a retained numeric domain require its full range. The compiler checks the size of the product before it generates events.
+
+Timestamps compared only for equality use pinned values and fresh representatives. An order comparison confined to a single event can use ranks. If the flow can retain timestamps and compare their order, a fixed sample can run out of values between two times during a later step. The checker conservatively returns `V403` for open timestamps in that situation. Use concrete offers to restrict the claim. An oversized product or incomplete search also returns status 3.
+
+### Completion for every finite pool
+
+[Population](modules/kernel/src/main/scala/vow/Population.scala) first checks one fresh case. Every accepted step of a larger pool is also a step of the affected case alone. It lowers that case's rank and preserves the others. If the initial rank is `b`, a fixed population of `N` fresh cases can take at most `N * b` accepted steps. Progress needs a separate argument because shared capacity can block a step.
+
+If each case holding a resource has a move that increases no resource count, at least one such case can advance. With nothing held, any accepted move of an unfinished case fits. [Population.thy](proofs/Population.thy) proves the resulting bound and completion theorem for arbitrary finite lists of cases. To check a specific table, run the following commands.
+
+```sh
+set -e
+check=$(mktemp -d)
+cp proofs/Flow.thy proofs/Population.thy "$check/"
+printf 'session Check_Pool = HOL +\n  theories Vow_Population\n' > "$check/ROOT"
+./vow explore examples/studio/batch.flow --any-cases --proof > "$check/Vow_Population.thy"
+isabelle build -j 1 -o threads=2 -D "$check"
+```
+
+If a holder must acquire another resource, the compiler searches larger pools. Consider the end of a stuck run. At least one case holds a resource, since otherwise the one-case progress check would apply. Delete every case holding nothing at the end, including all its earlier steps. Lower usage cannot block a retained step, and the final usage is unchanged. Every retained case is unfinished and still blocked. There can be at most as many such cases as the sum of all capacities.
+
+This gives a finite search limit. The checker tries populations up to that limit with one shared exploration budget and reports a concrete blocking history if it finds one. Exhausting the budget leaves the result unresolved. This second method has no Isabelle export. Requesting `--proof` for a successful search of this kind gives `V408`. Arbitrary temporal queries still require a fixed population.
+
 ### Comparing two flows
 
-[FlowCompare](modules/kernel/src/main/scala/vow/FlowCompare.scala) first matches public contracts and concrete offers. It matches values by their external names, so changing the order of offers does not change key identities. A protected participant must retain its source digest.
+[FlowCompare](modules/kernel/src/main/scala/vow/FlowCompare.scala) first matches public contracts and open ports. With `--all-inputs` it expands both flows together before matching input sets. It matches values by their external names, so changing the order of offers does not change key identities. A protected participant must retain its source digest.
 
 The queue begins with two fresh cases. For every offer the comparison checks both results. A refusal must have the same reason. An acceptance must produce the same ordered work, completion flag, shared resource usage and records for participants with commitments. The pair of resulting states enters the queue once, even if several histories reach it. Each test consumes the larger delivery count of the two steps. The first difference includes its input path. Running out of budget leaves the comparison unresolved.
 
@@ -177,7 +229,7 @@ The first row describes a fresh case. Each row gives the rank, the finish flag a
 
 The source digest identifies the flow and its participants. Regenerate the theory from the sources under review and compare the files before relying on a saved certificate. Isabelle reasons about the exported table. It cannot detect an omitted source transition or authenticate the digest. The certificate excludes elapsed time, rejected inputs and the behavior of outside systems.
 
-Only successful closed explorations emit theories. A flow that admits other payloads with `accept` gets `V408` and status 3. Large graphs can take substantially longer to check in Isabelle than to explore.
+Only successful, complete explorations emit theories. Include `--all-inputs` for a flow with `accept` ports. A sampled graph alone gets `V408` and status 3. Large graphs can take substantially longer to check in Isabelle than to explore.
 
 ### Verify a temporal query
 
@@ -200,6 +252,12 @@ isabelle build -j 1 -o threads=2 -D "$check"
 
 The theory includes the source digest, case count, successor lists, state labels and normalized formula. Review these inputs. The proof covers the exported model and formula, including cycles. It assumes the source was translated correctly and does not establish that the environment supplies any particular receipt.
 
+### Conditional storage writes
+
+The [worker](examples/workers/transaction.mjs) lets the host choose the store. In [Flow.thy](proofs/Flow.thy), `conditional_writes_serialize` models proposals in the order the store decides them. Each successful write consumes one version and installs a new one. The winners have distinct versions. Replaying their events in order yields the same final state and work list. A stale proposal contributes no work.
+
+This argument assumes an atomic comparison against a snapshot, a fresh version at every commit and faithful execution of the transition. A host must provide those properties, including during failover. A lost response can leave the worker unsure of the outcome. The [network and retry tests](examples/workers/transaction.test.mjs) exercise conflicts and recovery. No theorem here guarantees that a remote recipient processes a request only once.
+
 ## Evidence and limits
 
 - [Arithmetic.thy](proofs/Arithmetic.thy) proves that for two nonnegative integer ranges, checking all four endpoint combinations suffices to bound addition, subtraction and multiplication throughout both ranges. It also proves that the intermediate result for nonnegative 32-bit operands fits a signed 64-bit integer. This covers the arithmetic behind calculated migration fields. A calculation can still fail its declared target range.
@@ -208,4 +266,4 @@ The theory includes the source digest, case count, successor lists, state labels
 - [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering.
 - [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) compiles generated modules and checks the public Scala API. CI runs the same test applications on the JVM and with Scala Native, checking both outputs against the same expected results.
 
-The proofs cover mathematical lemmas. The connection to the Scala implementation is supported by tests. There is no end-to-end compiler correctness theorem. A checked build certifies the declared local rules within this edition's semantics. When embedding a generated decision, the host controls identity, transaction boundaries, delivery, authorization, retries and recovery. The [local case runtime](FLOWS.md#what-survives-failure) handles storage and pending work for a single case or a shared pool.
+Isabelle checks the exported decisions and tables under the assumptions above. There is no end-to-end theorem from source bytes to native execution. A checked build certifies the declared local rules within this edition's semantics. When embedding a generated decision, the host controls identity, transaction boundaries, delivery, authorization, retries and recovery. The [local case runtime](FLOWS.md#what-survives-failure) handles storage and pending work for a single case or a shared pool.

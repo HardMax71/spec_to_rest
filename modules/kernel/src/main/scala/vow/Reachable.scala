@@ -19,8 +19,9 @@ private[vow] object Reachable:
     val nodes = mutable.ArrayBuffer(Node(start, Nil))
     val edges = Vector.newBuilder[Vector[Edge]]
     @scala.annotation.tailrec
-    def visit(index: Int, remaining: Int): Unit =
-      if index < nodes.size then
+    def visit(index: Int, remaining: Int): Int =
+      if index >= nodes.size then remaining
+      else
         val node     = nodes(index)
         val accepted = Vector.newBuilder[Edge]
         val next = node.cases.indices.foldLeft(remaining): (available, i) =>
@@ -54,8 +55,8 @@ private[vow] object Reachable:
                 limit - result.cost
         val _ = edges += accepted.result()
         visit(index + 1, next)
-    visit(0, budget)
-    Right(Reachable(flow, cases, nodes.toVector, edges.result()))
+    val left = visit(0, budget)
+    Right(Reachable(flow, cases, nodes.toVector, edges.result(), left))
 
   def witness(flow: Flow, node: Node): String =
     val rows = node.cases.zipWithIndex.map: (state, index) =>
@@ -68,19 +69,22 @@ final private[vow] case class Reachable(
     flow: Flow,
     count: Int,
     nodes: Vector[Reachable.Node],
-    edges: Vector[Vector[Reachable.Edge]]
+    edges: Vector[Vector[Reachable.Edge]],
+    remaining: Int
 ):
   def finished(i: Int): Boolean =
     nodes(i).cases.forall(flow.finished)
+
+  def deadlock: Option[Explore.Report] =
+    edges.indices.find(i => edges(i).isEmpty && !finished(i)).map: stuck =>
+      Explore.Report(1, s"V406 DEADLOCK | $summary\n${witness(stuck)}")
 
   def witness(i: Int): String =
     Reachable.witness(flow, nodes(i))
 
   def summary: String =
-    val scope = if flow.open.nonEmpty then "SAMPLES ONLY | accept permits additional payloads"
-    else "closed inputs"
     val pool = if count == 1 then "" else s"$count cases | "
-    s"${flow.name.text} | $pool${nodes.size} configurations | ${flow.offers.size} offers | $scope"
+    s"${flow.name.text} | $pool${nodes.size} configurations | ${flow.offers.size} offers | ${flow.scope}"
 
   lazy val parents: Vector[List[Int]] =
     val incoming = Vector.fill(nodes.size)(List.newBuilder[Int])

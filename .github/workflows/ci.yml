@@ -39,15 +39,22 @@ jobs:
           scala-cli-version: '1.13.0'
       - name: Verify the native compiler and generated test applications
         run: sbt -Dvow.native=target/vow driver/nativeImage validate
-      - name: Check exported graph certificates
+      - name: Check generated decisions and flow certificates
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           mkdir target/certificate
-          cp proofs/{Flow,Temporal}.thy target/certificate/
-          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate Vow_Temporal\n' > target/certificate/ROOT
+          cp proofs/{Decision,Flow,Population,Temporal}.thy target/certificate/
+          for source in examples/*.vow; do
+            ./target/vow build "$source" --proof --out target/certificate
+          done
+          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate Vow_Population Vow_Temporal\n' > target/certificate/ROOT
+          for theory in target/certificate/Vow_*Decision.thy; do
+            basename "$theory" .thy >> target/certificate/ROOT
+          done
           for flow in examples/*/*.flow; do
-            ./target/vow explore "$flow" --proof > target/certificate/Vow_Certificate.thy
-            ./target/vow verify "$flow" 'AF(finished)' --proof > target/certificate/Vow_Temporal.thy
+            ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
+            ./target/vow explore "$flow" --all-inputs --any-cases --proof > target/certificate/Vow_Population.thy
+            ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > target/certificate/Vow_Temporal.thy
             docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
           done
       - name: Check coverage
@@ -79,7 +86,7 @@ jobs:
           cd extracted
           env -i PATH=/nonexistent ./vow --help
           for flow in examples/*/*.flow; do
-            env -i PATH=/nonexistent ./vow explore "$flow"
+            env -i PATH=/nonexistent ./vow explore "$flow" --all-inputs --any-cases
           done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:

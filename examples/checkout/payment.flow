@@ -1,0 +1,8 @@
+edition 1
+flow Payments {
+  use Payment finish Done
+  accept Payment.Billing.Collect
+  accept Payment.Bank.Paid
+  offer Payment.Billing.Collect(order = @Blue)
+  offer Payment.Bank.Paid(order = @Blue)
+}

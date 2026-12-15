@@ -160,12 +160,31 @@ final private[vow] class Flow private (
     val capacities: List[Flow.Capacity],
     val open: Set[(String, Shape)],
     val offers: List[Flow.Message],
-    val keys: Vector[String]
+    val keys: Vector[String],
+    val expanded: Boolean = false
 ):
   import Flow.State
   import Flow.Message
   import Flow.Step
   import Flow.Failure
+
+  def closing(inputs: List[Message], labels: Vector[String]): Flow =
+    new Flow(
+      name,
+      actors,
+      links,
+      banned,
+      capacities,
+      Set.empty,
+      (offers ++ inputs).distinct,
+      labels,
+      true
+    )
+
+  def scope: String =
+    if open.nonEmpty then "SAMPLES ONLY | accept permits additional payloads"
+    else if expanded then "all typed inputs"
+    else "closed inputs"
 
   def read(
       event: Source.Injection,

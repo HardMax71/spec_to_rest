@@ -11,17 +11,31 @@ import scala.util.boundary.break
 private[vow] object FlowCompare:
   final private case class Answer(state: State, observed: String, cost: Int)
 
-  def apply(prior: Flow, candidate: Flow, budget: Int): Report = boundary:
-    if prior.open.nonEmpty || candidate.open.nonEmpty then
-      break(Report(3, "V408 Cannot compare sampled inputs. Use closed offers in both flows."))
-    if prior.name.text != candidate.name.text then
-      break(Report(1, s"V409 Flow name changed from ${prior.name.text} to ${candidate.name.text}."))
+  def apply(oldFlow: Flow, newFlow: Flow, budget: Int, all: Boolean): Report = boundary:
+    val open = oldFlow.open.nonEmpty || newFlow.open.nonEmpty
+    if open && !all then
+      break(Report(
+        3,
+        "V408 Cannot compare sampled inputs. Use closed offers in both flows or --all-inputs."
+      ))
+    if oldFlow.name.text != newFlow.name.text then
+      break(Report(1, s"V409 Flow name changed from ${oldFlow.name.text} to ${newFlow.name.text}."))
     def identical(old: Set[String], fresh: Set[String], label: String): Unit =
       if old != fresh then
         val removed = (old -- fresh).toList.sorted.map("Removed: " + _)
         val added   = (fresh -- old).toList.sorted.map("Added: " + _)
         break(Report(1, (s"V409 $label changed." :: (removed ++ added)).mkString("\n")))
-    identical(prior.contracts, candidate.contracts, "Public contract or protected participant")
+    identical(oldFlow.contracts, newFlow.contracts, "Public contract or protected participant")
+    def inlets(flow: Flow): Set[String] =
+      flow.open.map((id, shape) => id + "." + shape.name)
+    identical(inlets(oldFlow), inlets(newFlow), "Open inputs")
+    val (prior, candidate) = if open then
+      val domain = new InputDomain(List(oldFlow, newFlow))
+      (
+        domain.expand(oldFlow, budget).fold(e => break(e), identity),
+        domain.expand(newFlow, budget).fold(e => break(e), identity)
+      )
+    else (oldFlow, newFlow)
     def index(flow: Flow): Map[String, Message] =
       flow.offers.iterator.map(m => flow.render(m, flow.keys) -> m).toMap
     val left  = index(prior)
@@ -67,5 +81,5 @@ private[vow] object FlowCompare:
     visit(budget)
     Report(
       0,
-      s"PRESERVED | ${prior.name.text} | ${paths.size} reachable pairs | ${inputs.size} offers | closed inputs"
+      s"PRESERVED | ${prior.name.text} | ${paths.size} reachable pairs | ${inputs.size} offers | ${prior.scope}"
     )

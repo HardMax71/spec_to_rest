@@ -111,4 +111,51 @@ lemma rollback_failed_suffix:
   shows "batch step s (xs @ ys) = None"
   using assms by (simp add: batch_append)
 
+text \<open>Number the committed versions in the store's serialization order.
+Each proposal carries the version and bytes read by a worker and its event.
+A conflict or refused proposal publishes no work.\<close>
+
+fun install :: "('s \<Rightarrow> 'e \<Rightarrow> ('s \<times> 'r list) option) \<Rightarrow> nat \<Rightarrow> 's \<Rightarrow>
+    (nat \<times> 's \<times> 'e) list \<Rightarrow> ('s \<times> 'r list \<times> (nat \<times> 'e) list)" where
+  "install step n s [] = (s, [], [])"
+| "install step n s ((v, old, e) # ps) =
+    (if v = n \<and> old = s then
+      (case step old e of None \<Rightarrow> install step n s ps
+       | Some (t, rs) \<Rightarrow>
+          (case install step (Suc n) t ps of
+            (u, work, won) \<Rightarrow> (u, rs @ work, (v, e) # won)))
+     else install step n s ps)"
+
+theorem conditional_writes_serialize:
+  assumes "install step n s proposals = (t, work, won)"
+  shows "batch step s (map snd won) = Some (t, work) \<and>
+         map fst won = [n..<n + length won]"
+  using assms
+proof (induction proposals arbitrary: n s t work won)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons p ps)
+  obtain v old e where p: "p = (v, old, e)" by (cases p) auto
+  show ?case
+  proof (cases "v = n \<and> old = s \<and> step s e \<noteq> None")
+    case False
+    then have "install step n s ps = (t, work, won)"
+      using Cons.prems by (auto simp: p split: if_splits option.splits)
+    then show ?thesis by (rule Cons.IH)
+  next
+    case True
+    then obtain u rs where move: "step s e = Some (u, rs)" by auto
+    obtain last rest wins where tail: "install step (Suc n) u ps = (last, rest, wins)"
+      by (cases "install step (Suc n) u ps") auto
+    have result: "last = t" "work = rs @ rest" "won = (n, e) # wins"
+      using Cons.prems True by (auto simp: p move tail)
+    show ?thesis using Cons.IH[OF tail] by (simp add: result move upt_conv_Cons del: upt_Suc)
+  qed
+qed
+
+corollary at_most_one_winner_per_version:
+  "install step n s proposals = (t, work, won) \<Longrightarrow> distinct (map fst won)"
+  by (simp add: conditional_writes_serialize)
+
 end

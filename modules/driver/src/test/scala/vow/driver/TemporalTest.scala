@@ -25,12 +25,16 @@ class TemporalTest extends CatsEffectSuite:
     |  otherwise reject No
     |}""".stripMargin
 
-  private def fixture(extra: String)(run: String => IO[Unit]): IO[Unit] =
+  private def fixture(
+      extra: String,
+      ordered: Boolean = false,
+      size: Int = 1
+  )(run: String => IO[Unit]): IO[Unit] =
     Samples.scratch.use: dir =>
       val path = dir.resolve("job.flow")
       val source = s"""edition 1 flow Job {
         |  use Task finish Done
-        |  capacity A 1 when Task.First | Task.Both
+        |  capacity A $size when Task.First | Task.Both
         |  capacity B 1 when Task.Second | Task.Both
         |  $extra
         |  offer Task.Desk.Start
@@ -39,8 +43,9 @@ class TemporalTest extends CatsEffectSuite:
         |  offer Task.Desk.Release
         |}""".stripMargin
       IO.blocking:
-        val _ = Files.writeString(dir.resolve("Task.vow"), task)
-        val _ = Files.writeString(path, source)
+        val model = if ordered then task.replace("on Desk.B -> Second", "") else task
+        val _     = Files.writeString(dir.resolve("Task.vow"), model)
+        val _     = Files.writeString(path, source)
       *> run(path.toString)
 
   private def verify(
@@ -108,6 +113,19 @@ class TemporalTest extends CatsEffectSuite:
         assertEquals(report.status, 1)
         assert(report.text.contains("V406 DEADLOCK"), report)
         assert(report.text.contains("[2] Task.Desk."), report)
+
+  List(
+    (false, 1, Nil, 1, "V406 DEADLOCK"),
+    (false, 2, Nil, 1, "3 cases"),
+    (true, 1, Nil, 0, "checked every population through 2 cases"),
+    (true, 1, List("--proof"), 3, "V408"),
+    (true, 1, List("--budget", "30"), 3, "V403")
+  ).foreach: (ordered, size, flags, status, expected) =>
+    test(s"population cutoff ordered=$ordered size=$size $flags"):
+      fixture("", ordered, size): file =>
+        Main.execute(List("explore", file, "--any-cases") ++ flags).map: actual =>
+          assertEquals(actual.status, status, actual)
+          assert(actual.text.contains(expected), actual)
 
   test("reject sampled inputs and incomplete analyses"):
     fixture("accept Task.Desk.Retry"): file =>

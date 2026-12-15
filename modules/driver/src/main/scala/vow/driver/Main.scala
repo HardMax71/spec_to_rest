@@ -14,9 +14,14 @@ object Main extends IOApp:
   private val source = Opts.argument[String]("file.vow")
   private val output =
     Opts.option[String]("out", "Output directory (default: out).", short = "o").withDefault("out")
-  private val experiment =
-    Opts.flag("experimental", "Label a test module and allow unresolved checks.").orFalse.map:
-      enabled => if enabled then Driver.Artifact.Experimental else Driver.Artifact.Decision
+  private val artifact =
+    Opts.flag("experimental", "Label a test module and allow unresolved checks.").as(
+      Driver.Artifact.Experimental
+    )
+      .orElse(Opts.flag("proof", "Include an Isabelle check for the Scala decision method.").as(
+        Driver.Artifact.WithProof
+      ))
+      .withDefault(Driver.Artifact.Decision)
 
   private val cli: Command[IO[Response]] =
     Command("vow", "Check, compare and build edition 1 business processes.") {
@@ -48,18 +53,25 @@ object Main extends IOApp:
       val check = Opts.subcommand("check", "Check a process and its expectations.") {
         (source, budget, stdin).mapN(Driver.check)
       }
+      val all = Opts.flag("all-inputs", "Cover every typed payload on accept ports.").orFalse
       val cases =
-        Opts.option[Int]("cases", "Number of competing case instances.").withDefault(1).validate(
+        Opts.option[Int]("cases", "Number of competing case instances.").validate(
           "Case count must be positive."
         )(_ > 0)
+      val population = cases.map(n => Option(n)).orElse(
+        Opts.flag("any-cases", "Check completion for every finite number of cases.").as(
+          Option.empty[Int]
+        )
+      ).withDefault(Some(1))
       val verify =
         Opts.subcommand("verify", "Check a temporal property on all reachable configurations.") {
           (
             Opts.argument[String]("file.flow"),
             Opts.argument[String]("property"),
             budget,
-            cases,
-            Opts.flag("proof", "Export an Isabelle check for a true property.").orFalse
+            cases.withDefault(1),
+            Opts.flag("proof", "Export an Isabelle check for a true property.").orFalse,
+            all
           )
             .mapN(FlowFile.verify)
         }
@@ -69,24 +81,27 @@ object Main extends IOApp:
             Opts.argument[String]("file.flow"),
             budget,
             Opts.flag("proof", "Emit an Isabelle theory for a terminating closed graph.").orFalse,
-            cases
+            population,
+            all
           ).mapN(FlowFile.explore)
         }
       val old     = Opts.argument[String]("old.vow")
       val current = Opts.argument[String]("new.vow")
       val mapping =
         Opts.option[String]("migration", "Check a migration file for this pair of versions.").orNone
-      val diff = Opts.subcommand("diff", "Compare two processes or two closed flows.") {
+      val diff = Opts.subcommand("diff", "Compare two processes or two flows.") {
         (
           Opts.argument[String]("old.vow|old.flow"),
           Opts.argument[String]("new.vow|new.flow"),
           budget,
-          mapping
-        ).mapN: (a, b, limit, file) =>
+          mapping,
+          all
+        ).mapN: (a, b, limit, file, typed) =>
           if a.endsWith(".flow") || b.endsWith(".flow") then
             if a.endsWith(".flow") && b.endsWith(".flow") && file.isEmpty then
-              FlowFile.compare(a, b, limit)
+              FlowFile.compare(a, b, limit, typed)
             else IO.pure(Response(2, "Use vow diff old.flow new.flow without --migration."))
+          else if typed then IO.pure(Response(2, "Use --all-inputs with two .flow files."))
           else file.fold(Driver.diff(a, b, limit))(path => Driver.migrate(a, b, limit, path, None))
       }
       val migrate =
@@ -95,7 +110,7 @@ object Main extends IOApp:
             (a, b, limit, file, folder) => Driver.migrate(a, b, limit, file, Some(folder))
         }
       val build = Opts.subcommand("build", "Generate a Scala 3 decision module and its tests.") {
-        (source, budget, output, experiment).mapN(Driver.build)
+        (source, budget, output, artifact).mapN(Driver.build)
       }
       val tests =
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {

@@ -91,4 +91,31 @@ lemma choice_widening:
   shows "set (choice_rows before) \<subseteq> set (choice_rows after)"
   using assms by (induction rule: list_all2_induct) auto
 
+text \<open>The names in live include pinned labels and current records. At the
+next event, new names must be distinct from them and from one another.\<close>
+
+theorem extend_live_names:
+  assumes live: "finite live" "inj_on f live" "f ` live \<subseteq> pool"
+    and pool: "finite pool" and event: "finite incoming"
+    and room: "card (live \<union> incoming) \<le> card pool"
+  shows "\<exists>g. inj_on g (live \<union> incoming) \<and> g ` (live \<union> incoming) \<subseteq> pool \<and>
+    (\<forall>x \<in> live. g x = f x)"
+proof -
+  let ?new = "incoming - live"
+  let ?free = "pool - f ` live"
+  have "card (live \<union> incoming) = card live + card ?new"
+    using card_Un_disjoint[of live ?new] live event
+    by (simp add: Un_Diff_cancel)
+  moreover have "card ?free = card pool - card live"
+    using card_Diff_subset[OF _ live(3)] live card_image[OF live(2)] by simp
+  ultimately have space: "card ?new \<le> card ?free" using room by arith
+  obtain h where h: "h ` ?new \<subseteq> ?free" "inj_on h ?new"
+    using card_le_inj[OF _ _ space] event pool by auto
+  let ?g = "\<lambda>x. if x \<in> live then f x else h x"
+  have "inj_on ?g (live \<union> incoming)"
+    using live(2) h unfolding inj_on_def by (auto split: if_splits)
+  moreover have "?g ` (live \<union> incoming) \<subseteq> pool" using live(3) h(1) by auto
+  ultimately show ?thesis by (intro exI[where x="?g"]) simp
+qed
+
 end

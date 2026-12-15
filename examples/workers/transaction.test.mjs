@@ -71,3 +71,34 @@ test("independent workers must win the storage transaction before delivery", { t
   await race([key, key], "claim", ["reserve.1", "--for", "60000"])
   assert.equal(version, 4)
 })
+
+const open = ["--id", "open", "--at", "0", "Slot.Desk.Open"]
+
+test("only an explicit commit authorizes the worker to use tentative output", async () => {
+  for (const result of [undefined, "conflict", { ok: false }]) {
+    const store = { read: async () => undefined, compareAndSwap: async () => result }
+    await assert.rejects(transact(store, binary, flow, "A", "post", open), /Unconfirmed write/)
+  }
+  for (const snapshot of [null, { bytes: Buffer.of(0) }, { version: 1 }]) {
+    const store = { read: async () => snapshot }
+    await assert.rejects(transact(store, binary, flow, "A", "post", open), /bytes and version/)
+  }
+})
+
+test("replay after losing a commit response cannot issue the same post twice", async () => {
+  let snapshot
+  let writes = 0
+  const store = {
+    read: async () => snapshot,
+    async compareAndSwap(expected, bytes) {
+      assert.equal(expected, undefined)
+      snapshot = { version: ++writes, bytes }
+      throw new Error("Connection lost after commit")
+    }
+  }
+  await assert.rejects(transact(store, binary, flow, "A", "post", open), /Connection lost/)
+  const retry = await transact(store, binary, flow, "A", "post", open)
+  assert.equal(retry.status, "unchanged")
+  assert.match(retry.output, /DUPLICATE open/)
+  assert.equal(writes, 1)
+})

@@ -59,7 +59,8 @@ class FlowCompareTest extends CatsEffectSuite:
       source: String,
       flow: String,
       old: String = steps,
-      original: String = offers
+      original: String = offers,
+      flags: List[String] = Nil
   ): IO[Response] =
     Samples.scratch.use: dir =>
       def put(name: String, process: String, spec: String): IO[String] =
@@ -70,8 +71,45 @@ class FlowCompareTest extends CatsEffectSuite:
       for
         a      <- put("a", old, original)
         b      <- put("b", source, flow)
-        result <- Main.execute(List("diff", a, b))
+        result <- Main.execute(List("diff", a, b) ++ flags)
       yield result
+
+  test("open comparisons remember arguments from both versions across steps"):
+    val model = steps.replace(" | Repeat", " | Repeat(other: Job)")
+      .replace("Desk.Repeat ->", "Desk.Repeat(other) ->")
+    val inputs = """edition 1 flow Service {
+      | use Task finish Final
+      | accept Task.Desk.Start accept Task.Desk.Repeat
+      | offer Task.Desk.Close
+      |}""".stripMargin
+    val all = List("--all-inputs")
+    for
+      same <- check(model, inputs, model, inputs, all)
+      changed <- check(
+                   model.replace(
+                     "-> Open(job)\n    on Desk.Close",
+                     "-> Open(job = other)\n    on Desk.Close"
+                   ),
+                   inputs,
+                   model,
+                   inputs,
+                   all
+                 )
+      narrowed <-
+        check(
+          model,
+          inputs.replace("accept Task.Desk.Repeat", "offer Task.Desk.Repeat(other=@Fresh0)"),
+          model,
+          inputs,
+          all
+        )
+    yield
+      assertEquals(same.status, 0, same)
+      assert(same.text.contains("7 offers"), same)
+      assertEquals(changed.status, 1, changed)
+      assert(changed.text.contains("Release(job=@Fresh1)"), changed)
+      assertEquals(narrowed.status, 1, narrowed)
+      assert(narrowed.text.contains("Open inputs changed"), narrowed)
 
   List(
     ("internal state rename", steps.replace("Open", "Active"), offers, 0, "4 reachable pairs"),

@@ -287,7 +287,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 
 ## Connected processes
 
-A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.flow` to check a closed set of offers for deadlocks and cycles. The same file drives `post`, `pending`, `claim`, `ack`, `defer`, `schedule` and `tick`. A [capacity limit](FLOWS.md#share-one-resource) coordinates multiple cases. Separate workers can [prepare a conditional write](FLOWS.md#run-workers-on-separate-machines). See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
+A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.flow` to check offers for deadlocks and cycles. Add [`--all-inputs`](FLOWS.md#check-every-admitted-input) to cover the full types of open ports. The same file drives `post`, `pending`, `claim`, `ack`, `defer`, `schedule` and `tick`. A [capacity limit](FLOWS.md#share-one-resource) coordinates multiple cases. Separate workers can [prepare a conditional write](FLOWS.md#run-workers-on-separate-machines). See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
 
 ## Running the compiler
 
@@ -297,15 +297,15 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, journal policy, expectations and default coverage without enumerating inputs. |
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
-| `vow verify file.flow PROPERTY [--cases N] [--proof]` | Check a [temporal property](FLOWS.md#check-a-property-over-time) on a closed flow. False properties return status 1. |
-| `vow explore file.flow [--cases N] [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a closed graph. |
-| `vow diff old.flow new.flow` | Compare all reachable pairs of states for the same closed inputs. A difference returns status 1. |
+| `vow verify file.flow PROPERTY [--cases N] [--all-inputs] [--proof]` | Check a [temporal property](FLOWS.md#check-a-property-over-time) for a fixed number of cases. False properties return status 1. |
+| `vow explore file.flow [--cases N] [--all-inputs] [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a complete graph. Replace `--cases N` with [`--any-cases`](FLOWS.md#check-every-finite-batch-size) to check every finite pool. |
+| `vow diff old.flow new.flow [--all-inputs]` | Compare all reachable pairs of states for the same inputs. A difference returns status 1. |
 | `vow upgrade old.flow new.flow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
 | `vow run file.vow [events.trace] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
 | `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
-| `vow build file.vow [-o directory]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. |
+| `vow build file.vow [-o directory] [--proof]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. Include `--proof` to generate an [Isabelle check for the decision method](VERIFICATION.md#check-the-emitted-decision). |
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
 

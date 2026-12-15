@@ -171,6 +171,23 @@ class CompilerTest extends CatsEffectSuite:
         assertEquals(denied.status, 4)
         assert(denied.ascii.contains("PairDecisionChecks.scala"))
 
+  test("a proof reads the Scala method beside it and preserves the generated checks"):
+    Samples.scratch.use: folder =>
+      val args = List("build", Samples.second, "--proof", "--out", folder.toString)
+      for
+        result  <- Main.execute(args)
+        _       <- IO(assertEquals(result.status, 0, result))
+        proof   <- Samples.read(folder.resolve("Vow_QuoteDecision.thy").toString)
+        tests   <- Samples.read(folder.resolve("QuoteDecisionChecks.scala").toString)
+        invalid <- Main.execute(args :+ "--experimental")
+      yield
+        assertEquals(invalid.status, 2)
+        assert(tests.contains("QuoteDecision"))
+        assert(proof.contains("external_file \"QuoteDecision.scala\""))
+        assert(proof.contains("decision_correct"))
+        assert(proof.contains("Expect"))
+        assert(proof.forall(_.toInt <= 127))
+
   test("rebuilding a module and its tests produces identical bytes"):
     Samples.scratch.use: folder =>
       val args  = List("build", Samples.second, "-o", folder.toString)

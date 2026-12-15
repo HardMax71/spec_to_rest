@@ -5,10 +5,13 @@ import scala.collection.mutable
 private[vow] object Explore:
   final case class Report(status: Int, text: String)
 
-  def apply(flow: Flow, budget: Int, proof: Option[String], cases: Int): Report =
-    Reachable.build(flow, cases, budget).fold(identity, analyze(_, proof))
+  def apply(flow: Flow, budget: Int, proof: Option[String], cases: Option[Int]): Report =
+    Reachable.build(flow, cases.getOrElse(1), budget).fold(
+      identity,
+      analyze(_, proof, cases.isEmpty)
+    )
 
-  private def analyze(graph: Reachable, proof: Option[String]): Report =
+  private def analyze(graph: Reachable, proof: Option[String], any: Boolean): Report =
     val flow = graph.flow
     val unreachable = flow.actors.toList.sortBy(_._1).flatMap: (id, actor) =>
       val seen = graph.nodes.iterator.flatMap(_.cases).flatMap(_.get(id).map(_.shape.name)).toSet
@@ -16,17 +19,23 @@ private[vow] object Explore:
     val unused = Option.when(unreachable.nonEmpty)(
       "\nUNREACHABLE under offers | " + unreachable.mkString(", ")
     ).getOrElse("")
-    graph.edges.indices.find(i => graph.edges(i).isEmpty && !graph.finished(i)) match
-      case Some(stuck) =>
-        Report(1, s"V406 DEADLOCK | ${graph.summary}\n${graph.witness(stuck)}$unused")
+    graph.deadlock match
+      case Some(report) => report.copy(text = report.text + unused)
       case None =>
         val solved = ranks(graph)
         solved.get(0) match
+          case Some(bound) if any =>
+            Population.check(
+              graph,
+              bound,
+              proof.map(digest => table(graph, solved, digest)),
+              unused
+            )
           case Some(bound) =>
             val text = proof.fold(
               s"TERMINATES | ${graph.summary} | at most $bound accepted external events$unused"
             ): digest =>
-              certificate(graph, solved, bound, digest)
+              certificate(table(graph, solved, digest), bound)
             Report(0, text)
           case None =>
             val seen = mutable.LinkedHashMap.empty[Int, String]
@@ -44,10 +53,9 @@ private[vow] object Explore:
               s"V407 POSSIBLE LIVELOCK | ${graph.summary}\n${graph.witness(loop)}\nRepeat: $repeat$unused"
             )
 
-  private def certificate(
+  private def table(
       graph: Reachable,
       rank: Map[Int, Int],
-      bound: Int,
       digest: String
   ): String =
     val rows = graph.nodes.indices.iterator.map: state =>
@@ -55,10 +63,7 @@ private[vow] object Explore:
       val successors = graph.edges(state).map(_.dest).mkString("[", ", ", "]")
       s"(${rank(state)}, $done, $successors)"
     val table = rows.mkString("[", ",\n     ", "]")
-    raw"""theory Vow_Certificate
-      |  imports Flow
-      |begin
-      |
+    raw"""definition input_scope :: string where "input_scope = ''${graph.flow.scope}''"
       |definition flow_sha256 :: string where "flow_sha256 = ''$digest''"
       |definition case_count :: nat where "case_count = ${graph.count}"
       |definition reachable :: flow_table where
@@ -66,7 +71,14 @@ private[vow] object Explore:
       |    $table"
       |
       |lemma certified: "table_ok reachable"
-      |  by (simp add: reachable_def table_ok_def)
+      |  by (simp add: reachable_def table_ok_def)""".stripMargin
+
+  private def certificate(model: String, bound: Int): String =
+    raw"""theory Vow_Certificate
+      |  imports Flow
+      |begin
+      |
+      |$model
       |
       |theorem no_infinite_path:
       |  "\<not> (\<forall>n::nat. graph_step reachable (f n) (f (Suc n)))"

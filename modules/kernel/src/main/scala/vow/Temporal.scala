@@ -74,7 +74,8 @@ private[vow] object Temporal:
             case _           => Left(problem("Use AU or EU with two arguments."))
         case _ => Left(problem("Unexpected argument count."))
     resolve(source).leftMap(List(_)).map: property =>
-      if flow.open.nonEmpty then Report(3, "V408 Temporal verification requires closed offers.")
+      if flow.open.nonEmpty then
+        Report(3, "V408 Temporal verification requires closed offers or --all-inputs.")
       else
         Reachable.build(flow, cases, budget).fold(
           identity,
@@ -157,6 +158,7 @@ private[vow] object Temporal:
         |begin
         |
         |definition flow_sha256 :: string where "flow_sha256 = ''$digest''"
+        |definition input_scope :: string where "input_scope = ''${graph.flow.scope}''"
         |definition case_count :: nat where "case_count = ${graph.count}"
         |definition network :: model where
         |  "network =

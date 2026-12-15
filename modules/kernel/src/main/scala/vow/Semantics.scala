@@ -98,13 +98,23 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
         s"$branch line ${rule.at.line}"
 
 private[vow] object Examples:
-  private def atoms(rule: Rule): List[Atom] =
+  private def outputs(rule: Rule): List[Atom] =
     def results(action: Action): List[Atom] =
       action match
         case Action.Reject(_)            => Nil
         case Action.Move(next, requests) => (next :: requests).flatMap(_.args)
-    (rule.tests.flatMap(t => List(t.left, t.right)) ++ results(rule.result) ++
-      rule.alternative.toList.flatMap(results)).flatMap(_.parts)
+    results(rule.result) ++ rule.alternative.toList.flatMap(results)
+
+  private def atoms(rule: Rule): List[Atom] =
+    (rule.tests.flatMap(t => List(t.left, t.right)) ++ outputs(rule)).flatMap(_.parts)
+
+  def ordered(plan: Plan): Set[Domain] =
+    plan.rules.flatMap: rule =>
+      val selectors = outputs(rule).collect { case Atom.Select(t, _, _) => t }
+      (rule.tests ++ selectors).collect:
+        case Test(Atom.Slot(i), op, Atom.Slot(_)) if op != Comparison.Eq && op != Comparison.Ne =>
+          plan.schema.domains(rule.route.fields(i).kind)
+    .toSet
 
   def pivots(plan: Plan): List[Int] =
     plan.rules.flatMap(atoms).collect { case Atom.Number(n) => n }.distinct.sorted
@@ -113,12 +123,19 @@ private[vow] object Examples:
     plan.rules.flatMap(atoms).collect { case Atom.Calculate(kind, _, _, _, _, _) => kind }.toSet
 
   // Within an open interval, at most width distinct values can be observed at once.
-  private def range(lo: Int, hi: Int, width: Int, pivots: List[Int]): Vector[Int] =
-    val cuts      = pivots.filter(n => lo <= n && n <= hi).map(_.toLong)
-    val intervals = (lo.toLong - 1 :: cuts).zip(cuts :+ (hi.toLong + 1))
-    intervals.flatMap { (left, right) =>
-      ((left + 1) until right.min(left + 1 + width)).map(_.toInt)
-    }.concat(cuts.map(_.toInt)).sorted.toVector
+  private def range(lo: Int, hi: Int, width: Int, pivots: List[Int]): Axis =
+    val cuts = pivots.filter(n => lo <= n && n <= hi).map(_.toLong)
+    val intervals = (lo.toLong - 1 :: cuts).zip(cuts :+ (hi.toLong + 1)).map: (left, right) =>
+      val end = math.min(right, left + 1 + width)
+      (left + 1, end, Option.when(right <= hi)(right.toInt))
+    val size = intervals.map((start, end, last) => end - start + last.size).sum
+    Axis(
+      size,
+      () =>
+        intervals.iterator.flatMap: (start, end, last) =>
+          Iterator.iterate(start)(_ + 1).takeWhile(_ < end).map(v => Scalar.Number(v.toInt)) ++
+            last.iterator.map(Scalar.Number.apply)
+    )
 
   final class Inputs(schema: Schema, active: Set[Route], pivots: List[Int], exact: Set[String]):
     val defaults: Long = (schema.states.size.toLong + 1) * schema.inputs.size - active.size
@@ -137,14 +154,20 @@ private[vow] object Examples:
       route: Route,
       schema: Schema,
       pivots: List[Int],
-      exact: Set[String] = Set.empty
+      exact: Set[String] = Set.empty,
+      support: Option[InputDomain] = None
   ):
     private def axis(name: String, count: Int): Axis =
       def axisOf(values: Vector[Scalar]): Axis =
         Axis(values.size, () => values.iterator)
-      schema.domains(name) match
-        case Domain.Instant         => axisOf(Vector.tabulate(count)(i => Scalar.Moment(i.toLong)))
-        case Domain.Key             => axisOf(Vector.tabulate(count)(Scalar.Key.apply))
+      val domain = schema.domains(name)
+      val width  = support.fold(count)(_.width(domain))
+      domain match
+        case Domain.Instant =>
+          axisOf(support.fold[Vector[Scalar]](Vector.tabulate(count)(i => Scalar.Moment(i.toLong)))(
+            _.moments
+          ))
+        case Domain.Key             => axisOf(Vector.tabulate(width)(Scalar.Key.apply))
         case Domain.Choice(members) => axisOf(members.map(Scalar.Member.apply))
         case Domain.Series(items, max, _) =>
           def rows(length: Int): Iterator[Vector[String]] =
@@ -155,7 +178,7 @@ private[vow] object Examples:
             lengths.map(n => BigInt(items.length).pow(n)).sum,
             () => lengths.iterator.flatMap(rows).map(Scalar.Items.apply)
           )
-        case Domain.Range(low, high, _) if exact(name) =>
+        case Domain.Range(low, high, _) if exact(name) || support.exists(_.exact(domain)) =>
           Axis(
             BigInt(high) - low + 1,
             () =>
@@ -164,7 +187,7 @@ private[vow] object Examples:
               )
           )
         case Domain.Range(low, high, _) =>
-          axisOf(range(low, high, count, pivots).map(Scalar.Number.apply))
+          range(low, high, width, pivots)
 
     private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map((name, count) =>
       name -> axis(name, count)

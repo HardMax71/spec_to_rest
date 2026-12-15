@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.effect.Resource
 import cats.syntax.all.*
 import vow.Compare
+import vow.DecisionProof
 import vow.Inspect
 import vow.Migration
 import vow.Problem
@@ -166,6 +167,7 @@ object Driver:
                   publish(folder, generated.files, "BUILT", List(report.render))
 
   enum Artifact(val status: String) derives CanEqual:
+    case WithProof    extends Artifact("BUILT")
     case Decision     extends Artifact("BUILT")
     case Experimental extends Artifact("EXPERIMENTAL")
     case Tests        extends Artifact("GENERATED")
@@ -175,8 +177,10 @@ object Driver:
         budget: Int
     ): Either[List[Problem], List[ScalaTarget.Module]] =
       this match
-        case Tests        => ScalaChecks.emit(checked, budget).map(List(_))
-        case Decision     => ScalaTarget.build(checked, budget).map(_.files)
+        case Tests => ScalaChecks.emit(checked, budget).map(List(_))
+        case Decision | WithProof =>
+          ScalaTarget.build(checked, budget).map: built =>
+            built.files ++ Option.when(this == WithProof)(DecisionProof(checked.plan, built.code))
         case Experimental => ScalaTarget.emit(checked, experimental = true).map(List(_))
 
   def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =

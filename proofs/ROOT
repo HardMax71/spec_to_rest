@@ -2,8 +2,10 @@ session Vow = HOL +
   options [document = false, quick_and_dirty = false]
   theories
     Representatives
+    Decision
     Decision_Coverage
     Journal
     Flow
+    Population
     Arithmetic
     Temporal

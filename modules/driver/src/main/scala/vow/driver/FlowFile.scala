@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import vow.Explore
 import vow.Flow
 import vow.FlowCompare
+import vow.InputDomain
 import vow.Temporal
 import vow.syntax.Parser
 
@@ -48,17 +49,29 @@ private[driver] object FlowFile:
         pins    = pairs.map((id, checked) => id + " " + checked.plan.digest)
       yield FlowFile(linked, Parser.digest((Parser.digest(source.text) :: pins).mkString("\n")))
 
-  def compare(previous: String, current: String, budget: Int): IO[Response] =
+  private def analysis(path: String, budget: Int, all: Boolean): IO[Either[Response, FlowFile]] =
+    open(path, budget).map(_.flatMap: file =>
+      InputDomain.close(file.flow, all, budget).leftMap(r => Response(r.status, r.text))
+        .map(flow => file.copy(flow = flow)))
+
+  def compare(previous: String, current: String, budget: Int, all: Boolean): IO[Response] =
     (open(previous, budget), open(current, budget)).tupled.map:
       case (Left(failure), _) => failure
       case (_, Left(failure)) => failure
       case (Right(old), Right(fresh)) =>
-        val result = FlowCompare(old.flow, fresh.flow, budget)
+        val result = FlowCompare(old.flow, fresh.flow, budget, all)
         Response(result.status, result.text)
 
-  def verify(path: String, formula: String, budget: Int, cases: Int, proof: Boolean): IO[Response] =
+  def verify(
+      path: String,
+      formula: String,
+      budget: Int,
+      cases: Int,
+      proof: Boolean,
+      all: Boolean
+  ): IO[Response] =
     val input = Driver.Input("property", formula)
-    open(path, budget).map:
+    analysis(path, budget, all).map:
       case Left(problem) => problem
       case Right(file) =>
         Parser.temporal(formula).flatMap(Temporal(
@@ -70,13 +83,21 @@ private[driver] object FlowFile:
         ))
           .fold(input.failure, result => Response(result.status, result.text))
 
-  def explore(path: String, budget: Int, proof: Boolean = false, cases: Int = 1): IO[Response] =
-    open(path, budget).map:
+  def explore(
+      path: String,
+      budget: Int,
+      proof: Boolean = false,
+      cases: Option[Int] = Some(1),
+      all: Boolean = false
+  ): IO[Response] =
+    analysis(path, budget, all).map:
       case Left(problem) => problem
-      case Right(file) if proof && file.flow.open.nonEmpty =>
+      case Right(file) if file.flow.offers.isEmpty =>
+        Response(3, "V408 No sample offers. Use --all-inputs to explore the accepted events.")
+      case Right(file) if (proof || cases.isEmpty) && file.flow.open.nonEmpty =>
         Response(
           3,
-          "V408 Cannot certify sampled inputs. Replace accept with a closed set of offers."
+          "V408 Cannot certify sampled inputs. Use --all-inputs or a closed set of offers."
         )
       case Right(file) =>
         val result = Explore(file.flow, budget, Option.when(proof)(file.digest), cases)

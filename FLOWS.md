@@ -20,9 +20,24 @@ The five configurations are a fresh case, a case waiting for both confirmations,
 - `finish` names one or more final states separated by `|`. A finished participant rejects further input. A final state cannot carry an outstanding commitment.
 - `avoid Sale.Sent and Payment.Waiting` forbids that combination at the end of an external step. An attempted violation aborts the step.
 - `offer` supplies a concrete external event. The checker tries every offer at every unfinished configuration, including repeats. For a closed flow these are the only external inputs.
-- To allow other payloads, declare an inlet such as `accept Sale.Desk.Submit` before the offers. Check every event type you need. Exploration still uses the concrete offers and marks the result `SAMPLES ONLY`. The runtime checks the declared input types and all applicable rules for every new payload.
+- To allow other payloads, declare an inlet such as `accept Sale.Desk.Submit` before the offers. The runtime checks each new payload against its declared type. Include at least one `accept` or `offer` in each flow.
 
 Use one case per order. A non-journaled process can participate in a flow. For a process using a [receipt journal](JOURNAL.md), use its generated journal API. The flow loader rejects attempts to bypass it.
+
+## Check every admitted input
+
+In the [payment flow](examples/checkout/payment.flow), both example events use `@Blue`. A mistaken rule that accepted another order's receipt could pass a test that only ever mentions Blue.
+
+```sh
+payments=examples/checkout/payment.flow
+./vow explore "$payments"
+./vow explore "$payments" --all-inputs
+./vow verify "$payments" 'AF(finished)' --all-inputs
+```
+
+The first run says `SAMPLES ONLY`. It tries the two offers. The second covers every order ID on both `accept` ports, including a receipt for a different order. It reports seven configurations and six representative events. The third checks eventual completion along every path of accepted inputs. An incorrect receipt is rejected and leaves the case unchanged. To check a specific receipt rule, put an `expect` in the [participant](examples/checkout/Payment.vow).
+
+The checker can reuse names because an ID only matters while a participant remembers it or an offer mentions it. A failure shows concrete values you can replay. If an open flow has no offers, use `--all-inputs` from the start. Read [how the compiler chooses values](VERIFICATION.md#covering-open-inputs) for the limits on numbers and timestamps.
 
 ## Share one resource
 
@@ -58,6 +73,18 @@ Try opening case `B` in the same file immediately after `A` chooses the insert. 
 
 A flow with a capacity declaration requires `--case ID` on every case command except `upgrade`, which upgrades the entire file. IDs contain 1 to 80 ASCII letters or digits. Use one file per pool, one flow per pool and a stable external identity for the pool. Independent files cannot enforce a shared limit. The limit applies to committed states. A machine that runs without authorization or an adapter that reports a false receipt can violate the physical limit.
 
+## Check every finite batch size
+
+A batch that finishes on its own can still block another batch. For instance, two jobs can each hold one machine while waiting for the other. To look for such a failure without guessing a case count, run the following command.
+
+```sh
+./vow explore "$batch" --any-cases
+```
+
+Here every job holding the press can advance without taking another slot. A single batch needs at most four accepted events. For any finite number `N` of fresh batches, all finish within `4 * N` accepted events. The result assumes the pool stops admitting new cases and takes an enabled step whenever one exists. It gives no deadline in seconds.
+
+For a more general resource policy, the compiler [checks smaller pools for a blocking group](VERIFICATION.md#completion-for-every-finite-pool). A failure shows the case numbers and events that led to it. Combine `--any-cases` with `--all-inputs` for open ports. Use a fixed `--cases N` for questions about particular cases or the order of events.
+
 ## Check a property over time
 
 Suppose the operator always prefers covers. Can a queued insert wait forever? To check the policy, include both batches in the same model. Each batch starts fresh and can receive every offered input. The checker tries every order of accepted inputs across the two cases. Capacity can block an input until another case releases its slot.
@@ -89,7 +116,7 @@ State names take a one-based case index, such as `Cover.Printing[1]`. You can om
 
 A configuration with no accepted successor repeats itself for the purposes of a query. It keeps its finish or deadlock status. The checker makes no fairness assumption. A possible retry forever counts as a path even if some other input could finish the case. Time without an accepted input, deliveries and storage transactions are outside the model.
 
-`V412` indicates a malformed property or unknown reference. `V413` reports a false property. Where a single path explains a result, the report includes inputs or a repeatable cycle. Some answers depend on an entire set of paths. `--proof` exports a [machine-checkable result](VERIFICATION.md#verify-a-temporal-query) for a true property. Flows with open inputs cannot receive a temporal verdict.
+`V412` indicates a malformed property or unknown reference. `V413` reports a false property. Where a single path explains a result, the report includes inputs or a repeatable cycle. Some answers depend on an entire set of paths. `--proof` exports a [machine-checkable result](VERIFICATION.md#verify-a-temporal-query) for a true property. Include `--all-inputs` if the flow has any `accept` ports.
 
 ## Restart a case
 
@@ -162,6 +189,8 @@ Keep the authoritative bytes in a store that supports conditional writes. The [e
 3. Check both hashes. Commit the entire new file only if the stored version still matches the one read, or if the new key is still absent. Use the store's atomic operation. A separate read followed by an unconditional write can lose an update.
 4. Only use the result after that write succeeds. Discard a losing proposal, reload and reconsider the operation. For an ambiguous response, inspect the authoritative log and retry posts under their original IDs. If a claim response was lost, wait for expiry and reclaim. Never deliver a tentative request.
 
+In the example, `read()` returns `undefined` for an absent pool and `{ bytes, version }` for an existing one. `compareAndSwap(expected, bytes)` returns `true` on success and `false` on conflict. A missing or ambiguous reply leaves the result unconfirmed. Keep version tokens unique even after a restore or deletion. A stale writer must never see its old version become current again.
+
 Keep the storage version distinct from a case revision. Two cases competing for one press may both be at revision 1. Only one can replace the same pool snapshot. Your host supplies authenticated storage, trusted clocks, worker scheduling and delivery. A single shared snapshot serializes updates across its pool. Partition unrelated resources into independent pools.
 
 ## Change the participants in a live case
@@ -178,7 +207,7 @@ new=examples/checkout/record.flow
 PRESERVED | Checkout | 5 reachable pairs | 3 offers | closed inputs
 ```
 
-The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. An extra or missing offer, a changed public contract or a changed participant with commitments stops the comparison. A behavioral difference includes a shortest input history that exposes it. Internal state names can differ.
+The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. A change to the set of admitted inputs, a public contract or a participant with commitments stops the comparison. For open flows use `vow diff old.flow new.flow --all-inputs`. Both versions must expose the same `accept` ports. Changing only a sample on one of those ports leaves the admitted inputs unchanged. A behavioral difference includes a shortest input history that exposes it. Internal state names can differ.
 
 With the completed `$order` case from [Restart a case](#restart-a-case), pause its workers and run the following commands.
 
@@ -201,6 +230,6 @@ Every invocation replays the log and checks the flow and source hashes plus a ch
 
 ## Reading exploration results
 
-`V403` means the analysis ran out of budget. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means an `accept` clause prevents a full flow comparison or a [closed graph certificate](VERIFICATION.md#check-a-specific-flow). `V409` reports a difference between two flows. An unreachable state is relative to the offered inputs and settled configurations.
+`V403` means the analysis ran out of budget or could not safely reduce ordered timestamps. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means the requested guarantee needs complete inputs or the selected method cannot [export a certificate](VERIFICATION.md#check-a-specific-flow). `V409` reports a difference between two flows. An unreachable state is relative to the offered inputs and settled configurations.
 
 The bound counts accepted external events. The analysis assumes an enabled step is taken while one exists. Rejections, elapsed time, timer delivery, acknowledgements and network behavior are outside that bound. Read [the verification notes](VERIFICATION.md#flows) before extending it to a real deployment.

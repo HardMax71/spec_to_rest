@@ -252,11 +252,14 @@ OK Shop.Returns.Refund v1 | 34 decision tests passed
 
 The test executable stops at the first discrepancy and shows the previous state, incoming event, expected decision and actual decision. Keep the tests separate from the production application. [What these tests cover](VERIFICATION.md#checking-generated-code)
 
+For an independent check of the match branches in the generated Scala file, add [`--proof`](VERIFICATION.md#check-the-emitted-decision) to `build` and run the resulting theory with Isabelle on the build machine.
+
 ## Next steps
 
 - [Read the language and command reference](LANGUAGE.md).
 - [Review a refund at the approval threshold](examples/refunds.vow) or [a revised manufacturing drawing](examples/manufacturing.vow).
 - [Check whether every waiting job eventually finishes](FLOWS.md#check-a-property-over-time) and [reserve work across processes](FLOWS.md#reserve-a-delivery-attempt).
+- [Check all order IDs](FLOWS.md#check-every-admitted-input) or [check completion for any finite number of cases](FLOWS.md#check-every-finite-batch-size).
 - [Coordinate two jobs on a shared press](FLOWS.md#share-one-resource) or [compare two versions of a flow](FLOWS.md#change-the-participants-in-a-live-case).
 - [Follow a calculation](examples/packing/v2.vow) with `./vow run examples/packing/v2.vow --explain` to see why a fee passes one guard and fails another.
 - [Inspect the verification method and its limits](VERIFICATION.md).
