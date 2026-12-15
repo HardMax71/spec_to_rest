@@ -1,14 +1,20 @@
-# Editing a process
+# Check rules while editing
 
-The optional language server uses Node.js 20 or later and the `vscode-languageserver` library to speak the Language Server Protocol (LSP). It sends your unsaved buffer to the local `vow` executable over standard input. It never writes a file or refreshes a lock. If you only use the `vow` CLI, you can skip this setup.
+The optional language server gives you diagnostics, formatting, hover information and completions in an editor that supports the Language Server Protocol (LSP). It sends unsaved text to your local `vow` compiler. It never writes a source file or refreshes a lock.
 
-From the extracted bundle or the repository root, run the following command.
+## Connect your editor
+
+Install Node.js 20 or later and npm. The `vscode-languageserver` library handles the editor protocol. The compiler still runs as a native executable.
+
+Install the dependencies from the root of the unpacked bundle or repository.
 
 ```sh
 npm ci --prefix editor --ignore-scripts
 ```
 
-Configure an LSP client to launch `node /absolute/path/to/editor/server.mjs` over standard input and output. Put `vow` on the editor's `PATH` or set `VOW_BIN` to the absolute path of the executable. From the root of a source checkout, run `export VOW_BIN="$PWD/target/vow"` before starting your editor.
+Tell the editor to start `node /absolute/path/to/editor/server.mjs` over standard input and output for `.vow` files.
+
+Put `vow` on the editor's `PATH` or set `VOW_BIN` to its absolute path. In a source checkout, run `export VOW_BIN="$PWD/target/vow"` before starting the editor.
 
 ## Neovim
 
@@ -29,10 +35,15 @@ vim.lsp.enable("vow")
 
 ## Try it
 
-Open [Sale.vow](../examples/checkout/Sale.vow). Replace `Order` in the first source field with `Unknown`. The editor should report `V104` on the changed line. Undo the edit. Hover over `Order` to see where it came from. After a successful check, try completion just after `Desk.` in the start rule. Suggestions taken from a previous valid buffer are labeled.
+1. Open [Sale.vow](../examples/checkout/Sale.vow). Replace `Order` in the first source field with `Unknown`. Expect `V104` on the edited line.
+2. Undo the edit. Hover over `Order` to see its origin.
+3. After a successful check, request completion after `Desk.` in the start rule. Suggestions from the previous valid buffer carry a label.
 
-Every source uses `.vow`. The compiler reads the unsaved text to choose the checks. Processes get type and rule checks. Libraries resolve their imports. Flows check links, fields, completion and shared resources. Hover over a qualified event to see its payload. Standalone migrations and histories get syntax checks. Check their meaning against the relevant processes with `diff --migration` and `run`.
+## When a check looks incomplete
 
-The server reads dependencies and locks from disk. Saving a library rechecks open processes. Review changed imports before running [`vow lock`](../LANGUAGE.md#running-the-compiler). For an expensive analysis the editor may time out after 15 seconds. Use the command line to see the full result.
-
-To test the protocol from the bundle root, run `VOW_BIN="$PWD/vow" npm --prefix editor test`. In a checkout, build the compiler first and run `npm --prefix editor test`.
+| Symptom | Next step |
+| --- | --- |
+| A dependency still has its old type | Save the library. Imports and locks come from disk. Saving rechecks open processes. Review changes before [updating the lock](../LANGUAGE.md#reviewing-changes). |
+| Only syntax was checked | Pair the history with its process using `run`, or check a migration with `diff --migration`. |
+| A large flow times out | The editor stops each compiler call after 15 seconds. Run `vow check` directly to see the full result. |
+| The server never starts | Test the protocol with `VOW_BIN="$PWD/vow" npm --prefix editor test` in the bundle. In a checkout, build the compiler first and run `npm --prefix editor test`. |

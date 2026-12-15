@@ -1,55 +1,26 @@
-# Building the compiler
+# Build from source
 
-Use a branch such as `fix/timeout-diagnostic` and a Conventional Commits title such as `fix: show the failing deadline`. The pull request check validates both. Use a short description of the behavior change and link the relevant issue.
+To try the language, [download the native executable](README.md#install-the-compiler). To change the compiler, run the following commands from the repository root.
 
-Use JDK 21 and sbt. The project pins Scala 3.6.3 and sbt 1.10.7. Install a GraalVM 21 JDK with `native-image` on the path for the standalone native executable. Set `JAVA_HOME` to that JDK. A JVM-only development run needs no native toolchain.
+## Choose a build
 
-Use the JVM only for development, compilation and verification. Distributed executables and production deployments must run without a JVM. Keep generated Scala portable and free of Java-specific APIs.
+| Goal | Tools | Command |
+| --- | --- | --- |
+| Run the checks during development | JDK 21 and sbt | `sbt validate` |
+| Build `target/vow` | GraalVM 21 JDK with `native-image` and sbt | `sbt driver/nativeImage` |
+| Test the compiler and native applications as CI does | The same GraalVM JDK, sbt, Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html) | `sbt -Dvow.native=target/vow driver/nativeImage validate` |
 
-```sh
-sbt validate
-sbt driver/nativeImage
-```
+Set `JAVA_HOME` to the selected JDK and put its `bin` directory on `PATH`. The project pins Scala 3.6.3 and sbt 1.10.7. Use the JVM for development, compilation and verification only. Distributed executables must run without a JVM. Keep generated Scala portable and free of Java-specific APIs.
 
-Run from the repository root. Scala warnings fail the build locally and in CI. The same `-Werror` rule applies to tests, generated code and the Scala Native test applications. `validate` checks Scalafmt, Scalafix, source quality, architecture and tests. The generated-code test compiles against the Scala standard libraries and runs the test applications on a separate JVM.
+`validate` runs formatting, import, duplication, architecture and test checks. Scala warnings fail the build, including tests and generated applications. The ordinary test run compiles the examples against the standard library and runs them in a separate JVM. After changing code generation, run the native checks too.
 
-After changing code generation, run the same native checks as CI. This requires Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html).
+## Add a regression test
 
-```sh
-sbt -Dvow.native=target/vow driver/nativeImage validate
-```
+- **Process change.** Put a `.vow` example in `examples/` or the driver's test resources. The suite compares consecutive versions. For a schema change, add a mapping with matching version numbers beside them. Duplicate or unmatched mappings fail.
+- **Library change.** Keep versioned libraries under the process directory. Inspect each importing process and commit its reviewed `.vow.lock`. Tests never refresh locks. Keep LF line endings because hashes include the original bytes.
+- **Application change.** Add `NameDemo.scala` under `examples/` with a matching `object NameDemo`, a `main` method and assertions. Add the expected output to [TestApps.expected](modules/driver/src/test/resources/TestApps.expected) in filename order.
 
-The test discovers `.vow` files under `examples/` and in the driver's test resources, checks the research corpus and compares consecutive versions. For a schema change, add a `.vow` file next to the example versions. The test matches its header to a pair of consecutive fixtures, verifies the mapping and rejects duplicate or unmatched files. It compiles the newest version of each module and process with any converter for that version. Both generation commands produce their test suites in the same invocation. The test runner calls each suite's `verify()` before running the examples. Each module gets its own output directory. The native compiler and test executable run without Java on `PATH`.
-
-For a process with imports, keep its versioned `.vow` files under the process directory. Inspect each affected process and commit its `.vow.lock` after reviewing the dependency changes. Tests resolve fixtures in place and generate code in a temporary directory. They never refresh the locks. Keep the sources and locks in LF format because line endings contribute to their hashes.
-
-To add a test application, put a file named `NameDemo.scala` under `examples/` with a matching `object NameDemo` and a `main` method. Keep assertions in the application. Add its output to [TestApps.expected](modules/driver/src/test/resources/TestApps.expected) in filename order. Both backends must produce the same output.
-
-For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.
-
-```sh
-isabelle build -j 1 -o threads=2 -D proofs
-```
-
-The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle. When editing decision generation, [check the emitted method against its source snapshot](VERIFICATION.md#check-the-emitted-decision). For population changes, run both [resource proofs](VERIFICATION.md#completion-for-every-finite-pool). The appointment example exercises the second proof and compares timestamps across events.
-
-## Optional Node.js tools
-
-JavaScript is confined to the editor and an example worker, including their tests. The compiler, verifier and generated application code are Scala. Neither optional tool is linked into the native executable.
-
-After building `target/vow`, use Node.js 20 or later to test both tools. Only the [language server](editor/README.md) needs npm packages. The [worker test](examples/workers/transaction.test.mjs) starts a temporary HTTP server on the loopback interface.
-
-```sh
-npm ci --prefix editor --ignore-scripts
-npm --prefix editor test
-node --test examples/workers/*.test.mjs
-```
-
-## Releases
-
-Pull requests, pushes to `main`, version tags and manual builds use the same [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for Linux x86-64, Linux ARM64 and macOS on Apple Silicon. Every runner builds a native executable, tests generated applications, tests the editor and worker and checks the unpacked examples. On Linux x86-64, CI also checks [decision methods](VERIFICATION.md#check-the-emitted-decision), [assembled selectors](VERIFICATION.md#check-native-branch-selection) for both architectures and the [flow certificates](VERIFICATION.md#check-a-specific-flow). Bundled flows should finish under `--all-inputs --any-cases` with an exportable proof. Put failing examples in the driver tests.
-
-The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. Only a matching tag push can publish a release. The [manual workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) becomes available when the workflow reaches the default branch.
+The suite builds the latest version of each module and process with its converter, calls each suite's `verify()` and runs the demos. Both backends must give the same output. Native tests run without Java on `PATH`.
 
 ## Where a change belongs
 
@@ -64,24 +35,46 @@ The compiler owns decision rules, the requirements for committing a transition a
 
 Run `sbt scalafixAll scalafmtAll scalafmtSbt` after editing Scala code. Concrete definitions must span multiple lines. The duplicate gate compares disjoint method bodies and blocks of at least five lines and 75 significant tokens. It rejects normalized edit similarity strictly above 0.8. No grandfathered pairs are allowed.
 
-A change to the grammar needs a positive example and a failing one with a useful location. When changing a decision rule, test an existing case, the same event on a fresh case and a counterexample to the intended outcome. If a change can distinguish values that the verifier currently groups together, update the verifier and the [proof assumptions](VERIFICATION.md) before allowing the new syntax.
+For grammar changes, add a passing example and an error with a useful source location. For a decision rule, test the same event on a fresh and an existing case, plus a counterexample. If the rule distinguishes inputs that the [checker groups together](guides/decision-checks.md#why-the-input-space-is-finite), update the verifier and its proof assumptions first.
 
 [JournalRules.scala](modules/kernel/src/main/scala/vow/JournalRules.scala) supplies the adjustment rules to both the simulator and generated decisions. The kernel build embeds the same source in the compiler. Edit that file directly and run the native checks after changes. Keep it self-contained and use only portable Scala.
 
+## Coverage and proofs
+
+For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.
+
+```sh
+isabelle build -j 1 -o threads=2 -D proofs
+```
+
+The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle. When editing decision generation, [check the emitted method against its source snapshot](guides/code-checks.md#check-the-emitted-decision). For population changes, run both [resource proofs](guides/flow-checks.md#completion-for-every-finite-pool). The appointment example exercises the second proof and compares timestamps across events.
+
+## Optional Node.js tools
+
+JavaScript is confined to the editor and an example worker, including their tests. The compiler, verifier and generated application code are Scala. Neither optional tool is linked into the native executable.
+
+Build `target/vow` first and use Node.js 20 or later. Install npm dependencies only for the [editor](editor/README.md#connect-your-editor). The [worker test](examples/workers/transaction.test.mjs) uses built-in modules and starts a temporary HTTP server on the loopback interface.
+
+```sh
+npm ci --prefix editor --ignore-scripts
+npm --prefix editor test
+node --test examples/workers/*.test.mjs
+```
+
 ## Check the documentation
 
-The website uses the same guides and examples as the native bundles. Run these commands from a clean checkout with [uv](https://docs.astral.sh/uv/) installed. The archive command reads the current commit. To preview unpublished edits, copy the changed files into the same places under `target/guide` before building.
+The website and release archive use the same Markdown files. Stage the files you want to test, including new guides. The following commands copy the staged sources to a preview directory and use [uv](https://docs.astral.sh/uv/) to run MkDocs.
 
 ```sh
 mkdir -p target/guide
-git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
-  editor/README.md examples proofs modules/arch/src modules/driver/src modules/kernel/src modules/syntax/src |
+git archive "$(git write-tree)" README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
+  guides editor/README.md examples proofs modules/arch/src modules/driver/src modules/kernel/src modules/syntax/src |
   tar -xf - -C target/guide
 uv run --no-project --with 'mkdocs==1.6.1' --with 'mkdocs-material==9.7.1' \
   --with 'pymdown-extensions==14.0' --with 'pygments==2.21.0' mkdocs build --strict
 ```
 
-For a live preview, replace `build --strict` with `serve` in the uv command. The documentation job validates the site on every pull request. After the checks pass on `main`, [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) publishes the checked site. Publishing a compiler binary requires a separate version tag.
+For a live preview, replace `build --strict` with `serve`. Refresh the staged copy after changing a source file. CI builds the committed files. A successful build on `main` publishes [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). Publishing the compiler requires a separate version tag.
 
 Run [Amiss](https://github.com/HardMax71/amiss/releases) against staged changes from the repository root. The following command uses the v0.36.0 CLI in a SHA-1 checkout.
 
@@ -90,6 +83,18 @@ amiss check --repo . --object-format sha1 --base "$(git rev-parse HEAD)" --index
 ```
 
 Read each flagged paragraph alongside the change it references. Also run the documented commands in the extracted bundle. A valid link cannot tell you whether the example still gives the stated result.
+
+## Submit a change
+
+Use a branch such as `fix/timeout-diagnostic` and a Conventional Commits title such as `fix: show the failing deadline`. The pull request check validates both. Use a short description of the behavior change and link the relevant issue.
+
+## Releases
+
+Pull requests, pushes to `main`, version tags and manual builds use the same [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for Linux x86-64, Linux ARM64 and macOS on Apple Silicon. Every runner builds a native executable, tests generated applications, tests the editor and worker and checks the unpacked examples.
+
+On Linux x86-64, CI also checks [decision methods](guides/code-checks.md#check-the-emitted-decision), [assembled selectors](guides/code-checks.md#check-native-branch-selection) for both architectures and the [flow certificates](guides/flow-checks.md#check-a-specific-flow). Bundled flows should finish under `--all-inputs --any-cases` with an exportable proof. Put failing examples in the driver tests.
+
+The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. Only a matching tag push can publish a release. A [manual run](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) builds and tests the project without creating a release.
 
 ## Earlier releases
 
