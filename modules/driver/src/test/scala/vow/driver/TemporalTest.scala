@@ -60,22 +60,22 @@ class TemporalTest extends CatsEffectSuite:
       assert(result.text.contains(expected), result)
 
   List(
-    ("AX(Sale.Waiting)", 0, "HOLDS"),
+    ("AX(Sale.Waiting)", 0, "The property holds."),
     ("EX(Sale.Sent)", 1, "V413"),
-    ("AX(AX(Sale.Paid))", 1, "Next:"),
-    ("EX(EX(Sale.Paid))", 0, "Next:"),
+    ("AX(AX(Sale.Paid))", 1, "1. Sale.Desk.Submit"),
+    ("EX(EX(Sale.Paid))", 0, "1. Sale.Desk.Submit"),
     ("EF(Sale.Reserved)", 0, "Stock.Depot.Held"),
-    ("AG(Sale.Sent implies (Stock.Done and Payment.Done))", 0, "HOLDS"),
+    ("AG(Sale.Sent implies (Stock.Done and Payment.Done))", 0, "The property holds."),
     ("AG(not Sale.Paid)", 1, "Payment.Bank.Paid"),
     ("EF(Sale.Sent and Payment.Waiting)", 1, "V413"),
     ("EG(not Payment.Done)", 1, "V413"),
-    ("AG(finished implies AX(finished))", 0, "HOLDS"),
-    ("AG(EF(finished))", 0, "HOLDS"),
-    ("not finished or finished and deadlock", 0, "HOLDS"),
+    ("AG(finished implies AX(finished))", 0, "The property holds."),
+    ("AG(EF(finished))", 0, "The property holds."),
+    ("not finished or finished and deadlock", 0, "The property holds."),
     ("EU(not Payment.Done, Sale.Reserved)", 0, "Stock.Depot.Held"),
-    ("AU(not Payment.Done, Sale.Reserved)", 1, "Guard failed"),
-    ("AU(not finished, finished)", 0, "HOLDS"),
-    ("AF(finished[1])", 0, "HOLDS"),
+    ("AU(not Payment.Done, Sale.Reserved)", 1, "The required condition stopped holding"),
+    ("AU(not finished, finished)", 0, "The property holds."),
+    ("AF(finished[1])", 0, "The property holds."),
     ("AF(Sale.Wrong)", 1, "Unknown state"),
     ("AF(Boss.Sent)", 1, "Unknown participant"),
     ("AF(Sale.Sent[0])", 1, "Case index"),
@@ -90,12 +90,12 @@ class TemporalTest extends CatsEffectSuite:
       verify(checkout, query, status, expected)
 
   List(
-    ("EF(finished)", 0, "Goal:"),
-    ("AG(EF(finished))", 0, "HOLDS"),
-    ("AF(finished)", 1, "Repeat: Task.Desk.Retry"),
-    ("EG(not finished)", 0, "Repeat: Task.Desk.Retry"),
-    ("AG(Task.Ready implies AF(finished))", 1, "Repeat: Task.Desk.Retry"),
-    ("AG(not deadlock)", 0, "HOLDS")
+    ("EF(finished)", 0, "How to reproduce"),
+    ("AG(EF(finished))", 0, "The property holds."),
+    ("AF(finished)", 1, "Repeat these events\n  1. Task.Desk.Retry"),
+    ("EG(not finished)", 0, "Repeat these events\n  1. Task.Desk.Retry"),
+    ("AG(Task.Ready implies AF(finished))", 1, "Repeat these events\n  1. Task.Desk.Retry"),
+    ("AG(not deadlock)", 0, "The property holds.")
   ).foreach: (query, status, expected) =>
     test("optional retry " + query):
       fixture("offer Task.Desk.Retry")(verify(_, query, status, expected))
@@ -103,21 +103,21 @@ class TemporalTest extends CatsEffectSuite:
   test("one case terminates but two contend in opposite orders"):
     fixture(""): file =>
       for
-        _      <- verify(file, "AF(finished)", 0, "HOLDS")
-        _      <- verify(file, "AF(finished)", 1, "Stopped:", 2)
+        _      <- verify(file, "AF(finished)", 0, "The property holds.")
+        _      <- verify(file, "AF(finished)", 1, "The flow stopped before reaching", 2)
         _      <- verify(file, "EF(deadlock)", 0, "Task.Desk.A", 2)
-        _      <- verify(file, "AG(deadlock implies AX(deadlock))", 0, "HOLDS", 2)
-        _      <- verify(file, "AG(not (Task.Both[1] and Task.Both[2]))", 0, "HOLDS", 2)
+        _      <- verify(file, "AG(deadlock implies AX(deadlock))", 0, "The property holds.", 2)
+        _      <- verify(file, "AG(not (Task.Both[1] and Task.Both[2]))", 0, "The property holds.", 2)
         report <- Main.execute(List("explore", file, "--cases", "2"))
       yield
         assertEquals(report.status, 1)
-        assert(report.text.contains("V406 DEADLOCK"), report)
+        assert(report.text.contains("ERROR V406  Job is stuck."), report)
         assert(report.text.contains("[2] Task.Desk."), report)
 
   List(
-    (false, 1, Nil, 1, "V406 DEADLOCK"),
+    (false, 1, Nil, 1, "ERROR V406  Job is stuck."),
     (false, 2, Nil, 1, "3 cases"),
-    (true, 1, Nil, 0, "checked every population through 2 cases"),
+    (true, 1, Nil, 0, "Checked every pool size through 2 cases."),
     (true, 1, List("--proof"), 0, "cutoff_completion"),
     (true, 2, List("--proof"), 0, "cutoff_ok"),
     (true, 1, List("--budget", "30"), 3, "V403")
@@ -152,10 +152,16 @@ class TemporalTest extends CatsEffectSuite:
 
   test("the single press has independent users and a certified completion bound"):
     for
-      _      <- verify(batch, "AF(finished)", 0, "33 configurations", 2)
-      _      <- verify(batch, "EF(finished[1] and not finished[2])", 0, "Goal:", 2)
-      _      <- verify(batch, "EX(Insert.Queued[2])", 0, "Next: [2]", 2)
-      _      <- verify(batch, "AG(not (Cover.Printing[1] and Insert.Printing[2]))", 0, "HOLDS", 2)
+      _ <- verify(batch, "AF(finished)", 0, "33 reachable states", 2)
+      _ <- verify(batch, "EF(finished[1] and not finished[2])", 0, "How to reproduce", 2)
+      _ <- verify(batch, "EX(Insert.Queued[2])", 0, "1. [2]", 2)
+      _ <- verify(
+             batch,
+             "AG(not (Cover.Printing[1] and Insert.Printing[2]))",
+             0,
+             "The property holds.",
+             2
+           )
       report <- Main.execute(List("explore", batch, "--cases", "2", "--proof"))
     yield
       assert(report.text.contains("case_count = 2"))

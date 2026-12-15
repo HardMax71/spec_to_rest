@@ -3,8 +3,8 @@ package vow
 private[vow] object CommitmentChange:
   final case class Finding(name: String, failure: Option[String]):
     def render: String =
-      failure.fold(s"REVIEW | New commitment '$name'.")(reason =>
-        s"BROKEN COMMITMENT | $name | $reason"
+      failure.fold(s"New commitment '$name'.")(reason =>
+        s"Commitment '$name' failed. $reason"
       )
 
   def check(old: Plan, next: Plan, mapping: Option[Migration]): List[Finding] =

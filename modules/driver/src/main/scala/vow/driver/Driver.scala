@@ -24,26 +24,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 
-final case class Response(status: Int, text: String):
-  def ascii: String =
-    text.flatMap: c =>
-      if c == '\n' || (c >= ' ' && c <= '~') then c.toString else f"\\u${c.toInt}%04x"
-
 object Driver:
   final private[driver] case class Input(path: String, text: String):
     def failure(issues: List[Problem]): Response =
-      val lines = text.linesIterator.toVector
-      val status =
-        if issues.forall(p => Set("V202", "V206", "V207", "V301", "V304").contains(p.code)) then 3
-        else 1
-      val details = issues.sortBy(p => (p.at.line, p.at.column)).map: p =>
-        val line   = lines.lift(p.at.line - 1).getOrElse("").replace('\t', ' ')
-        val start  = (p.at.column - 70).max(0).min(line.length)
-        val marker = " " * (p.at.column - start - 1).min(140)
-        val code   = line.slice(start, start + 140)
-        val reason = s"$path:${p.at.line}:${p.at.column}: ${p.code} ${p.message}"
-        List(reason, s"  $code", s"  $marker^", p.hint).filter(_.nonEmpty).mkString("\n")
-      Response(status, details.mkString("\n\n"))
+      Response.problems(this, issues)
 
   private def buffer(stdin: Boolean): IO[Option[String]] =
     IO.blocking(Option.when(stdin)(new String(System.in.readAllBytes(), StandardCharsets.UTF_8)))
@@ -55,10 +39,16 @@ object Driver:
     buffer(stdin).flatMap: content =>
       content.fold(read(path))(text => IO.pure(Input(path, text))).map: input =>
         Format(input.text) match
-          case Left(problems)                           => input.failure(problems)
-          case Right(text) if !checkOnly                => Response(0, text)
-          case Right(text) if text + "\n" == input.text => Response(0, s"OK $path")
-          case Right(_)                                 => Response(1, s"$path:1:1: V502 Formatting differs. Run vow fmt $path.")
+          case Left(problems)            => input.failure(problems)
+          case Right(text) if !checkOnly => Response(0, text)
+          case Right(text) if text + "\n" == input.text =>
+            Response(0, s"PASS  $path\n\nFormatting is up to date.")
+          case Right(_) => input.failure(List(Problem(
+              "V502",
+              vow.Position(1, 1),
+              "Formatting differs.",
+              s"Run vow fmt $path to see the formatted source."
+            )))
 
   private def read(path: String): IO[Input] =
     IO.blocking(Input(path, Files.readString(Path.of(path), StandardCharsets.UTF_8)))
@@ -100,21 +90,24 @@ object Driver:
                   "\n"
                 )
               )
-      case Kind.Library => IO.blocking(Workspace.inspectLibrary(input))
+      case Kind.Library => IO.blocking(Workspace.inspectLibrary(input, inspect.isEmpty))
       case Kind.Migration =>
         IO.pure(Parser.migration(input.text).fold(
           input.failure,
           spec =>
             Response(
               0,
-              s"SYNTAX ONLY | ${spec.module.text} v${spec.previous.text} -> v${spec.current.text} | Use diff with --migration to check both processes."
+              s"LIMITED  ${spec.module.text} v${spec.previous.text} -> v${spec.current.text}\n\nThe migration syntax is valid. The old and new decisions have not been compared.\nRun vow diff OLD.vow NEW.vow --migration ${input.path}"
             )
         ))
       case Kind.Events =>
         IO.pure(Parser.events(input.text).fold(
           input.failure,
           _ =>
-            Response(0, "SYNTAX ONLY | Use run with a process to check these events.")
+            Response(
+              0,
+              s"LIMITED  ${input.path}\n\nThe event syntax is valid. No events were run.\nRun vow run PROCESS.vow ${input.path} to check the outcomes."
+            )
         ))
       case Kind.Process =>
         IO.blocking:
@@ -177,20 +170,22 @@ object Driver:
           val p = checked.plan
           def count(n: Int, label: String): String =
             if n == 1 then s"1 $label" else s"$n ${label}s"
-          val checks = List(
-            Some(count(p.rules.count(_.expectation), "expectation")),
+          val declarations = List(
             Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
             Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
             Option.when(p.histories.nonEmpty)(
               s"${p.histories.size} journal " + (if p.histories.size == 1 then "history"
                                                  else "histories")
-            ),
-            Some(count(checked.examined, "representative input"))
-          ).flatten.mkString(" | ")
-          Response(
-            0,
-            s"OK ${p.module.text} v${p.version} | $checks | all typed handler cases"
-          )
+            )
+          ).flatten
+          val inputs       = count(checked.examined, "representative input")
+          val title        = s"${p.module.text} v${p.version}"
+          val expectations = p.rules.count(_.expectation)
+          val scope = if expectations == 0 then s"Checked $inputs. No expectations were declared."
+          else s"Checked ${count(expectations, "expectation")} across $inputs."
+          val more = if declarations.isEmpty then ""
+          else declarations.mkString("\nAlso checked ", ", ", ".")
+          Response(0, s"PASS  $title\n\nAll declared rules hold.\n$scope$more")
     )
 
   def compare(
@@ -213,6 +208,9 @@ object Driver:
             "Compare two processes or two flows. Use --all-inputs for flows and --migration for processes."
           ))
 
+  private def comparison(report: Compare.Report): Response =
+    Response(if report.broken then 1 else 0, report.render)
+
   private def diff(previous: Input, current: Input, budget: Int): IO[Response] =
     IO.blocking:
       val a = Workspace.open(previous.path, Some(previous.text))
@@ -222,7 +220,7 @@ object Driver:
           left   <- a.checked(budget)
           right  <- b.checked(budget)
           report <- Compare(left, right, budget).leftMap(p => b.failure(List(p)))
-        yield Response(if report.broken then 1 else 0, report.render)
+        yield comparison(report)
       compared.merge
 
   def converter(
@@ -256,7 +254,7 @@ object Driver:
                   all = true,
                   reconcile = reconcile && change.nonEmpty
                 ) match
-                  case Left(error) => IO.pure(Response(error.status, error.text))
+                  case Left(error) => IO.pure(Response(error.status, error.render))
                   case Right((result, relation)) =>
                     val generated = new ScalaFlowMigration(
                       old.flow,
@@ -297,11 +295,11 @@ object Driver:
         case Right(verified) =>
           val report = verified.report
           destination match
-            case None => IO.pure(Response(if report.broken then 1 else 0, report.render))
+            case None => IO.pure(comparison(report))
             case Some(folder) =>
               verified.generate(budget) match
                 case Left(problem) => IO.pure(file.failure(List(problem)))
-                case Right(None)   => IO.pure(Response(1, report.render))
+                case Right(None)   => IO.pure(comparison(report))
                 case Right(Some(generated)) =>
                   publish(folder, generated.files, "BUILT", List(report.render))
 

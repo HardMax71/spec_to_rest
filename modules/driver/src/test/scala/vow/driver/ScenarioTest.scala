@@ -96,7 +96,7 @@ class ScenarioTest extends CatsEffectSuite:
       val report =
         Compare(before, narrowed, Verify.DefaultBudget).fold(p => fail(p.message), identity)
       assert(report.broken, report.render)
-      assert(report.render.contains("BROKEN EXPECTATION | Retry step 3"), report.render)
+      assert(report.render.contains("Previous example failed\n  Retry step 3"), report.render)
       assert(report.render.contains("count=37"), report.render)
 
   test("editing a named case is visible while line movement and argument order are immaterial"):
@@ -126,7 +126,8 @@ class ScenarioTest extends CatsEffectSuite:
       yield
         assertEquals(failed.status, 1)
         List(
-          "bad.vow:3:1: V208",
+          "ERROR V208",
+          "bad.vow:3:1",
           "Trace step 3",
           "Stock.Log(id=@B)",
           "Stock.Log(id=@A)",

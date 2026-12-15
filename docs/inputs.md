@@ -2,7 +2,7 @@
 
 A payment receipt can match the order held by one participant and differ from the order held by another. A time can be later than an earlier reading without leaving any room for a third event. The checker has to preserve these relationships across steps.
 
-For command examples, start with [open input ports](../FLOWS.md#check-every-admitted-input). This page explains the analysis behind `--all-inputs`.
+For command examples, start with [open input ports](flows.md#check-every-admitted-input). This page explains the analysis behind `--all-inputs`.
 
 ## Covering open inputs
 

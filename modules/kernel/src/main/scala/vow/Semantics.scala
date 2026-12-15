@@ -22,6 +22,14 @@ private[vow] enum Outcome derives CanEqual:
   case Commit(next: Record, requests: List[Record])
   case Reject(reason: String)
 
+  def describe(schema: Schema, keys: Vector[String] = Vector.empty): String =
+    this match
+      case Reject(reason) => s"Reject with $reason"
+      case Commit(next, requests) =>
+        val effects = requests.map(_.render(schema, keys))
+        val action  = if effects.isEmpty then "" else effects.mkString(" and request ", ", ", "")
+        s"Move to ${next.render(schema, keys)}$action"
+
   def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
     this match
       case Reject(code) => "reject " + code
@@ -39,6 +47,10 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
 
   def render(schema: Schema, keys: Vector[String] = Vector.empty): String =
     state.fold("start")(_.render(schema, keys)) + " / " + input.render(schema, keys)
+
+  def describe(schema: Schema, keys: Vector[String] = Vector.empty): String =
+    val from = state.fold("New case")(_.render(schema, keys))
+    s"  State     $from\n  Event     ${input.render(schema, keys)}"
 
   private def record(c: Construct): Record =
     Record.construct(c, values)

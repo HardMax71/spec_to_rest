@@ -112,4 +112,4 @@ Cancellation and compensation states retain the terms in effect at confirmation,
 
 ## When a report was wrong
 
-An increase in the balance cannot tell you which earlier report changed. Use a [receipt journal](../JOURNAL.md) to correct an individual report by ID. Before deploying a new policy, [check the migration](migrations.md#preserving-a-commitment) to protect duties already in progress.
+An increase in the balance cannot tell you which earlier report changed. Use a [receipt journal](journal.md) to correct an individual report by ID. Before deploying a new policy, [check the migration](migrations.md#preserving-a-commitment) to protect duties already in progress.

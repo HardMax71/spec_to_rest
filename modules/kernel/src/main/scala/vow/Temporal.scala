@@ -24,6 +24,29 @@ private[vow] object Temporal:
   import Property.True
   import Property.Until
 
+  def meaning(formula: Source.Formula): Option[String] =
+    def states(term: Source.Formula): Option[List[String]] =
+      (term.name.text, term.children) match
+        case ("and", List(a, b)) => (states(a), states(b)).mapN(_ ++ _)
+        case (label, Nil) if label.contains('.') =>
+          Some(List(term.index.fold(label)(i => s"case ${i.text}  $label")))
+        case _ => None
+    (formula.name.text, formula.children) match
+      case ("AG", List(rule)) =>
+        val forbidden = (rule.name.text, rule.children) match
+          case ("implies", List(a, b)) if b.name.text == "not" =>
+            (states(a), b.children.headOption.flatMap(states)).mapN(_ ++ _)
+          case ("not", List(child)) => states(child)
+          case _                    => None
+        forbidden.map:
+          case single :: Nil => s"The flow must never reach $single."
+          case group         => group.mkString("These states must never occur together\n  ", "\n  ", "")
+      case ("AF", List(goal)) if goal.name.text == "finished" && goal.index.isEmpty =>
+        Some("Every path of accepted events must reach completion.")
+      case ("EF", List(goal)) if goal.name.text == "finished" && goal.index.isEmpty =>
+        Some("At least one path of accepted events must reach completion.")
+      case _ => None
+
   def apply(
       flow: Flow,
       cases: Int,
@@ -123,7 +146,10 @@ private[vow] object Temporal:
       groups.indices.find(i =>
         !possible(groups(i)) || (!graph.finished(i) && graph.edges(i).isEmpty)
       ).map: i =>
-        Report(1, s"V413 FALSE | ${graph.summary}\n${graph.witness(i)}\nNo path to completion.")
+        Report(
+          1,
+          s"V413  ${graph.flow.name.text} cannot finish from this state.\n\n${graph.display(i).trace(graph.nodes(i).path)}"
+        )
     else Some(result)
 
   private def observation(property: Property): Boolean =
@@ -237,41 +263,35 @@ private[vow] object Temporal:
       if work * size(root) > budget.toLong then
         Report(3, "V403 Temporal analysis exceeds --budget.")
       else
-        val holds   = evaluate(root)(0)
-        val verdict = if holds then "HOLDS" else "V413 FALSE"
+        val holds = evaluate(root)(0)
         digest.filter(_ => holds) match
           case Some(hash) => Report(0, certificate(root, hash))
           case None =>
-            val trace = explain(root, 0).fold("")("\n" + _)
-            Report(if holds then 0 else 1, s"$verdict | ${graph.summary}$trace")
+            val title = if holds then s"PASS  ${graph.flow.name.text}\n\nThe property holds."
+            else s"V413  ${graph.flow.name.text} failed this check."
+            val example = explain(root, 0, Nil).fold("")("\n\n" + _)
+            Report(if holds then 0 else 1, s"$title$example\n\n${graph.coverage}")
 
-    private def negated(term: Property): Boolean =
-      term match
-        case Not(_) => true
-        case _      => false
-
-    private def explain(term: Property, node: Int): Option[String] =
+    private def explain(term: Property, node: Int, path: List[Reachable.Event]): Option[String] =
       val yes = evaluate(term)(node)
       term match
-        case Not(child)         => explain(child, node)
-        case Both(a, b) if !yes => explain(if evaluate(a)(node) then b else a, node)
-        case Both(a, b)         => explain(b, node).orElse(explain(a, node))
+        case Not(child)         => explain(child, node, path)
+        case Both(a, b) if !yes => explain(if evaluate(a)(node) then b else a, node, path)
+        case Both(a, b)         => explain(b, node, path).orElse(explain(a, node, path))
         case Next(every, child) if yes != every =>
           graph.edges(node).find(e => evaluate(child)(e.dest) == yes)
             .map: e =>
               val display = graph.display(e.dest)
-              s"${display.witness(graph.nodes(node))}\nNext: ${display.label(e.input)}"
+              display.trace(e.input :: path)
         case Until(every, before, goal) if yes != every =>
           val seen = mutable.LinkedHashMap.empty[Int, Reachable.Event]
           @scala.annotation.tailrec
           def walk(i: Int): String =
             if seen.contains(i) then
               val display        = graph.display(i)
-              val actions        = seen.toList.map((id, event) => id -> display.label(event))
-              val (prefix, loop) = actions.splitAt(actions.indexWhere(_._1 == i))
-              val path =
-                if prefix.isEmpty then "" else prefix.map(_._2).mkString("Prefix: ", " -> ", "\n")
-              s"${display.witness(graph.nodes(node))}\n${path}Repeat: ${loop.map(_._2).mkString(" -> ")}"
+              val (prefix, loop) = seen.toList.span(_._1 != i)
+              display.trace(prefix.reverse.map(_._2) ::: path) + "\n\nRepeat these events\n" +
+                display.steps(loop.map(_._2))
             else
               val step = if !every then choices.get((term, i))
               else if !evaluate(before)(i) then None
@@ -282,13 +302,12 @@ private[vow] object Temporal:
                   walk(edge.dest)
                 case None =>
                   val display = graph.display(i)
-                  val path =
-                    if seen.isEmpty then "(current state)"
-                    else seen.valuesIterator.map(display.label).mkString(" -> ")
-                  val end = if yes && negated(goal) then "Witness"
-                  else if yes then "Goal"
-                  else if graph.edges(i).isEmpty then "Stopped" else "Guard failed"
-                  val next = if yes then explain(goal, i).getOrElse("") else ""
-                  s"${display.witness(graph.nodes(node))}\n$end: $path\n$next".trim
+                  val history = seen.valuesIterator.toList.reverse ::: path
+                  if yes then explain(goal, i, history).getOrElse(display.trace(history))
+                  else
+                    val reason = if graph.edges(i).isEmpty then
+                      "The flow stopped before reaching the required state."
+                    else "The required condition stopped holding before the goal was reached."
+                    display.trace(history) + "\n\n" + reason
           Some(walk(node))
         case _ => None

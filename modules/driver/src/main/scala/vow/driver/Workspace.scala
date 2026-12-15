@@ -63,7 +63,7 @@ private[driver] object Workspace:
         val details = if changed.isEmpty then "" else " Review: " + changed.mkString(", ") + "."
         s"Stale dependency lock: $lock.$details"
 
-  def inspectLibrary(input: Input): Response =
+  def inspectLibrary(input: Input, checking: Boolean): Response =
     val file = Path.of(input.path).toAbsolutePath.normalize()
     val result =
       for
@@ -82,11 +82,20 @@ private[driver] object Workspace:
         loaded <- dependencies(root.toRealPath(), input, source.module, source.imports)
         linked <-
           Modules.library(source, loaded, Parser.fingerprint(input.text)).leftMap(input.failure)
-      yield Response(
-        0,
-        ("LIBRARY " + linked.pin.render :: (source.domains.map(d => "type " + d.name.text) ++ source
-          .ports.map(p => (if p.input then "source " else "sink ") + p.name.text))).mkString("\n")
-      )
+      yield
+        val report = Response(
+          0,
+          ("LIBRARY " + linked.pin.render :: (source.domains.map(d =>
+            "type " + d.name.text
+          ) ++ source
+            .ports.map(p => (if p.input then "source " else "sink ") + p.name.text))).mkString("\n")
+        )
+        if checking then
+          Response(
+            0,
+            s"PASS  ${source.module.text} v${source.version.text}\n\nThe library names and types are valid. Check each importing process separately."
+          )
+        else report
     result.merge
 
   private def libraryPath(module: String, version: String): Path =

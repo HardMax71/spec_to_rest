@@ -20,13 +20,25 @@ A desk used to approve two places at once. The new policy permits one. Compare [
 The report includes a concrete case and, when available, a short history that reached it.
 
 ```text
-CHANGE | Review(places=2, cents=1, revision=1) / Desk.Approve(revision=1)
-  Prior history: Desk.Open(places=2, cents=1)
-  Before: Waiting(places=2, cents=1, revision=1) emit Booking.Reserve(places=2, revision=1)
-  After:  reject NotApplicable
+REVIEW  Freight.Desk v1 -> v2
+
+These examples show where the decision changed.
+
+How to reach this state in the previous version
+  1. Desk.Open(places=2, cents=1)
+
+  State     Review(places=2, cents=1, revision=1)
+  Event     Desk.Approve(revision=1)
+
+  Before    Move to Waiting(places=2, cents=1, revision=1) and request Booking.Reserve(places=2, revision=1)
+  After     Reject with NotApplicable
+
+Expectation declarations differ. Check the owner's approval.
+
+Checked 354 representative inputs including unfinished work.
 ```
 
-An ordinary policy change can exit successfully. Read `CHANGE` and `REVIEW`. Old expectations still apply even if the new file removes them. For example, the desk still has to honor an earlier reservation when a matching reply arrives after a timeout. The expectation in `Checking` protects that case.
+`REVIEW` exits successfully. Decide whether the new policy should apply to bookings already awaiting approval. Old expectations still apply even if the new file removes them. For example, the desk still has to honor an earlier reservation when a matching reply arrives after a timeout. The expectation in `Checking` protects that case.
 
 ## Migrations
 
@@ -65,7 +77,7 @@ loans=examples/loans
 ./vow emit-migration "$loans/v1.vow" "$loans/v2.vow" "$loans/upgrade.vow"
 ```
 
-`PRESERVED` means an old event still produces the same decision after translating the records. Try changing just the migration to `renewals = 1`. The two programs still pass individually, but opening a loan now gives different results depending on when the upgrade happens. The compiler shows both outcomes and refuses to write the converter.
+`REVIEW` here means the old decisions survive the migration, but the application now needs to deliver `Inventory.Restock` in place of `Shelf.Store`. The expectation declarations also changed. Try changing just the migration to `renewals = 1`. The two programs still pass individually, but opening a loan now gives different results depending on when the upgrade happens. The compiler shows both outcomes and refuses to write the converter.
 
 ### Test the converter
 
@@ -110,13 +122,13 @@ The converter performs no I/O. The host must preserve case identity, pending req
 
 ## Preserving a commitment
 
-Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](../examples/credits/upgrade.vow) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt reports `BROKEN COMMITMENT` and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
+Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](../examples/credits/upgrade.vow) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt produces an `ERROR` naming the failed commitment and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
 
 For a deadline, preserve the boundary, clock event and reading, trusted receipt field and recorded outcomes. The [delivery upgrade](../examples/deliveries/upgrade.vow) renames the overdue state and reorders its fields. Swapping the signature and observation times would change the business meaning even though both have type `Time`. The compiler rejects that mapping.
 
 The [order upgrade](../examples/orders/upgrade.vow) renames the state awaiting credit and reorders its fields. It must preserve the order, original total and current balance separately. The comparison also protects the progress source, cancellation eligibility and authority, compensation name and evidence, and which states record each outcome.
 
-A journal upgrade must preserve its commitment, ID type, source names and identities, and authority for each operation. Keep every event on its original source. Map each adjustable quantity exactly once in pending states. A second copy could fall out of date after a correction. The compiler blocks dropping a journal or adding one to an existing duty with no receipt history. See [how to upgrade a live case](../JOURNAL.md#upgrade-a-live-case).
+A journal upgrade must preserve its commitment, ID type, source names and identities, and authority for each operation. Keep every event on its original source. Map each adjustable quantity exactly once in pending states. A second copy could fall out of date after a correction. The compiler blocks dropping a journal or adding one to an existing duty with no receipt history. See [how to upgrade a live case](journal.md#upgrade-a-live-case).
 
 ## Adding a choice
 

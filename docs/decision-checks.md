@@ -50,7 +50,7 @@ Each conditional contributes its comparison and both result constants to the par
 
 ## What an example establishes
 
-A [named example](../LANGUAGE.md#named-examples-and-event-histories) fixes an initial state and an ordered sequence of input events and required results. The [replay evaluator](../modules/kernel/src/main/scala/vow/Scenario.scala) carries committed states forward and preserves the prior state on rejection. A supplied initial state may be hypothetical. Successfully replaying it does not prove that the process can reach that state from a fresh case.
+A [named example](language.md#named-examples-and-event-histories) fixes an initial state and an ordered sequence of input events and required results. The [replay evaluator](../modules/kernel/src/main/scala/vow/Scenario.scala) carries committed states forward and preserves the prior state on rejection. A supplied initial state may be hypothetical. Successfully replaying it does not prove that the process can reach that state from a fresh case.
 
 During comparison, the compiler rechecks each previous example on its exact inputs, including values outside the representative sample. For a migration, it translates those inputs and the required outcomes first. The first changed step breaks the prior example. The compiler also reports edits to the set of named examples even if the answers are preserved.
 
@@ -84,7 +84,7 @@ The [tests](../modules/driver/src/test/scala/vow/driver/LifecycleTest.scala) cov
 
 ### Checking corrections
 
-The [journal](../JOURNAL.md) needs the current credit for each earlier progress report. Two books with the same balance can give different answers to the same correction. The finite comparison of handlers cannot establish the result of every possible history.
+The [journal](journal.md) needs the current credit for each earlier progress report. Two books with the same balance can give different answers to the same correction. The finite comparison of handlers cannot establish the result of every possible history.
 
 [JournalRules](../modules/kernel/src/main/scala/vow/JournalRules.scala) keeps accepted entries in order and indexes credits by report ID. While the duty is pending, the balance plus the sum of those credits equals the current total.
 

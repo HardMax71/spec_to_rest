@@ -77,8 +77,7 @@ private[vow] object Requirements:
   def review(old: Plan, fresh: Plan): List[String] =
     def responsibilities(plan: Plan): List[String] =
       duties(plan) ++ plan.schema.requests.map(s => "deliver " + signature(s))
-    val delta = changes(responsibilities(old), responsibilities(fresh))
-    if delta.isEmpty then Nil else "REVIEW | Host requirements changed." :: delta
+    changes(responsibilities(old), responsibilities(fresh))
 
   def change(old: Flow, fresh: Flow): Option[String] =
     val delta = changes(capacities(old), capacities(fresh))

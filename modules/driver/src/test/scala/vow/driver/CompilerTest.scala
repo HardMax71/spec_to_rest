@@ -74,7 +74,7 @@ class CompilerTest extends CatsEffectSuite:
       val diff =
         Compare(check(a), check(changed), Verify.DefaultBudget).fold(p => fail(p.message), identity)
       assert(diff.broken, diff.render)
-      List("BROKEN EXPECTATION", "Checking(places=2", "Prior history: Desk.Open", "Clock.Timeout").foreach:
+      List("A previous expectation failed.", "Checking(places=2", "1. Desk.Open", "Clock.Timeout").foreach:
         part =>
           assert(diff.render.contains(part), diff.render)
 

@@ -221,6 +221,14 @@ final private[vow] class Flow private (
       timeline
     )
 
+  def inputScope: String =
+    val domain = if open.nonEmpty then
+      "Only the supplied examples were checked. Run again with --all-inputs to cover every allowed input."
+    else if expanded then "Covered every allowed input using representative values."
+    else "Checked all listed inputs."
+    if journals.isEmpty then domain
+    else domain + " The check starts after the application accepts journal entries."
+
   def scope: String =
     val domain = if open.nonEmpty then "SAMPLES ONLY | accept permits additional payloads"
     else if expanded then "all typed inputs"

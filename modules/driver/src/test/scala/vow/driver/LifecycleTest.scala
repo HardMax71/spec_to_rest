@@ -58,7 +58,7 @@ class LifecycleTest extends CatsEffectSuite:
       "units = total",
       "units = 1",
       "Must open",
-      "start / Shop.Accept(order=@Order0, total=2)"
+      "New case / Shop.Accept(order=@Order0, total=2)"
     ),
     (
       "a duplicate report",
@@ -185,7 +185,10 @@ class LifecycleTest extends CatsEffectSuite:
         val errors = Samples.check(input.replace(original, replacement)).swap.getOrElse(fail(label))
         assert(
           errors.exists(p =>
-            p.code == "V210" && p.hint.contains(message) && p.message.contains(witness)
+            p.code == "V210" && p.hint.contains(message) && p.hint.contains(witness.replace(
+              " / ",
+              "\n  Event     "
+            ))
           ),
           errors
         )
@@ -200,7 +203,7 @@ class LifecycleTest extends CatsEffectSuite:
           )
       val errors = Samples.check(without).swap.getOrElse(fail("Accepted missing handlers"))
       for event <- List("Depot.Progress", "Ledger.Credited") do
-        assert(errors.exists(p => p.code == "V210" && p.message.contains(event)), errors)
+        assert(errors.exists(p => p.code == "V210" && p.hint.contains(event)), errors)
 
   test("confirmation transfers exactly the last reported quantity and the original terms"):
     Main.execute(List("run", "examples/orders/v2.vow")).map: response =>

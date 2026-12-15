@@ -25,7 +25,9 @@ sha256sum -c "$archive.sha256" &&
   ./vow --help
 ```
 
-Run the examples from the unpacked directory. To install it for your account, run `mkdir -p "$HOME/.local/bin"` and `install -m 755 ./vow "$HOME/.local/bin/vow"`. From a [source checkout](CONTRIBUTING.md), use `./target/vow` wherever you see `./vow`.
+Run the examples from the unpacked directory. To install it for your account, run `mkdir -p "$HOME/.local/bin"` and `install -m 755 ./vow "$HOME/.local/bin/vow"`. From a [source checkout](docs/CONTRIBUTING.md), use `./target/vow` wherever you see `./vow`.
+
+The output below matches the current source build. The v0.1 release prints shorter reports with the same diagnostic codes.
 
 ## Does a refund at the limit need approval?
 
@@ -45,10 +47,13 @@ expect Inspector.Passed when amount == limit -> Review(amount)
 ```
 
 ```text
-OK Shop.Returns v1 | 1 expectation | 14 representative inputs | all typed handler cases
+PASS  Shop.Returns v1
+
+All declared rules hold.
+Checked 1 expectation across 14 representative inputs.
 ```
 
-The checker groups amounts by the comparisons the rules make. Here, any two equal amounts take the same branch. [How representative inputs work](guides/decision-checks.md#why-the-input-space-is-finite)
+The checker groups amounts by the comparisons the rules make. Here, any two equal amounts take the same branch. [How representative inputs work](docs/decision-checks.md#why-the-input-space-is-finite)
 
 ### 2. Replay one refund
 
@@ -67,13 +72,22 @@ Run `cp examples/refunds.vow mistake.vow`. In `mistake.vow`, change `amount < li
 ```
 
 ```text
-mistake.vow:18:12: V204 Commitment violated for Pending(amount=1, limit=1) / Inspector.Passed.
-      expect Inspector.Passed when amount == limit -> Review(amount)
-             ^
-Expected Review(amount=1). Got Requested emit Refunds.Pay(amount=1).
+ERROR V204  Refund did not meet this expectation.
+  --> mistake.vow:18:12
+
+  18 |     expect Inspector.Passed when amount == limit -> Review(amount)
+     |            ^^^^^^^^^^^^^^^^
+
+  State     Pending(amount=1, limit=1)
+  Event     Inspector.Passed
+
+  Expected  Move to Review(amount=1)
+  Actual    Move to Requested and request Refunds.Pay(amount=1)
+
+Check the rule on line 15.
 ```
 
-One cent is enough to expose the bug. The diagnostic points to the promise that failed. Fix the comparison in the handler.
+One cent is enough to expose the bug. Line 18 states the rule. On line 15, restore `<` so equality goes to review. [How to read a result](docs/commands.md#read-a-result)
 
 ### 4. Generate the decision
 
@@ -81,16 +95,16 @@ One cent is enough to expose the bug. The diagnostic points to the promise that 
 ./vow build examples/refunds.vow -o out
 ```
 
-Use `out/RefundDecision.scala` in your application. Compile `out/RefundDecisionChecks.scala` alongside it to test the generated behavior. [Run both with Scala Native](guides/scala.md).
+Use `out/RefundDecision.scala` in your application. Compile `out/RefundDecisionChecks.scala` alongside it to test the generated behavior. [Run both with Scala Native](docs/scala.md).
 
 ## Where to go next
 
 | Task | Start here |
 | --- | --- |
-| Write my own process | [States, events and types](LANGUAGE.md) or [editor setup](editor/README.md) |
-| Track what a customer is owed | [Commitments and deadlines](guides/commitments.md) or [receipt corrections](JOURNAL.md) |
-| Coordinate payment and stock | [Connect processes](FLOWS.md) or [replay a case locally](guides/workers.md) |
-| Change a policy or upgrade existing cases | [Compare two versions](guides/migrations.md) |
-| Check a result or look up a flag | [Verification limits](VERIFICATION.md) or [command reference](guides/commands.md) |
+| Write my own process | [States, events and types](docs/language.md) or [editor setup](editor/README.md) |
+| Track what a customer is owed | [Commitments and deadlines](docs/commitments.md) or [receipt corrections](docs/journal.md) |
+| Coordinate payment and stock | [Connect processes](docs/flows.md) or [replay a case locally](docs/workers.md) |
+| Change a policy or upgrade existing cases | [Compare two versions](docs/migrations.md) |
+| Check a result or look up a flag | [Verification limits](docs/verification.md) or [command reference](docs/commands.md) |
 
 Coming from the earlier REST generator? Its `.spec` files describe a different language. Rewrite each decision in `.vow`. The [previous source](https://github.com/HardMax71/vowfox/tree/ee3dfcf8) remains available.

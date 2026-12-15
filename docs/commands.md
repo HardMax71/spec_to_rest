@@ -2,6 +2,20 @@
 
 Run `./vow --help` for the command list or `./vow post --help` for the arguments to one command. Examples assume the [unpacked bundle](../README.md#install-the-compiler). In a checkout use `./target/vow`.
 
+## Read a result
+
+Start with the first line of `check`, `explore`, `verify` or `diff`. The current source build uses these labels. The v0.1 release uses the earlier wording.
+
+| Result | What to do |
+| --- | --- |
+| `PASS` | Read the scope. A bound on events gives no deadline for a reply. |
+| `REVIEW` | Compare the old and new decisions and check what the application must do differently. |
+| `LIMITED` | Follow the suggested command to go beyond the supplied examples or a syntax check. |
+| `ERROR` | Start at the reported line. Use the example input or numbered steps to reproduce the failure. |
+| `INCONCLUSIVE` | The question is still open. Check the input scope and work limit before retrying. |
+
+In `examples/refunds.vow:18:12`, the last two numbers mean line 18, column 12. The carets mark the relevant text. In a flow with multiple cases, `[2]` identifies the second case. The number before it gives the step in the example.
+
 ## Choose the input
 
 Every source file uses `.vow`. Its contents determine what `check` can tell you. Comments can precede the first declaration.
@@ -24,7 +38,7 @@ Every source file uses `.vow`. Its contents determine what `check` can tell you.
 
 - `inspect` shows types and bindings. Add `--requirements` to see what the application must supply, store and deliver.
 - `run` simulates one history. Omit the history to replay the named examples. `--explain` shows guard results for ordinary events. No worker runs.
-- `fmt FILE` prints formatted source without editing the file. `fmt FILE --check` reports a difference. Format before [locking imports](../LANGUAGE.md#reviewing-changes) or starting a durable case. Formatting preserves comments and tokens but changes the source hash if the bytes change.
+- `fmt FILE` prints formatted source without editing the file. `fmt FILE --check` reports a difference. Format before [locking imports](language.md#reviewing-changes) or starting a durable case. Formatting preserves comments and tokens but changes the source hash if the bytes change.
 - `lock FILE` pins the reviewed library versions and hashes in `FILE.lock`. Run `check` after locking.
 
 For an unsaved edit, pass `--stdin` to `fmt`, `inspect` or `check`. Keep the original file path in the command so the compiler can find dependencies and locks.
@@ -51,7 +65,7 @@ Generation defaults to `out/`. Choose another directory with `-o DIR` or `--out 
 ./vow verify examples/checkout/payments.vow 'AF(finished)' --all-inputs
 ```
 
-`explore` looks for a deadlock or cycle and reports an event bound on success. `verify` asks a [specific question](../FLOWS.md#read-the-query) from a fresh configuration. Both take `--cases N` for a fixed population, `--all-inputs` to cover open ports and `--proof` to export a certificate for a complete check. Only `explore` accepts `--any-cases` in place of `--cases N`.
+`explore` looks for a deadlock or cycle and reports an event bound on success. `verify` asks a [specific question](flows.md#read-the-query) from a fresh configuration. Both take `--cases N` for a fixed population, `--all-inputs` to cover open ports and `--proof` to export a certificate for a complete check. Only `explore` accepts `--any-cases` in place of `--cases N`.
 
 ## Work with a local case
 
@@ -71,7 +85,7 @@ Use `--propose PATH` to [prepare a conditional write](workers.md#run-workers-on-
 
 | Status | Meaning | Next step |
 | --- | --- | --- |
-| 0 | Success, including an ordinary policy change | Read `CHANGE` and `REVIEW` before deploying. |
+| 0 | Success, including an ordinary policy change | Check for `REVIEW` or `LIMITED` before deploying. |
 | 1 | Failed check, flow difference, refused operation or formatting mismatch | Read the diagnostic and reproduce the input. |
 | 2 | Incorrect command usage | Run the subcommand with `--help`. |
 | 3 | Inconclusive analysis | Check the scope and budget. No guarantee follows. |

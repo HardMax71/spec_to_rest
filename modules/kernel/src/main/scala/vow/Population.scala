@@ -5,7 +5,7 @@ import vow.Explore.Report
 import scala.collection.mutable
 
 private[vow] object Population:
-  def check(graph: Reachable, bound: Int, proof: Option[String], unused: String): Report =
+  def check(graph: Reachable, bound: Int, proof: Option[String]): Report =
     val resources = graph.flow.capacities
     val usage     = graph.nodes.map(n => resources.map(_.usage(n.cases.head)))
     val releases = graph.nodes.indices.forall: i =>
@@ -13,13 +13,12 @@ private[vow] object Population:
         usage(edge.dest).lazyZip(usage(i)).forall(_ <= _)
 
     def complete(reason: String): Report =
-      val text =
-        s"TERMINATES | ${graph.flow.name.text} | any finite number of cases | ${graph.flow.scope}"
-      Report(0, s"$text | at most $bound accepted external events per case | $reason$unused")
+      val result = graph.complete(bound, any = true)
+      result.copy(text = result.text + "\n" + reason)
 
     if releases then
-      val reason = if resources.isEmpty then "independent cases"
-      else "every holder can advance without acquiring more"
+      val reason = if resources.isEmpty then "Cases run independently."
+      else "Each case holding a resource can advance without taking more."
       proof.fold(complete(reason)): model =>
         Report(0, certificate(model, bound, resources.map(_.size), usage, None))
     else
@@ -37,7 +36,7 @@ private[vow] object Population:
       @scala.annotation.tailrec
       def search(n: Int, remaining: Int): Report =
         if n.toLong > cutoff then
-          proof.fold(complete(s"checked every population through $cutoff cases")): model =>
+          proof.fold(complete(s"Checked every pool size through $cutoff cases.")): model =>
             Report(0, certificate(model, bound, resources.map(_.size), usage, Some(holders.toList)))
         else
           Reachable.build(graph.flow, n, remaining) match

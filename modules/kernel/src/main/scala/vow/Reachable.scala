@@ -38,7 +38,8 @@ private[vow] object Reachable:
                 val status  = if e.code == "V403" then 3 else 1
                 break(Left(Report(
                   status,
-                  s"${e.code} ${e.detail}\n${display.witness(node)}\nInput: ${display.label(event)}"
+                  s"${e.code}  ${flow.name.text}\n\n${e.detail}\n\n" +
+                    display.trace(node.path) + s"\n\nNext input\n  ${display.label(event)}"
                 )))
               case Right(result) =>
                 val updated = node.cases.updated(i, result.state)
@@ -74,13 +75,22 @@ private[vow] object Reachable:
       val moved = event.message.copy(data = shift(event.index, event.message.data))
       prefix(event.index) + flow.render(moved, flow.keys)
 
-    def witness(node: Node): String =
-      val rows = node.cases.zipWithIndex.map: (state, i) =>
-        val data = state.map((actor, row) => actor -> shift(i, row))
-        prefix(i) + flow.describe(data, flow.keys)
-      val history = if node.path.isEmpty then "(start)"
-      else node.path.reverseIterator.map(label).mkString(" -> ")
-      s"Path: $history\nAt: ${rows.mkString(" | ")}"
+    def steps(events: List[Event]): String =
+      events.zipWithIndex.map((event, i) => s"  ${i + 1}. ${label(event)}").mkString("\n")
+
+    def states: String =
+      val rows = end.zipWithIndex.flatMap: (state, i) =>
+        flow.actors.toList.sortBy(_._1).map: (id, actor) =>
+          val value =
+            state.get(id).fold("start")(r => shift(i, r).render(actor.plan.schema, flow.keys))
+          (prefix(i) + id, value)
+      val width = rows.map(_._1.length).maxOption.getOrElse(0)
+      rows.map((name, value) => s"  ${name.padTo(width, ' ')}  $value").mkString("\n")
+
+    def trace(path: List[Event]): String =
+      val history = if path.isEmpty then "At the start"
+      else "How to reproduce\n" + steps(path.reverse)
+      s"$history\n\nCurrent state\n$states"
 
 final private[vow] case class Reachable(
     flow: Flow,
@@ -94,17 +104,56 @@ final private[vow] case class Reachable(
 
   lazy val deadlock: Option[Explore.Report] =
     edges.indices.find(i => edges(i).isEmpty && !finished(i)).map: stuck =>
-      Explore.Report(1, s"V406 DEADLOCK | $summary\n${witness(stuck)}")
+      val node = nodes(stuck)
+      val scope = if flow.open.isEmpty then "No allowed event can move the unfinished work forward."
+      else "None of the supplied examples can move the unfinished work forward."
+      val hint = if flow.open.nonEmpty then flow.inputScope else missingEvent(node)
+      val pool =
+        if count == 1 then "" else s" With $count cases, numbers in brackets identify each case."
+      Explore.Report(
+        1,
+        s"V406  ${flow.name.text} is stuck.\n\n$scope$pool\n\n${display(stuck).trace(node.path)}\n\n$hint"
+      )
+
+  private def missingEvent(node: Reachable.Node): String =
+    val known = flow.links.values.toSet ++ flow.offers.map(m => m.actor -> m.data.shape)
+    val missing =
+      for
+        state       <- node.cases.iterator
+        (id, actor) <- flow.actors.iterator
+        rule        <- actor.plan.rules.iterator
+        if !rule.expectation && rule.route.state == state.get(id).map(_.shape)
+        if !known(id -> rule.route.input)
+      yield id + "." + rule.route.input.name
+    missing.distinct.take(2).toList match
+      case event :: Nil => s"Check whether $event should be allowed."
+      case _            => "Check which events can leave these states and whether shared limits block them."
+
+  def coverage: String =
+    val pool   = if count == 1 then "1 case" else s"$count cases"
+    val states = if nodes.size == 1 then "1 reachable state" else s"${nodes.size} reachable states"
+    val inputs = if flow.offers.size == 1 then "1 input" else s"${flow.offers.size} inputs"
+    s"Explored $states and $inputs for $pool.\n${flow.inputScope}"
+
+  def complete(bound: Int, any: Boolean): Explore.Report =
+    val limited = flow.open.nonEmpty
+    val verdict = if limited then "LIMITED" else "PASS"
+    val unit    = if bound == 1 then "event" else "events"
+    val who = if any then "For any finite number of cases, each case"
+    else if count == 1 then "The case" else s"All $count cases"
+    val action = if any || count == 1 then "finishes" else "finish"
+    val result = s"$who $action within $bound accepted external $unit."
+    val conclusion = if limited then
+      s"With the supplied examples, ${result.head.toLower}${result.tail}"
+    else result
+    val evidence = if any then flow.inputScope else coverage
+    Explore.Report(
+      0,
+      s"$verdict  ${flow.name.text}\n\n$conclusion\nNo deadlocks or endless loops found.\n\n$evidence"
+    )
 
   def display(i: Int): Reachable.Display =
     new Reachable.Display(flow, nodes(i).cases)
-
-  def witness(i: Int): String =
-    display(i).witness(nodes(i))
-
-  def summary: String =
-    val pool = if count == 1 then "" else s"$count cases | "
-    s"${flow.name.text} | $pool${nodes.size} configurations | ${flow.offers.size} offers | ${flow.scope}"
 
   lazy val parents: Vector[List[Int]] =
     val incoming = Vector.fill(nodes.size)(List.newBuilder[Int])

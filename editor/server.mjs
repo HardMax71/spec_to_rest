@@ -38,6 +38,16 @@ function diagnostic(code, message, line = 0, character = 0) {
 function diagnostics(doc, error) {
   if (!error) return []
   const path = fileURLToPath(doc.uri)
+  const blocks = error.trim().split(/\n\n(?=(?:ERROR|INCONCLUSIVE) V\d+  )/)
+  const reports = blocks.flatMap(block => {
+    const hit = /^(?:ERROR|INCONCLUSIVE) (V\d+)  ([^\n]+)\n  --> (.+):(\d+):(\d+)\n?/.exec(block)
+    if (!hit) return []
+    const [, code, message, file, line, column] = hit
+    if (file !== path) return [diagnostic(code, block)]
+    const detail = block.slice(hit[0].length).trimStart().replace(/^\d+ \|[^\n]*\n +\| *\^+\n*/, "")
+    return [diagnostic(code, [message, detail].filter(Boolean).join("\n"), +line - 1, +column - 1)]
+  })
+  if (reports.length) return reports
   return error.trim().split(/\n\n(?=.+:\d+:\d+: V\d+ )/).map(block => {
     const hit = /^(.+):(\d+):(\d+): (V\d+) ([^\n]+)/.exec(block)
     if (!hit || hit[1] !== path) return diagnostic(hit?.[4] || "vow", block)

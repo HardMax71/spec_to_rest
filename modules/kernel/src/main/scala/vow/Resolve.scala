@@ -121,6 +121,17 @@ object Resolve:
           )
     kind.map(d.name.text -> _)
 
+  private def suggestion(word: String, names: Set[String], fallback: => String): String =
+    def close(candidate: String): Boolean =
+      val (a, b) = if word.length <= candidate.length then (word, candidate) else (candidate, word)
+      if a.length < 3 || b.length - a.length > 1 then false
+      else
+        val i = a.indices.find(i => a(i) != b(i)).getOrElse(a.length)
+        b.drop(i + 1) == a.drop(if a.length == b.length then i + 1 else i)
+    names.iterator.filter(close).take(2).toList match
+      case suggestion :: Nil => s"Did you mean '$suggestion'?"
+      case _                 => fallback
+
   private[vow] def variants(
       vs: List[Source.Variant],
       names: Map[String, String]
@@ -131,7 +142,7 @@ object Resolve:
           kind.error(
             "V104",
             s"Unknown type '${kind.text}'.",
-            "Declare the type locally or import it by name."
+            suggestion(kind.text, names.keySet, "Declare the type locally or import it by name.")
           )
         )
       (unique(v.fields.map(_._1)), fields).mapN((_, fs) => Shape(v.name.text, fs.toVector))
@@ -148,7 +159,12 @@ object Resolve:
         name.error(
           "V106",
           s"Unknown $kind '${name.text}'.",
-          "Available: " + options.map(_.name).mkString(", ")
+          suggestion(
+            name.text,
+            options.map(_.name).toSet,
+            if options.isEmpty then s"Declare a $kind first."
+            else "Available names include " + options.take(6).map(_.name).mkString(", ") + "."
+          )
         )
       )
       found.andThen: shape =>

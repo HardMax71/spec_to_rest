@@ -17,7 +17,7 @@ Run this in the unpacked bundle. If you [built from source](CONTRIBUTING.md#choo
 ./vow run examples/printing/v2.vow examples/printing/recount.vow
 ```
 
-In [this trace](examples/printing/recount.vow), the customer also reduces the order, then the press withdraws its second report. The report columns show how many copies each report currently counts toward the order.
+In [this trace](../examples/printing/recount.vow), the customer also reduces the order, then the press withdraws its second report. The report columns show how many copies each report currently counts toward the order.
 
 | Revision | Accepted input | First report | Second report | Ordered | Left |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -34,7 +34,7 @@ Try replacing `left = 8` with `left = 9` in a copy of the trace. Revision 3 stil
 
 ## Choose who can change the record
 
-The [printing process](examples/printing/v2.vow) declares `EntryId` as a key and `Produce` as a [partially fulfilled commitment](guides/commitments.md#partial-fulfillment-and-cancellation). Its journal gives the desk control of the order size and the press control of the counts.
+The [printing process](../examples/printing/v2.vow) declares `EntryId` as a key and `Produce` as a [partially fulfilled commitment](commitments.md#partial-fulfillment-and-cancellation). Its journal gives the desk control of the order size and the press control of the counts.
 
 ```text
 journal Produce by EntryId {
@@ -69,7 +69,7 @@ history Recheck {
 }
 ```
 
-For a separate [history file](examples/printing/recount.vow), use `history { ... }` with no name. Expected answers are optional there. A plain sequence of events cannot restore the credit attached to a receipt.
+For a separate [history file](../examples/printing/recount.vow), use `history { ... }` with no name. Expected answers are optional there. A plain sequence of events cannot restore the credit attached to a receipt.
 
 `V132` identifies an invalid journal or unknown source. `V133` means a revision is outside the nonnegative signed 64-bit range.
 
@@ -103,7 +103,7 @@ jobs=examples/printing
 ./vow emit-migration "$jobs/v1.vow" "$jobs/v2.vow" "$jobs/upgrade.vow" -o out
 ```
 
-[PrintDemo.scala](examples/printing/PrintDemo.scala) restores a version 1 job, upgrades it, corrects the first report and checks the result after another restart. Use the same [Scala Native toolchain](guides/scala.md#run-a-test-application) as the refund demo.
+[PrintDemo.scala](../examples/printing/PrintDemo.scala) restores a version 1 job, upgrades it, corrects the first report and checks the result after another restart. Use the same [Scala Native toolchain](scala.md#run-a-test-application) as the refund demo.
 
 ```sh
 scala-cli --power package --native --native-version 0.5.10 \
@@ -123,10 +123,10 @@ The generated book keeps the full accepted history in memory. Plan storage and r
 
 ## Upgrade a live case
 
-The [migration](examples/printing/upgrade.vow) renames `Active` to `Printing` and reorders its fields. A state conversion alone would lose the link between the outstanding quantity and `@first`.
+The [migration](../examples/printing/upgrade.vow) renames `Active` to `Printing` and reorders its fields. A state conversion alone would lose the link between the outstanding quantity and `@first`.
 
 Use `Previous.Journal.restore` with the old inputs, then `Upgrade.journal` with the restored book. The converter translates each post, replays it and compares the resulting state and ordered requests with the translated old results. Use `Upgrade.post` for an individual queued input. Stop on failure and keep the original version. Save a successful upgrade together with its version and existing delivery records.
 
-Read [what the verifier establishes](guides/decision-checks.md#checking-corrections) before relying on a history as evidence.
+Read [what the verifier establishes](decision-checks.md#checking-corrections) before relying on a history as evidence.
 
-When a corrected receipt can release stock in another process, [connect a journal to a flow](guides/host.md#connect-a-receipt-journal).
+When a corrected receipt can release stock in another process, [connect a journal to a flow](host.md#connect-a-receipt-journal).

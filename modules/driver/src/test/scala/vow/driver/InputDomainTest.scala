@@ -12,21 +12,25 @@ class InputDomainTest extends CatsEffectSuite:
   private val anyCases = "--any-cases"
 
   List(
-    (List("explore", payment), 0, "SAMPLES ONLY"),
+    (List("explore", payment), 0, "Only the supplied examples were checked."),
     (List("explore", payment, anyCases), 3, "V408"),
-    (List("explore", payment, anyCases, typed), 0, "at most 2 accepted external events per case"),
+    (
+      List("explore", payment, anyCases, typed),
+      0,
+      "each case finishes within 2 accepted external events"
+    ),
     (List("explore", payment, typed, "--proof"), 0, "input_scope = ''all typed inputs''"),
     (
       List("verify", payment, "AF(finished)", typed),
       0,
-      "7 configurations | 6 offers | all typed inputs"
+      "7 reachable states and 6 inputs for 1 case.\nCovered every allowed input"
     ),
-    (List("verify", payment, "AG(not deadlock)", typed, "--cases", "2"), 0, "49 configurations"),
+    (List("verify", payment, "AG(not deadlock)", typed, "--cases", "2"), 0, "49 reachable states"),
     (List("verify", payment, "AF(finished)", typed, "--proof"), 0, "theory Vow_Temporal"),
     (List("explore", batch, anyCases, "--proof"), 0, "pool_completion"),
     (List("explore", batch, anyCases, "--cases", "1"), 2, "Unexpected option"),
     (List("explore", batch, "--cases", "1", anyCases), 2, "Unexpected option"),
-    (List("diff", payment, payment, typed), 0, "all typed inputs"),
+    (List("diff", payment, payment, typed), 0, "Covered every allowed input"),
     (List("diff", Samples.first, Samples.second, typed), 2, "two flows")
   ).foreach: (args, status, expected) =>
     test(args.mkString(" ")):
@@ -86,8 +90,8 @@ class InputDomainTest extends CatsEffectSuite:
     for
       _ <- check(model, "accept One.Desk.Start accept One.Desk.End"): actual =>
              assertEquals(actual.status, 1, actual)
-             assert(actual.text.contains("V406 DEADLOCK"), actual)
-             assert(actual.text.contains("One.Wrong"), actual)
+             assert(actual.text.contains("ERROR V406  Demo is stuck."), actual)
+             assert(actual.text.contains("One  Wrong"), actual)
       _ <- check(model, ""): actual =>
              assertEquals(actual.status, 1, actual)
              assert(actual.text.contains("sample.vow:1:"), actual)
