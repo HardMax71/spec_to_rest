@@ -207,15 +207,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.13.15'
+          enable-cache: false
       - name: Build searchable documentation from the release sources
         run: |
-          python3 -m venv target/docs-env
-          source target/docs-env/bin/activate
-          python -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1' 'pymdown-extensions==14.0' 'Pygments==2.21.0'
           mkdir -p target/guide
           git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
             editor/README.md examples proofs modules/{arch,driver,kernel,syntax}/src | tar -xf - -C target/guide
-          mkdocs build --strict
+          uv run --no-project --with 'mkdocs==1.6.1' --with 'mkdocs-material==9.7.1' \
+            --with 'pymdown-extensions==14.0' --with 'pygments==2.21.0' mkdocs build --strict
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.ref == 'refs/heads/main'
         with:
