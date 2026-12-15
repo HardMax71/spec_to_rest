@@ -236,7 +236,9 @@ In the [archive search](examples/archive/Lookup.vow), each accepted page moves a
 
 [Countdown](modules/kernel/src/main/scala/vow/Countdown.scala) uses the [size-change principle](https://researchprofiles.ku.dk/en/publications/the-size-change-principle-for-program-termination/). After the gap coverage check succeeds, the checker tries the earliest and latest saved instants and their distances to the upper endpoint. A state with no saved timestamp contributes zero. The rank adds a nonnegative offset shared by every representative of the same profile.
 
-For each possible step, the old offset must cover the new offset plus a cost. A strict decrease costs zero, a nonincrease costs one, and an arbitrary change costs `2^63`. These inequalities make the total rank fall by at least one per accepted step. The checker solves them by propagating bounds backward and accepts only a fixed point. Progress also requires a move from every unfinished representative. For independent cases, add their ranks.
+In the simplest case, a strict decrease costs zero, a nonincrease costs one, and an arbitrary change costs `2^63`. The old offset must cover the new offset plus the cost.
+
+Some processes alternate a decrease with a review that leaves the cursor alone. For these the checker also tries a larger weight `w` equal to the number of profiles. The rank becomes `offset + w * tick`. For an edge of cost `c`, the old offset must cover the new offset plus `1 + (c - 1) * w`. A single decrease can then account for several review steps. The checker propagates bounds backward and accepts only a fixed point. Progress also requires a move from every unfinished representative. For independent cases, add their ranks.
 
 ```sh
 set -e
@@ -247,7 +249,9 @@ printf 'session Check_Search = HOL +\n  theories Vow_Certificate\n' > "$check/RO
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
-[Countdown.thy](proofs/Countdown.thy) verifies the offset inequalities, termination and the bound for any finite list of independent cases. It assumes the exported costs cover each concrete step and a stopped case maps to a row with no moves. The same argument can discharge `AF(finished)`. For one case, `EF` and `AG` over Boolean combinations of current observations only need the reachable observations, including deadlocks. More deeply nested queries still need a stable graph. See [Principles of Model Checking](https://mitpress.ublish.com/book/principles-model-checking) for the distinction between reachability and branching time.
+[Countdown.thy](proofs/Countdown.thy) verifies the offset inequalities, termination and the bound for any finite list of independent cases. It assumes the exported costs cover each concrete step and a stopped case maps to a row with no moves. The same argument can discharge `AF(finished)`. For one case, `EF` and `AG` over Boolean combinations of current observations only need the reachable observations, including deadlocks. A repeatable concrete cycle can disprove eventual completion directly.
+
+For one case, `AG(EF(finished))` asks whether a way to finish remains available at every reachable state. A worker can still postpone it forever. Start with finished groups. Add a group if every representative has at least one move into a group already accepted. If this reaches every group, completion stays possible. To find a counterexample, allow even one representative to supply a move. A group left out of that larger set has no path to completion. The [recovery lemmas](proofs/Refinement.thy) prove the two implications under the coverage assumption. Other nested queries may still need a stable graph. See [Principles of Model Checking](https://mitpress.ublish.com/book/principles-model-checking) for the distinction between reachability and branching time.
 
 When neither approach succeeds within `--budget`, the compiler returns `V403` and no certificate. Restricting ports to fixed offers narrows the claim. These checks say nothing about wall-clock delivery.
 

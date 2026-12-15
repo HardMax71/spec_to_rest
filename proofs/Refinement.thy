@@ -147,4 +147,43 @@ proof -
   thus ?thesis by (rule temporal_agreement) (simp add: start)
 qed
 
+text \<open>For AG(EF(finished)), different representatives can take
+different moves. It suffices that each has a move to an earlier group
+in the backwards search. Conversely, an unfinished closed set witnesses
+a state from which completion is impossible.\<close>
+
+theorem recovery_by_group:
+  fixes group :: "'a \<Rightarrow> 'b" and rank :: "'b \<Rightarrow> nat"
+    and step :: "'a \<Rightarrow> 'a \<Rightarrow> bool"
+  assumes coverage: "\<And>x. \<exists>u. group x = label u \<and> finished x = done u \<and>
+    group ` {y. step x y} = targets u"
+    and earlier: "\<And>u. \<not> done u \<Longrightarrow> \<exists>g \<in> targets u. rank g < rank (label u)"
+  shows "\<exists>y. step\<^sup>*\<^sup>* x y \<and> finished y"
+proof (induction "rank (group x)" arbitrary: x rule: less_induct)
+  case less
+  show ?case
+  proof (cases "finished x")
+    case True
+    then show ?thesis by auto
+  next
+    case False
+    obtain u where u: "group x = label u" "finished x = done u"
+      "image group {y. step x y} = targets u" using coverage[of x] by blast
+    obtain y where y: "step x y" "rank (group y) < rank (group x)"
+      using earlier[of u] u(1,2) False by (auto simp: u(3)[symmetric])
+    obtain z where "step\<^sup>*\<^sup>* y z" "finished z" using less.hyps[OF y(2)] by blast
+    thus ?thesis using y(1) by (meson converse_rtranclp_into_rtranclp)
+  qed
+qed
+
+theorem no_recovery:
+  assumes path: "step\<^sup>*\<^sup>* x y" and start: "group x \<in> blocked"
+    and closed: "\<And>a b. step a b \<Longrightarrow> group a \<in> blocked \<Longrightarrow> group b \<in> blocked"
+    and stuck: "\<And>a. group a \<in> blocked \<Longrightarrow> \<not> finished a"
+  shows "\<not> finished y"
+proof -
+  have "group y \<in> blocked" using path start by (induction rule: rtranclp_induct) (auto intro: closed)
+  thus ?thesis by (rule stuck)
+qed
+
 end

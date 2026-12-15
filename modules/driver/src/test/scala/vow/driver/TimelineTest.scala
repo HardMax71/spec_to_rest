@@ -73,6 +73,36 @@ class TimelineTest extends CatsEffectSuite:
           assert(result.text.contains(expected), result)
           if status != 0 then assert(!result.text.contains("theory "))
 
+  List(
+    ("-> Waiting(at)", 0, 0),
+    ("when now <= at -> Review(at) else -> Waiting(at)", 1, 0),
+    ("-> Review(at)", 1, 1)
+  ).foreach: (rule, inevitable, possible) =>
+    test(s"recovery and termination when the second event has rule $rule"):
+      Samples.scratch.use: folder =>
+        val source = folder.resolve("Task.vow")
+        for
+          file <- fixture(folder, "now >= at", "else -> Review(at = now)")
+          _ <- IO.blocking:
+                 val alternating = Files.readString(source)
+                   .replace("| Done", "| Review(at: Time) | Done")
+                   .replace(
+                     "otherwise reject No",
+                     s"in Review(at) { on Desk.End(now) $rule } otherwise reject No"
+                   )
+                 Files.writeString(source, alternating)
+          result   <- Main.execute(List("explore", file, "--all-inputs", "--proof"))
+          eventual <- Main.execute(List("verify", file, "AF(finished)", "--all-inputs"))
+          recovery <- Main.execute(List("verify", file, "AG(EF(finished))", "--all-inputs"))
+        yield
+          assertEquals(result.status, inevitable, result)
+          assert(
+            result.text.contains(if inevitable == 0 then "countdown_completion" else "V407"),
+            result
+          )
+          assertEquals(eventual.status, inevitable, eventual)
+          assertEquals(recovery.status, possible, recovery)
+
   test("a changing clock must refine across multiple events before certifying progress"):
     Samples.scratch.use: folder =>
       for

@@ -84,15 +84,47 @@ private[vow] object Temporal:
             graph => new Checker(graph).check(property, budget, digest)
           )
       def shortcut(graph: Reachable, groups: Vector[Int]): Option[Report] =
+        lazy val result = new Checker(graph).check(property, budget, digest)
         property match
           case Until(true, True, Finished(None)) =>
-            Countdown.check(graph, groups, Some(cases), true, digest)
+            if cases == 1 && result.status == 1 then Some(result)
+            else Countdown.check(graph, groups, Some(cases), true, digest)
+          case Not(Until(false, True, Not(Until(false, True, Finished(None))))) if cases == 1 =>
+            recovery(graph, groups, result)
           case Until(false, True, goal) if cases == 1 && observation(goal) =>
-            Some(new Checker(graph).check(property, budget, digest))
+            Some(result)
           case Not(Until(false, True, goal)) if cases == 1 && observation(goal) =>
-            Some(new Checker(graph).check(property, budget, digest))
+            Some(result)
           case _ => None
       InputDomain.analyze(flow, all, budget)(shortcut)(analyze)
+
+  private def recovery(graph: Reachable, groups: Vector[Int], result: Report): Option[Report] =
+    // A group can always reach completion if each representative has a way into
+    // an already solved group. For impossibility, even one such move counts.
+    val members = groups.indices.groupBy(groups)
+    def backwards(every: Boolean): Set[Int] =
+      val remaining = Array.tabulate(members.size)(id => if every then members(id).size else 1)
+      val reached   = mutable.Set.empty[Int]
+      val pending   = mutable.Queue.empty[Int]
+      def mark(i: Int): Unit =
+        val id = groups(i)
+        if remaining(id) > 0 && reached.add(i) then
+          remaining(id) -= 1
+          if remaining(id) == 0 then pending.enqueue(id)
+      groups.indices.filter(graph.finished).foreach(mark)
+      while pending.nonEmpty do
+        members(pending.dequeue()).foreach(i => graph.parents(i).foreach(mark))
+      remaining.indices.filter(i => remaining(i) == 0).toSet
+
+    if result.status == 0 then
+      Option.when(backwards(true).size == members.size)(result)
+    else if result.status == 1 then
+      val possible = backwards(false)
+      groups.indices.find(i =>
+        !possible(groups(i)) || (!graph.finished(i) && graph.edges(i).isEmpty)
+      ).map: i =>
+        Report(1, s"V413 FALSE | ${graph.summary}\n${graph.witness(i)}\nNo path to completion.")
+    else Some(result)
 
   private def observation(property: Property): Boolean =
     property match

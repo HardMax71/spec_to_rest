@@ -103,10 +103,17 @@ final private[vow] class Timeline private (
       @scala.annotation.tailrec
       def refine(colors: Vector[Int], left: Int): Either[Report, (Int, Boolean)] =
         if groups.isEmpty then Right((left, true))
-        else if left < cost then Left(Report(3, "V403 Timestamp refinement exhausted --budget."))
-        else if groups.exists(group => group.exists(i => colors(i) != colors(group.head))) then
-          val ids = partition(rows.map(_.key))
-          shortcut(graph, ids).toLeft((left - cost.toInt, false))
+        else if left < cost || groups.exists(group =>
+            group.exists(i => colors(i) != colors(group.head))
+          )
+        then
+          val ids    = partition(rows.map(_.key))
+          val answer = if graph.remaining < cost then None else shortcut(graph, ids)
+          answer match
+            case Some(result) => Left(result)
+            case None if left < cost =>
+              Left(Report(3, "V403 Timestamp refinement exhausted --budget."))
+            case None => Right((left - cost.toInt, false))
         else
           val next = partition(colors.indices.toVector.map(i =>
             colors(i) -> graph.edges(i).iterator.map(e => colors(e.dest)).toSet

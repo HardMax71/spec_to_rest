@@ -12,8 +12,10 @@ private[vow] object Explore:
       cases: Option[Int],
       all: Boolean
   ): Report =
-    InputDomain.analyze(flow, all, budget)(
-      Countdown.check(_, _, cases, false, proof)
+    InputDomain.analyze(flow, all, budget)((graph, groups) =>
+      if cases == Some(1) && (graph.deadlock.isDefined || !ranks(graph).contains(0))
+      then Some(analyze(graph, None, false))
+      else Countdown.check(graph, groups, cases, false, proof)
     ): closed =>
       if closed.offers.isEmpty then
         Report(3, "V408 No sample offers. Use --all-inputs to explore the accepted events.")

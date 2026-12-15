@@ -31,8 +31,6 @@ private[vow] object Countdown:
       val times  = graph.nodes.map(n => Timeline.times(n.cases))
       val unique = if times.forall(_.size < 2) then measures.filterNot(_.last) else measures
       val width  = groups.max + 1
-      val effort = graph.edges.iterator.map(_.size.toLong).sum + groups.size
-      val rounds = (graph.remaining / (effort * unique.size)).toInt.min(width)
       unique.iterator.flatMap: measure =>
         val ticks = times.map(measure.tick)
         val moves = graph.edges.zipWithIndex.map: (edges, i) =>
@@ -44,19 +42,24 @@ private[vow] object Countdown:
               case _                            => span
             Move(groups(edge.dest), cost)
           .distinct
-        // Every edge must satisfy base(i) >= base(j) + 1 + max(tick(j) - tick(i)).
-        // A fixed point certifies the inequality even when the path revisits a group.
+        val edges = moves.indices.flatMap(i => moves(i).map(groups(i) -> _)).distinct
+        // One strict change can pay for several intervening steps at the same time.
+        val rounds =
+          (graph.remaining.toLong / ((edges.size.toLong + width) * unique.size * 2)).toInt.min(
+            width
+          )
         @scala.annotation.tailrec
-        def solve(base: Vector[BigInt], left: Int): Option[Vector[BigInt]] =
+        def solve(base: Vector[BigInt], left: Int, stride: Int): Option[Vector[BigInt]] =
           if left <= 0 then None
           else
             val next = base.toArray
-            moves.indices.foreach: i =>
-              moves(i).foreach: m =>
-                next(groups(i)) = next(groups(i)).max(base(m.to) + m.cost)
+            edges.foreach: (i, m) =>
+              next(i) = next(i).max(base(m.to) + 1 + (m.cost - 1) * stride)
             val updated = next.toVector
-            if updated == base then Some(base) else solve(updated, left - 1)
-        solve(Vector.fill(width)(BigInt(0)), rounds).map: base =>
+            if updated == base then Some(base) else solve(updated, left - 1, stride)
+        List(1, width).distinct.iterator.flatMap: stride =>
+          solve(Vector.fill(width)(BigInt(0)), rounds, stride).map(base => (base, stride))
+        .map: (base, stride) =>
           val bound = base(groups.head)
           val scope =
             cases.fold("any finite number of cases")(n => if n == 1 then "1 case" else s"$n cases")
@@ -73,7 +76,14 @@ private[vow] object Countdown:
                 val dest = moves(i).map(m => s"(${base(m.to)}, ${m.cost})").mkString("[", ", ", "]")
                 val done = if graph.finished(i) then "True" else "False"
                 s"(${base(groups(i))}, $done, $dest)"
-              certificate(name, digest, measure.name, rows.mkString("[", ",\n     ", "]"), bound)
+              certificate(
+                name,
+                digest,
+                measure.name,
+                rows.mkString("[", ",\n     ", "]"),
+                bound,
+                stride
+              )
           Report(0, text)
       .nextOption()
 
@@ -82,7 +92,8 @@ private[vow] object Countdown:
       digest: String,
       measure: String,
       table: String,
-      bound: BigInt
+      bound: BigInt,
+      stride: Int
   ): String =
     raw"""theory Vow_$name
       |  imports Countdown
@@ -93,7 +104,7 @@ private[vow] object Countdown:
       |definition rows :: countdown_table where "rows =
       |    $table"
       |
-      |lemma certified: "countdown_ok rows $bound"
+      |lemma certified: "countdown_ok rows $bound $stride"
       |  by (simp add: countdown_ok_def rows_def)
       |
       |theorem no_infinite_path:
