@@ -407,6 +407,7 @@ class TargetTest extends CatsEffectSuite:
         "appointments/room",
         "checkout/payments",
         "checkout/record",
+        "checkout/instalments",
         "studio/batch"
       )
         .flatTraverse: path =>

@@ -177,6 +177,7 @@ private[vow] object Flow:
       spec.name,
       participants.toMap,
       sources.toMap,
+      spec.assertions,
       links.toMap,
       banned,
       capacities.sortBy(_.name),
@@ -189,6 +190,7 @@ final private[vow] class Flow private (
     val name: Name,
     val actors: Map[String, Flow.Actor],
     val journals: Map[String, Flow.Actor],
+    val assertions: List[Source.Assertion],
     val links: Map[(String, Shape), (String, Shape)],
     val banned: List[List[(String, String)]],
     val capacities: List[Flow.Capacity],
@@ -208,6 +210,7 @@ final private[vow] class Flow private (
       name,
       actors,
       journals,
+      assertions,
       links,
       banned,
       capacities,
@@ -275,7 +278,7 @@ final private[vow] class Flow private (
     val origins = links.collect:
       case ((id, request), (target, event)) if journals.contains(id) =>
         s"journal $id ${journals(id).fingerprint} ${request.name} -> $target ${event.name}"
-    inputs ++ outputs ++ protectedActors ++ origins
+    inputs ++ outputs ++ protectedActors ++ origins ++ assertions.map(_.text)
 
   def exceeded(states: Iterable[State]): Option[Flow.Capacity] =
     capacities.find(c => states.iterator.map(s => c.usage(s).toLong).sum > c.size.toLong)

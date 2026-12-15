@@ -194,6 +194,17 @@ class FlowTest extends CatsEffectSuite:
         assertEquals(different.status, 1, different)
         assert(different.text.contains("protected Payment"), different)
 
+  private def rejectsChange(
+      path: String,
+      before: String,
+      after: String,
+      expected: String
+  ): IO[Unit] =
+    Samples.read(path).flatMap: source =>
+      assert(source.contains(before), before)
+      FlowFile.open(path, Verify.DefaultBudget, Some(source.replace(before, after))).map: result =>
+        assert(result.left.exists(r => r.status == 1 && r.text.contains(expected)), result)
+
   private lazy val receiving = "examples/receiving/stock.vow"
 
   List(
@@ -208,10 +219,7 @@ class FlowTest extends CatsEffectSuite:
     )
   ).foreach: (before, after, reason) =>
     test(s"journal composition rejects $after"):
-      Samples.read(receiving).flatMap: source =>
-        FlowFile.open(receiving, Verify.DefaultBudget, Some(source.replace(before, after))).map:
-          result =>
-            assert(result.left.exists(r => r.status == 1 && r.text.contains(reason)), result)
+      rejectsChange(receiving, before, after, reason)
 
   test("journal scope is visible in the verification result and host obligations"):
     for
@@ -223,3 +231,27 @@ class FlowTest extends CatsEffectSuite:
       assert(host.text.contains("Inbound journal Unload"))
       assert(host.text.contains("commit the accepted journal entry"))
       assert(!host.text.contains("Inbound.Inventory.Release"))
+
+  private lazy val instalments = "examples/checkout/instalments.vow"
+
+  List(
+    ("Terminal 2", "Terminal 3", "V413"),
+    ("2 cases", "0 cases", "V412"),
+    ("2 cases", "1 cases", "V412"),
+    ("as Deposit, Balance", "as Deposit, Deposit", "Duplicate name"),
+    ("check EF", "check XYZ", "V412")
+  ).foreach: (before, after, code) =>
+    test(s"declared obligations reject $after"):
+      rejectsChange(instalments, before, after, code)
+
+  test("emit individual proofs for every declared flow check"):
+    Samples.scratch.use: folder =>
+      for
+        result <- Main.execute(List("build", instalments, "--proof", "--out", folder.toString))
+        first  <- Samples.read(folder.resolve("Vow_Check_1.thy").toString)
+        second <- Samples.read(folder.resolve("Vow_Check_2.thy").toString)
+      yield
+        assertEquals(result.status, 0, result)
+        assert(first.startsWith("theory Vow_Check_1"))
+        assert(second.startsWith("theory Vow_Check_2"))
+        assert(second.contains("theorem holds"))

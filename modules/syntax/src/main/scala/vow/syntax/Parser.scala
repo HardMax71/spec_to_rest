@@ -92,32 +92,58 @@ object Parser:
     decode(text)(_.delivery())(tree => injection(tree.injection()))
 
   def network(text: String): Either[List[Problem], Source.Network] =
-    decode(text)(_.network()): tree =>
-      val actors = tree.participant().asScala.toList.map: p =>
-        val file = name(p.file)
-        Source.Participant(
-          file,
-          Option(p.alias).fold(file)(name),
-          p.states.asScala.toList.map(name)
+    val tokens = words(text)
+    val terms =
+      tokens.indices.filter(i => tokens(i) == "check" && !tokens.lift(i + 1).contains("="))
+    val excessive = terms.zip(terms.drop(1) :+ tokens.size).exists: (i, j) =>
+      val expr = tokens.slice(i, j)
+      expr.size > 512 || expr.count(w => w == "(" || w == "not") > 96
+    if excessive then
+      Left(List(Problem("V412", Position(1, 1), "Split this query into shorter properties.")))
+    else
+      decode(text)(_.network()): tree =>
+        val actors = tree.participant().asScala.toList.flatMap: p =>
+          val file    = name(p.file)
+          val aliases = p.aliases.asScala.toList.map(name)
+          val finish  = p.states.asScala.toList.map(name)
+          (if aliases.isEmpty then List(file) else aliases).map(id =>
+            Source.Participant(file, id, finish)
+          )
+        val assertions = tree.assertion().asScala.toList.map: a =>
+          val count = Option(a.count).map(name)
+          val query = a.proposition()
+          val raw = query.getStart.getInputStream.getText(new org.antlr.v4.runtime.misc.Interval(
+            query.getStart.getStartIndex,
+            query.getStop.getStopIndex
+          ))
+          val label =
+            count.fold("check ")(n => s"check ${n.text} cases ") + words(raw).mkString(" ").replace(
+              " . ",
+              "."
+            ).replace(" [ ", "[").replace(" ]", "]").replace("( ", "(").replace(" )", ")").replace(
+              " ,",
+              ","
+            )
+          Source.Assertion(count, proposition(query), label)
+        val links = tree.connection().asScala.toList.map: c =>
+          Source.Link(name(c.sender), event(c.output), name(c.receiver), event(c.input))
+        val forbidden = tree.constraint().asScala.toList.map: c =>
+          c.eventName().asScala.toList.map(event)
+        val capacities = tree.capacity().asScala.toList.map: c =>
+          Source.Capacity(name(c.name), name(c.size), c.eventName().asScala.toList.map(event))
+        val inlets = tree.inlet().asScala.toList.map(i => name(i.actor) -> event(i.eventName()))
+        val offers = tree.sample().asScala.toList.map(s => injection(s.injection()))
+        Source.Network(
+          name(tree.edition),
+          name(tree.name),
+          actors,
+          links,
+          forbidden,
+          capacities,
+          inlets,
+          offers,
+          assertions
         )
-      val links = tree.connection().asScala.toList.map: c =>
-        Source.Link(name(c.sender), event(c.output), name(c.receiver), event(c.input))
-      val forbidden = tree.constraint().asScala.toList.map: c =>
-        c.eventName().asScala.toList.map(event)
-      val capacities = tree.capacity().asScala.toList.map: c =>
-        Source.Capacity(name(c.name), name(c.size), c.eventName().asScala.toList.map(event))
-      val inlets = tree.inlet().asScala.toList.map(i => name(i.actor) -> event(i.eventName()))
-      val offers = tree.sample().asScala.toList.map(s => injection(s.injection()))
-      Source.Network(
-        name(tree.edition),
-        name(tree.name),
-        actors,
-        links,
-        forbidden,
-        capacities,
-        inlets,
-        offers
-      )
 
   def temporal(text: String): Either[List[Problem], Source.Formula] =
     if text.length > 4096 || text.count(_ == '(') + "\\bnot\\b".r.findAllIn(text).size > 96 then

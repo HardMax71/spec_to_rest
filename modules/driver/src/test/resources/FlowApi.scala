@@ -83,6 +83,7 @@ object FlowApi:
     vow.generated.flows.PrintBatchFlowMigrationChecks.verify()
     vow.generated.flows.VisitsFlowMigrationChecks.verify()
     vow.generated.flows.HistoryFlowChecks.verify()
+    vow.generated.flows.InstalmentsFlowChecks.verify()
     vow.generated.flows.VisitsFlowChecks.verify()
     vow.generated.flows.PaymentsFlowChecks.verify()
     vow.generated.flows.CheckoutFlowChecks.verify()

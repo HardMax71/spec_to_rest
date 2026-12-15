@@ -134,6 +134,14 @@ Can a sale finish if stock is reserved before payment arrives? Check both orders
 
 [Run a case across restarts](FLOWS.md) to submit events, inspect queued work and acknowledge delivery.
 
+## Keep related obligations separate
+
+A deposit and a balance can both be due on one order. [Name the two payments](examples/checkout/instalments.vow), then [check what happens when two orders compete for the same terminals](FLOWS.md#keep-a-rule-with-the-flow).
+
+```sh
+./vow check examples/checkout/instalments.vow
+```
+
 ## Correct a receipt
 
 A press reports four copies printed, then three more. The desk reduces the order from twelve to ten. The first count turns out to be two, and the press withdraws the second report. How many copies are still due?
@@ -143,6 +151,8 @@ A press reports four copies printed, then three more. The desk reduces the order
 ```
 
 Eight copies remain. The [journal](JOURNAL.md) records each accepted report under its own ID, so a recount can change one report while preserving the original evidence. Run the same command without the trace file to try stale updates, retries and a reversal after the job closes.
+
+A correction can also change what happens downstream. [Follow the warehouse example](FLOWS.md#connect-a-receipt-journal) from a corrected count to a stock credit.
 
 ## Share definitions across processes
 

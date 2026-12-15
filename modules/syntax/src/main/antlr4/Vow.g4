@@ -1,7 +1,8 @@
 grammar Vow;
 
-network: 'edition' edition=NAT 'flow' name=NAME '{' participant+ connection* constraint* capacity* (inlet+ sample* | sample+) '}' EOF;
-participant: 'use' file=NAME ('as' alias=NAME)? ('finish' states+=NAME ('|' states+=NAME)* | 'journal');
+network: 'edition' edition=NAT 'flow' name=NAME '{' participant+ connection* constraint* capacity* (inlet+ sample* | sample+) assertion* '}' EOF;
+assertion: 'check' (count=NAT 'cases')? proposition;
+participant: 'use' file=NAME ('as' aliases+=NAME (',' aliases+=NAME)*)? ('finish' states+=NAME ('|' states+=NAME)* | 'journal');
 connection: 'link' sender=NAME '.' output=eventName '->' receiver=NAME '.' input=eventName;
 constraint: 'avoid' eventName ('and' eventName)*;
 capacity: 'capacity' name=NAME size=NAT 'when' eventName ('|' eventName)*;
@@ -73,7 +74,7 @@ local: LOCAL | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 
      | 'overdue' | 'receipt' | 'timely' | 'late'
      | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
      | 'implies' | 'or' | 'not' | 'finished' | 'deadlock'
-     | 'capacity' | 'accept' | 'flow' | 'use' | 'finish' | 'link' | 'avoid' | 'offer'
+     | 'cases' | 'capacity' | 'accept' | 'flow' | 'use' | 'finish' | 'link' | 'avoid' | 'offer'
      | 'journal' | 'history' | 'amend' | 'correct' | 'reverse' | 'to';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'

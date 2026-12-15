@@ -12,6 +12,7 @@ object Source:
   final case class Injection(actor: Name, event: Pattern)
   final case class Capacity(name: Name, size: Name, holders: List[Name])
   final case class Formula(name: Name, children: List[Formula] = Nil, index: Option[Name] = None)
+  final case class Assertion(count: Option[Name], formula: Formula, text: String)
   final case class Network(
       edition: Name,
       name: Name,
@@ -20,7 +21,8 @@ object Source:
       forbidden: List[List[Name]],
       capacities: List[Capacity],
       inlets: List[(Name, Name)],
-      offers: List[Injection]
+      offers: List[Injection],
+      assertions: List[Assertion]
   )
   final case class Selection(member: Name, local: Name)
   final case class Import(module: Name, version: Name, selections: List[Selection])

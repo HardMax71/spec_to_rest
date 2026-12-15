@@ -132,6 +132,33 @@ Here every job holding the press can advance without taking another slot. A sing
 
 For a more general resource policy, the compiler [checks smaller pools for a blocking group](VERIFICATION.md#completion-for-every-finite-pool). A failure shows the case numbers and events that led to it. Both methods support [`--proof`](VERIFICATION.md#completion-for-every-finite-pool). Combine `--any-cases` with `--all-inputs` for open ports. Use a fixed `--cases N` for questions about particular cases or the order of events.
 
+## Keep a rule with the flow
+
+A sale has two payments. Both can be waiting at once. If they use the last two terminals, another sale has to wait for a terminal to become free. [The instalments flow](examples/checkout/instalments.vow) names the two obligations and checks both claims.
+
+```text
+use Payment as Deposit, Balance finish Done
+capacity Terminal 2 when Deposit.Waiting | Balance.Waiting
+```
+
+Each name gets its own state, inputs, requests and pending commitment. A receipt addressed to `Deposit` cannot settle `Balance`. Give each payment a distinct reference. The list is fixed when you compile. For a changing number of independent payments, use separate case identities.
+
+Place checks after the offers, inside the flow.
+
+```text
+check EF(Deposit.Waiting and Balance.Waiting)
+check 2 cases AG((Deposit.Waiting[1] and Balance.Waiting[1]) implies not Deposit.Waiting[2])
+```
+
+The first check rules out a misleading success in which the first case never needs both terminals. The second requires that whenever it uses both, the second case has no deposit waiting on a terminal. The compiler tries every ordering of accepted inputs for those **two** cases. It checks completion separately for every finite number of cases during `check` and `build`.
+
+```sh
+./vow check examples/checkout/instalments.vow
+./vow build examples/checkout/instalments.vow --proof
+```
+
+Raise the limit to three. The second check now fails with a history that reaches the conflicting state. A `check` tests what the rules permit. The reservation at commit time enforces the limit. The compiler blocks an incompatible comparison if a declared check disappears or changes. A proof build writes a numbered Isabelle theory per check alongside the completion certificate.
+
 ## Check a property over time
 
 Suppose the operator always prefers covers. Can a queued insert wait forever? To check the policy, include both batches in the same model. Each batch starts fresh and can receive every offered input. The checker tries every order of accepted inputs across the two cases. Capacity can block an input until another case releases its slot.

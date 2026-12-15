@@ -333,7 +333,7 @@ object Driver:
           if artifact == Artifact.Experimental then
             IO.pure(Response(2, "Use --experimental with a single process."))
           else
-            FlowFile.open(path, budget, Some(source.text)).flatMap:
+            FlowFile.open(path, budget, Some(source.text), artifact == Artifact.WithProof).flatMap:
               case Left(error) => IO.pure(error)
               case Right(file) =>
                 val report = file.completion(budget, artifact == Artifact.WithProof)
@@ -345,7 +345,7 @@ object Driver:
                     "Vow_Population.thy",
                     report.text
                   ))
-                  publish(output, files ++ proof, artifact.status, Nil)
+                  publish(output, files ++ proof ++ file.certificates, artifact.status, Nil)
         case Parser.Kind.Process => buildProcess(source, budget, output, artifact)
         case other => IO.pure(Response(
             2,

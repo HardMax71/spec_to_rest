@@ -63,7 +63,9 @@ private[vow] object Requirements:
       actor.plan.schema.requests.filterNot(s => model.links.contains(id -> s)).map(s =>
         s"$id.${s.name}"
       )
-    render(model.name.text, capacities(model), obligations, external)
+    (render(model.name.text, capacities(model), obligations, external) :: model.assertions.map(
+      _.text
+    )).mkString("\n")
 
   private def changes(old: List[String], fresh: List[String]): List[String] =
     old.diff(fresh).sorted.map("Removed: " + _) ++ fresh.diff(old).sorted.map("Added: " + _)
