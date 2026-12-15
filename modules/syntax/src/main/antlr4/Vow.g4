@@ -18,7 +18,10 @@ primary: neg='not' nested=primary
        | '(' group=proposition ')'
        | call=NAME '(' first=proposition (',' second=proposition)? ')'
        | (eventName | flag=('finished'|'deadlock')) ('[' index=NAT ']')?;
-unit: header declaration* process commitment* journal? example* EOF;
+unit: header declaration* policy* process commitment* journal? example* EOF;
+policy: 'policy' local '(' field (',' field)* ')' '->' output=NAME '{' selectionTree '}';
+selectionTree: 'match' local '{' choiceArm+ '}';
+choiceArm: members+=NAME ('|' members+=NAME)* '->' (answer=NAME | selectionTree);
 library: header declaration+ EOF;
 header: 'edition' edition=NAT 'module' path 'version' revision=NAT inclusion*;
 inclusion: 'import' path 'version' revision=NAT '{' selection (',' selection)* '}';
@@ -45,13 +48,14 @@ journal: 'journal' duty=NAME 'by' key=NAME '{'
          'amend' 'by' amender=NAME
          'correct' 'by' corrector=NAME
          'reverse' 'by' reverser=NAME '}';
-example: 'expect' NAME '{' trace '}'
+example: 'expect' NAME '{' fixture* trace '}'
        | 'history' NAME '{' posting+ '}';
+fixture: 'given' local (',' local)* (':' typeName=NAME | '=' time=MILLIS);
 events: (trace | 'history' '{' posting+ '}') EOF;
-posting: id=SYMBOL 'at' revision=NAT (effect
+posting: id=(SYMBOL|EXACT) 'at' revision=NAT (effect
        | 'amend' 'by' actor=NAME 'to' amount=NAT
-       | 'correct' target=SYMBOL 'by' actor=NAME 'to' amount=NAT
-       | 'reverse' target=SYMBOL 'by' actor=NAME)
+       | 'correct' target=(SYMBOL|EXACT) 'by' actor=NAME 'to' amount=NAT
+       | 'reverse' target=(SYMBOL|EXACT) 'by' actor=NAME)
        ('->' result)?;
 trace: ('in' value)? entry+;
 entry: effect ('->' result)?;
@@ -69,7 +73,7 @@ declaration: 'key' NAME
            | direction=('source'|'sink') NAME '=' variant ('|' variant)*;
 choice: NAME ('|' NAME)+;
 variant: NAME ('(' field (',' field)* ')')?;
-local: LOCAL | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
+local: LOCAL | 'fixed' | 'policy' | 'match' | 'given' | 'matching' | 'require' | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
      | 'overdue' | 'receipt' | 'timely' | 'late'
      | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
@@ -78,10 +82,18 @@ local: LOCAL | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 
      | 'journal' | 'history' | 'amend' | 'correct' | 'reverse' | 'to';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'
+         ('fixed' field)*
          'state' variant ('|' variant)*
          'start' incoming '->' move
          block* 'otherwise' 'reject' fallback=NAME '}';
-block: 'in' pattern '{' handler+ '}';
+block: 'in' pattern ('|' pattern)* '{' (handler | decision)+ '}';
+decision: 'on' incoming '{' correlation? eligibility?
+          (dispatch | arm+ | arm 'else' '->' other=result | '->' direct=result) '}';
+dispatch: 'match' subject=local ('(' args+=local (',' args+=local)* ')')? '{' answerArm+ '}';
+answerArm: members+=NAME ('|' members+=NAME)* '->' result;
+correlation: 'matching' local (',' local)* ('else' '->' 'reject' reason=NAME)?;
+eligibility: 'require' condition ('and' condition)* 'else' '->' 'reject' reason=NAME;
+arm: 'when' condition ('and' condition)* '->' result;
 handler: kind=('on'|'expect') incoming ('when' condition ('and' condition)*)?
          '->' main=result ('else' '->' other=result)?;
 condition: left=atom OP right=atom;
@@ -93,12 +105,13 @@ result: 'reject' NAME | move;
 move: value ('emit' effect)*;
 effect: NAME '.' value;
 value: NAME ('(' argument (',' argument)* ')')?;
-argument: local ('=' (atom (operator=('+' | '-' | '*') rhs=atom)? | SYMBOL
+argument: local ('=' (atom (operator=('+' | '-' | '*') rhs=atom)? | SYMBOL | EXACT
         | 'if' condition 'then' yes=atom 'else' no=atom))?;
 FIXED: ('0' | [1-9][0-9]*) '.' [0-9]+;
 
 MILLIS: ('0' | [1-9][0-9]*) 'ms';
 SYMBOL: '@' [A-Za-z0-9]+;
+EXACT: '"' [A-Za-z0-9_@.-]+ '"';
 
 OP: '==' | '!=' | '<' | '<=' | '>' | '>=';
 NAME: [A-Z][A-Za-z0-9]*;

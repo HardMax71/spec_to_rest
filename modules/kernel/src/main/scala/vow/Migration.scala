@@ -128,7 +128,17 @@ object Migration:
               "Name every changed constructor, including pending work."
             )
           ).andThen: target =>
-            validate(source, target, at(source)).as(source -> target)
+            val fixed = if role == Group.State then next.fixed else Nil
+            val changed = fixed.find: field =>
+              val prior = source.fields.indexOf(field)
+              prior >= 0 && target.args(target.shape.fields.indexOf(field)) != Atom.Slot(prior)
+            changed match
+              case Some(field) => at(source).error(
+                  "V311",
+                  s"Migration changes fixed field '${field.name}' in ${source.name}.",
+                  "Copy the original field directly into the new state."
+                ).invalidNec
+              case None => validate(source, target, at(source)).as(source -> target)
         complete.andThen: pairs =>
           val seen = scala.collection.mutable.Map.empty[Shape, Shape]
           pairs.traverse_ { case (source, target) =>

@@ -72,7 +72,7 @@ private[vow] object NativeDispatch:
 
   private def widths(plan: Plan): List[Int] =
     plan.rules.filterNot(_.expectation).flatMap: rule =>
-      (rule.tests.size + 1) :: Option.when(rule.alternative.isDefined)(1).toList
+      (rule.tests.size + 1 + rule.unless.take(1).size) :: Option.when(rule.alternative.isDefined)(1).toList
   def assembly(plan: Plan, name: String): ScalaTarget.Module =
     val symbol  = s"vow_${plan.module.text.replace('.', '_')}_${name}_select"
     val lengths = widths(plan)

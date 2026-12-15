@@ -101,7 +101,8 @@ final private[vow] class FlowRules(api: FlowNames):
         val before = rule.route.state.fold("None"): shape =>
           "Some(" + states(id, shape, bindings.take(count)) + ")"
         val event = construct(ports(rule.route.input), bindings.drop(count))
-        s"$before, $event"
+        val pair  = s"$before, $event"
+        if pair.length <= 81 then pair else s"$before,\n          $event"
       ScalaTarget.lower(rule, api.names(id), rule.bindings.map(ScalaTarget.binding), pattern)(
         answer(id, _, _)
       )
@@ -120,8 +121,9 @@ final private[vow] class FlowRules(api: FlowNames):
       val clauses = branches.map(_.direct)
       val cases   = clauses.mkString("\n") + s"\n      case _ => $fallback"
       s"    else\n      (state.${api.fields(id)}, input) match\n" + indent(cases)
-    val method = if single then "handle" else "handle" + id
-    s"""$union  private def $method(state: State, input: $inputType): Either[String, Step] =
+    val method   = if single then "handle" else "handle" + id
+    val policies = api.names(id).policies(handlers).map(_ + "\n").mkString
+    s"""$policies$union  private def $method(state: State, input: $inputType): Either[String, Step] =
        |${move}    if ${finished(id, actor)} then Left("$id is finished")
        |$body""".stripMargin
 

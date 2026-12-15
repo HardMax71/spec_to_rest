@@ -5,13 +5,17 @@ final private[vow] case class Record(shape: Shape, values: Vector[Scalar]) deriv
     val fields = shape.fields.zip(values).map: (f, v) =>
       val text = v match
         case Scalar.Key(index) =>
-          keys.lift(index).getOrElse(schema.sampleKey(f.kind, index))
+          keys.lift(index) match
+            case None                                      => s"sample${f.kind}${index + 1}"
+            case Some(name) if name.startsWith("~")        => name.drop(1)
+            case Some(raw) if raw.matches("@[A-Za-z0-9]+") => raw
+            case Some(raw)                                 => s"\"$raw\""
         case Scalar.Moment(ms)      => s"${ms}ms"
         case Scalar.Number(value)   => Numbers.show(schema.domains(f.kind), value)
         case Scalar.Items(items)    => items.mkString("[", ",", "]")
         case Scalar.Invalid(reason) => reason
         case Scalar.Member(name)    => name
-      s"${f.name}=$text"
+      if text == f.name then f.name else s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
 
 private[vow] object Record:
@@ -61,12 +65,13 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
       case Action.Reject(code)        => Outcome.Reject(code)
 
   def matches(rule: Rule): Boolean =
-    rule.tests.forall(_.matches(values))
+    rule.tests.forall(_.matches(values)) &&
+      (rule.unless.isEmpty || !rule.unless.forall(_.matches(values)))
 
   def choose(rule: Rule): Option[Action] =
     if matches(rule) then Some(rule.result) else rule.alternative
 
-  private def selection(plan: Plan): Option[(Rule, Action)] =
+  private[vow] def selection(plan: Plan): Option[(Rule, Action)] =
     plan.rulesFor(route).iterator.filterNot(_.expectation)
       .flatMap(rule => choose(rule).map(rule -> _)).nextOption()
 
@@ -79,15 +84,17 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
     else
       def label(atom: Atom): String =
         atom match
-          case Atom.Slot(index) =>
-            val prefix = if index < route.state.fold(0)(_.fields.length) then "state" else "event"
-            prefix + "." + route.fields(index).name
+          case Atom.Call(policy, slots) =>
+            policy.name + slots.map(i => label(Atom.Slot(i))).mkString("(", ", ", ")")
+          case Atom.Slot(index)      => route.reference(index)
           case Atom.Member(_, value) => value
           case Atom.Items(_, data)   => data.mkString("[", ",", "]")
           case Atom.Number(n)        => n.toString
           case _                     => "expression"
-      rules.map: rule =>
-        val guards = rule.tests.map: t =>
+      val grouped = rules.exists(_.owner.nonEmpty)
+      val shown   = if grouped then rules.filter(matches) else rules
+      shown.map: rule =>
+        def displayTest(t: Test): String =
           val kind = List(t.left, t.right).collectFirst { case Atom.Slot(i) =>
             plan.schema.domains(route.fields(i).kind)
           }
@@ -95,11 +102,17 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
             a match
               case Atom.Number(n) => kind.fold(n.toString)(Numbers.show(_, n))
               case _              => label(a)
-          s"${display(t.left)} ${t.op.symbol} ${display(t.right)} = ${t.matches(values)}"
+          val check = s"${display(t.left)} ${t.op.symbol} ${display(t.right)}"
+          if grouped && t.matches(values) then check
+          else if t.matches(values) then "yes  " + check else "no   " + check
+        val guards =
+          rule.tests.map(displayTest) ++ rule.unless.filterNot(_.matches(values)).map(displayTest)
         val matched = if matches(rule) then "matched"
         else if rule.alternative.nonEmpty then "else" else "skipped"
-        val detail = if guards.isEmpty then "unconditional" else guards.mkString(", ")
-        s"\n     line ${rule.at.line} | $matched | $detail"
+        val detail =
+          if guards.isEmpty then "unconditional" else guards.mkString("\n       ", "\n       ", "")
+        if grouped then if guards.isEmpty then "" else detail
+        else s"\n     line ${rule.at.line} | $matched" + (if guards.isEmpty then "" else detail)
       .mkString
 
   def reason(plan: Plan): String =
@@ -118,12 +131,12 @@ private[vow] object Examples:
     results(rule.result) ++ rule.alternative.toList.flatMap(results)
 
   private def atoms(rule: Rule): List[Atom] =
-    (rule.tests.flatMap(t => List(t.left, t.right)) ++ outputs(rule)).flatMap(_.parts)
+    (rule.checks.flatMap(t => List(t.left, t.right)) ++ outputs(rule)).flatMap(_.parts)
 
   def ordered(plan: Plan): Set[Domain] =
     plan.rules.flatMap: rule =>
       val selectors = outputs(rule).collect { case Atom.Select(t, _, _) => t }
-      (rule.tests ++ selectors).collect:
+      (rule.checks ++ selectors).collect:
         case Test(Atom.Slot(i), op, Atom.Slot(_)) if op != Comparison.Eq && op != Comparison.Ne =>
           plan.schema.domains(rule.route.fields(i).kind)
     .toSet

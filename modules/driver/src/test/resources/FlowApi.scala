@@ -127,6 +127,8 @@ object FlowApi:
     vow.generated.flows.VisitsFlowChecks.verify()
     vow.generated.flows.PaymentsFlowChecks.verify()
     vow.generated.flows.CheckoutFlowChecks.verify()
+    vow.generated.flows.AgentReleaseFlowChecks.verify()
+    vow.generated.flows.RobotWarehouseFlowChecks.verify()
     assert(C.checkHost(() => new Fixture(false)) > 0)
     val invalid = Try(C.checkHost(() => new Fixture(true)))
     assert(invalid.failed.toOption.exists(_.getMessage.contains("Expected one winner")))

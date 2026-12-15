@@ -20,8 +20,8 @@ final private[vow] class FlowChecks(api: FlowNames, name: String, digest: String
 
   private val width =
     inputs.flatMap(_.data.values.collect { case Scalar.Key(i) => i + 1 }).maxOption.getOrElse(0)
-  private val keys = flow.keys ++ Iterator.from(0).map(i => s"@Sample$i").filterNot(flow.keys.toSet)
-    .take((width - flow.keys.size).max(0))
+  private val keys =
+    flow.keys ++ InputDomain.sampleKeys(flow.keys.toSet, (width - flow.keys.size).max(0))
 
   private val values = new FlowSamples(suite, api, "F", keys)
 

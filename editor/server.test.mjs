@@ -96,6 +96,34 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   })
   assert.deepEqual(qualified.map(item => item.label), ["Submit"])
   assert.equal(await readFile(flow, "utf8"), wiring)
+
+  const policyFile = new URL("../modules/driver/src/test/resources/classify.vow", import.meta.url)
+  const policy = await readFile(policyFile, "utf8")
+  const typed = next(7)
+  await client.sendNotification("textDocument/didOpen", {
+    textDocument: { uri: policyFile.href, version: 7, languageId: "vow", text: policy }
+  })
+  assert.deepEqual(await typed, [])
+  const lines = policy.split("\n")
+  const call = lines.findIndex(row => row.includes("match classify("))
+  const site = {
+    textDocument: { uri: policyFile.href },
+    position: { line: call, character: lines[call].indexOf("classify") }
+  }
+  const signature = await client.sendRequest("textDocument/hover", site)
+  assert.equal(signature.contents.value, "policy classify(reply: Reply, origin: Source) -> Result")
+  const labels = (await client.sendRequest("textDocument/completion", site)).map(item => item.label)
+  for (const word of ["given", "fixed", "matching", "require", "match", "classify", "ticket"]) {
+    assert(labels.includes(word), word)
+  }
+  const incompletePolicy = next(8)
+  await client.sendNotification("textDocument/didChange", {
+    textDocument: { uri: policyFile.href, version: 8 },
+    contentChanges: [{ text: policy.replace("Decline | Refer", "Decline | Refer | Delay") }]
+  })
+  const [missing] = await incompletePolicy
+  assert.equal(missing.code, "V141")
+  assert.match(missing.message, /Delay/)
   await client.sendRequest("shutdown")
   await client.sendNotification("exit")
 })

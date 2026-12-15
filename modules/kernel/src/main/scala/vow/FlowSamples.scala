@@ -21,7 +21,9 @@ final private[vow] class FlowSamples(
 
   def state(saved: Flow.State): String =
     val fields = saved.toList.sortBy(_._1).map: (id, value) =>
-      s"${api.fields(id)} = Some(${record(id, api.states(id), value)})"
+      val item    = record(id, api.states(id), value)
+      val present = call("Some", List(item), 60)
+      s"${api.fields(id)} = $present"
     call(alias + ".State", fields, 60)
 
   def event(message: Flow.Message): String =

@@ -6,6 +6,7 @@ session Vow = HOL +
     Frontend
     Native
     Decision_Coverage
+    Observation
     Journal
     Flow
     Countdown

@@ -10,6 +10,7 @@ const compiler = process.env.VOW_BIN || "vow"
 const pending = new Map()
 const symbols = new WeakMap()
 const keywords = `edition module version key type instant import source sink process state start in on when and
+  fixed policy match given matching require
   otherwise reject emit expect commitment issue keep pending settle deadline inclusive exclusive check at
   overdue receipt timely late partial remaining from into cancel compensate journal history amend correct
   reverse to by as if then else decimal optional sequence flow use finish link avoid capacity offer accept cases`.split(/\s+/)
@@ -115,7 +116,7 @@ async function declarations(doc, allowPrevious = false) {
     return cached.words.map(w => ({ ...w, detail: "Previous declarations | " + w.detail }))
   }
   const words = result.stdout.split("\n").flatMap(detail => {
-    const hit = /^(?:type|key|instant|state|source|sink|commitment) ([\w.]+)/.exec(detail)
+    const hit = /^(?:type|key|instant|state|source|sink|commitment|policy|fixed) ([\w.]+)/.exec(detail)
     const alias = /^  (\w+) = ([\w.]+)$/.exec(detail)
     if (alias) return [{ label: alias[1], detail: detail.trim() }]
     return hit ? [{ label: hit[1], detail }] : []

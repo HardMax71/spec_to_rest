@@ -1,0 +1,65 @@
+edition 1
+module Desk.Review version 1
+
+key Ticket
+type Source = Desk | Service
+type Reply = Accept | Decline | Refer
+type Result = Close | Consult
+
+source Office = Open(ticket: Ticket, origin: Source)
+source Reviewer = Send(ticket: Ticket, reply: Reply, origin: Source)
+sink Mail = Ask(ticket: Ticket)
+
+policy classify(reply: Reply, origin: Source) -> Result {
+  match reply {
+    Accept | Decline -> Close
+    Refer -> match origin {
+      Desk -> Consult
+      Service -> Close
+    }
+  }
+}
+
+process Review by Ticket {
+  fixed ticket: Ticket
+
+  state Waiting(origin: Source) | Consultation | Closed
+
+  start Office.Open(ticket, origin) -> Waiting(origin)
+
+  in Waiting(origin) {
+    on Reviewer.Send(reply) {
+      matching ticket, origin else -> reject Unrelated
+      match classify(reply, origin) {
+        Close -> Closed
+        Consult -> Consultation
+          emit Mail.Ask(ticket)
+      }
+    }
+  }
+
+  in Consultation | Closed {
+    on Reviewer.Send(reply, origin) {
+      matching ticket
+      require origin == Service else -> reject Final
+      when reply == Refer
+      and origin == Service
+        -> reject Repeated
+      else -> reject Final
+    }
+  }
+
+  otherwise reject Stale
+}
+
+expect RouteReferral {
+  given ticket, other: Ticket
+
+  Office.Open(ticket, origin = Desk) -> Waiting(ticket, origin = Desk)
+  Reviewer.Send(ticket = other, reply = Refer, origin = Desk) -> reject Unrelated
+  Reviewer.Send(ticket, reply = Refer, origin = Desk)
+    -> Consultation(ticket)
+    emit Mail.Ask(ticket)
+  Reviewer.Send(ticket, reply = Accept, origin = Desk) -> reject Final
+  Reviewer.Send(ticket, reply = Refer, origin = Service) -> reject Repeated
+}

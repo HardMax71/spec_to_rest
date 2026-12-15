@@ -58,126 +58,126 @@ class LifecycleTest extends CatsEffectSuite:
       "units = total",
       "units = 1",
       "Must open",
-      "New case / Shop.Accept(order=@Order0, total=2)"
+      "New case / Shop.Accept(order=sampleOrder1, total=2)"
     ),
     (
       "a duplicate report",
       "left < units",
       "left <= units",
       "strictly smaller",
-      "units=1) / Depot.Progress(order=@Order0, units=1)"
+      "units=1) / Depot.Progress(order=sampleOrder1, units=1)"
     ),
     (
       "a report for a different order",
       "ref == order and left < units",
       "left < units",
       "strictly smaller",
-      "units=2) / Depot.Progress(order=@Order1, units=1)"
+      "units=2) / Depot.Progress(order=sampleOrder2, units=1)"
     ),
     (
       "a dropped update",
       "units = left",
       "units = units",
       "Keep this state",
-      "units=2) / Depot.Progress(order=@Order0, units=1)"
+      "units=2) / Depot.Progress(order=sampleOrder1, units=1)"
     ),
     (
       "rewriting the total",
       "total, units = left",
       "total = left, units = left",
       "Keep this state",
-      "units=3) / Depot.Progress(order=@Order0, units=2)"
+      "units=3) / Depot.Progress(order=sampleOrder1, units=2)"
     ),
     (
       "reopening a cancelled request",
       "-> Stopping(order, total, units = left)",
       "-> Open(order, total, units = left)",
       "Keep this state",
-      "Stopping(order=@Order0, total=1, units=2) / Depot.Progress"
+      "Stopping(order=sampleOrder1, total=1, units=2) / Depot.Progress"
     ),
     (
       "premature completion",
       "sent == units",
       "sent <= units",
       "Reject this receipt",
-      "units=2) / Depot.Completed(order=@Order0, units=1)"
+      "units=2) / Depot.Completed(order=sampleOrder1, units=1)"
     ),
     (
       "closing without evidence",
       "-> Delivered(order, total, units)",
       "-> Restored(order, total, units)",
       "Enter Delivered",
-      "units=1) / Depot.Completed(order=@Order0, units=1)"
+      "units=1) / Depot.Completed(order=sampleOrder1, units=1)"
     ),
     (
       "accepting stale cancellation",
       "left == units",
       "left >= units",
       "Reject a cancellation",
-      "units=1) / Depot.Stopped(order=@Order0, units=2)"
+      "units=1) / Depot.Stopped(order=sampleOrder1, units=2)"
     ),
     (
       "cancelling before confirmation",
       "-> Stopping(order, total, units) emit",
       "-> Returning(order, total, units) emit",
       "unchanged",
-      "Open(order=@Order0, total=1, units=1) / Shop.Stop"
+      "Open(order=sampleOrder1, total=1, units=1) / Shop.Stop"
     ),
     (
       "faking fulfillment on cancellation",
       "-> Returning(order, total, units)",
       "-> Delivered(order, total, units)",
       "Enter Returning",
-      "units=1) / Depot.Stopped(order=@Order0, units=1)"
+      "units=1) / Depot.Stopped(order=sampleOrder1, units=1)"
     ),
     (
       "opening the original amount as credit",
       "-> Returning(order, total, units)",
       "-> Returning(order, total, units = total)",
       "Enter Returning",
-      "units=2) / Depot.Stopped(order=@Order0, units=2)"
+      "units=2) / Depot.Stopped(order=sampleOrder1, units=2)"
     ),
     (
       "a mismatched credit",
       "restored == units",
       "restored >= units",
       "Reject compensation",
-      "units=1) / Ledger.Credited(order=@Order0, units=2)"
+      "units=1) / Ledger.Credited(order=sampleOrder1, units=2)"
     ),
     (
       "ignoring credit evidence",
       "-> Restored(order, total, units)",
       "-> reject Never",
       "Enter Restored",
-      "units=1) / Ledger.Credited(order=@Order0, units=1)"
+      "units=1) / Ledger.Credited(order=sampleOrder1, units=1)"
     ),
     (
       "rewriting the credit record",
       "-> Restored(order, total, units)",
       "-> Restored(order, total, units = total)",
       "Enter Restored",
-      "units=2) / Ledger.Credited(order=@Order0, units=2)"
+      "units=2) / Ledger.Credited(order=sampleOrder1, units=2)"
     ),
     (
       "erasing a settled credit",
       "otherwise reject",
       "in Restored(order, total, units) { on Shop.Stop -> Delivered(order, total, units) } otherwise reject",
       "evidence",
-      "Restored(order=@Order0, total=1, units=1) / Shop.Stop"
+      "Restored(order=sampleOrder1, total=1, units=1) / Shop.Stop"
     ),
     (
       "rewriting the settled quantity",
       "otherwise reject",
       "in Restored(order, total, units) { on Shop.Stop -> Restored(order, total, units = total) } otherwise reject",
       "Preserve the terms",
-      "Restored(order=@Order0, total=1, units=2) / Shop.Stop"
+      "Restored(order=sampleOrder1, total=1, units=2) / Shop.Stop"
     ),
     (
       "accepting duplicate credit",
       "otherwise reject",
       "in Restored(order, total, units) { on Ledger.Credited(order as ref, units as restored) -> Restored(order, total, units) } otherwise reject",
       "without outstanding",
-      "Restored(order=@Order0, total=1, units=1) / Ledger.Credited"
+      "Restored(order=sampleOrder1, total=1, units=1) / Ledger.Credited"
     )
   ).foreach: (label, original, replacement, message, witness) =>
     test(s"give a concrete counterexample for $label"):
@@ -214,7 +214,7 @@ class LifecycleTest extends CatsEffectSuite:
       assertEquals(owed.slice(6, 8), Vector.fill(2)("Ship(order=@A, units=5, total=12)"))
       assertEquals(owed.slice(8, 12), Vector.fill(4)("Restore(order=@A, units=5, total=12)"))
       assertEquals(owed.count(_ == "none"), 4)
-      assertEquals(steps.count(_.contains("emit Accounts.Restore")), 1)
+      assertEquals(response.ascii.linesIterator.count(_.contains("emit Accounts.Restore")), 1)
 
   test("cancellation without a remedy enters Released and clears the pending commitment"):
     Samples.read("examples/deliveries/v1.vow").map: code =>

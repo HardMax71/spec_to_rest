@@ -12,6 +12,9 @@ final private[vow] case class Scenario(
     steps: List[Scenario.Step],
     keys: Vector[String]
 ):
+  def identities: Vector[Option[String]] =
+    keys.map(key => Option.unless(key.startsWith("~"))(key))
+
   def replay(plan: Plan): Either[Problem, Scenario.Run] =
     val label  = name.fold("Trace")(_.text)
     val schema = plan.schema
@@ -32,8 +35,8 @@ final private[vow] case class Scenario(
             case Some(expected) if actual != expected =>
               Left(step.at.error(
                 "V208",
-                s"$label step $index failed for ${cell.render(schema, keys)}.",
-                s"Expected ${expected.render(schema, keys)}. Got ${actual.render(schema, keys)} (${cell.reason(plan)})."
+                s"$label failed at step $index.",
+                s"${cell.describe(schema, keys)}\n\n  Expected  ${expected.describe(schema, keys)}\n  Actual    ${actual.describe(schema, keys)}\n\nCheck ${cell.reason(plan)}."
               ))
             case _ =>
               val next = actual match
@@ -59,25 +62,53 @@ object Scenario:
             plan.projections.flatMap(d => saved.flatMap(d.open)).map(_.render(plan.schema, keys))
           " | pending " + (if open.isEmpty then "none" else open.mkString(", "))
         val detail = if explain then step.cell.explain(plan) else ""
-        s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties$detail"
+        val shown = if input.length + result.length <= 70 then s"$input -> $result"
+        else
+          input.replace(" / ", "\n     on ") + "\n     -> " + result.replace(
+            " emit ",
+            "\n     emit "
+          )
+        s"  ${index + 1}. $shown\n     ${step.cell.reason(plan)}$duties$detail"
       (label :: lines).mkString("\n")
 
   final private[vow] class Reader(
       schema: Schema,
-      keys: mutable.LinkedHashMap[String, Int] = mutable.LinkedHashMap.empty[String, Int]
+      keys: mutable.LinkedHashMap[String, Int] = mutable.LinkedHashMap.empty[String, Int],
+      samples: Map[String, Name] = Map.empty
   ):
     val resolver = new Resolve.Resolver(schema)
 
     def key(id: String): Int =
-      keys.getOrElseUpdate(id, keys.size)
+      keys.getOrElseUpdate(id.stripPrefix("\"").stripSuffix("\""), keys.size)
 
     def labels: Vector[String] =
       keys.keysIterator.toVector
 
     def value(arg: Name, field: Field): Checked[Scalar] =
       val kind = field.kind
-      if arg.text.startsWith("@") && schema.domains(kind) == Domain.Key then
-        Scalar.Key(key(arg.text)).validNec
+      if samples.contains(arg.text) then
+        val literal = samples(arg.text)
+        if literal.text.endsWith("ms") && literal.text.headOption.exists(_.isDigit) then
+          value(literal, field)
+        else if schema.aliases.getOrElse(kind, kind) == literal.text && schema.domains(
+            kind
+          ) == Domain.Key
+        then
+          Scalar.Key(key("~" + arg.text)).validNec
+        else
+          arg.error(
+            "V152",
+            s"Expected $kind for '${field.name}', but ${arg.text} is ${literal.text}."
+          ).invalidNec
+      else if (arg.text.startsWith("@") || arg.text.startsWith("\"")) && schema.domains(
+          kind
+        ) == Domain.Key
+      then
+        if samples.valuesIterator.exists(_.text == schema.aliases.getOrElse(kind, kind)) then
+          arg.error("V153", s"Use either exact keys or named samples for $kind.").invalidNec
+        else Scalar.Key(key(arg.text)).validNec
+      else if samples.nonEmpty && arg.text.headOption.exists(_.isLower) then
+        arg.error("V151", s"Unknown sample '${arg.text}'. Declare it with given.").invalidNec
       else if arg.text.headOption.exists(_.isDigit) && arg.text.endsWith("ms") then
         if schema.domains(kind) != Domain.Instant then
           arg.error("V129", s"A timestamp cannot provide a $kind value.").invalidNec
@@ -95,7 +126,7 @@ object Scenario:
       else
         val example = schema.domains(kind) match
           case Domain.Instant              => "1700000000000ms"
-          case Domain.Key                  => "@A12"
+          case Domain.Key                  => "\"file-12\""
           case Domain.Range(low, _, scale) => Numbers.render(low, scale)
           case Domain.Series(_, _, _)      => "[]"
           case Domain.Choice(members)      => members.head
@@ -127,7 +158,19 @@ object Scenario:
       name: Option[Name],
       trace: Source.Trace
   ): Checked[Scenario] =
-    val reader  = new Reader(schema)
+    val declarations = trace.fixtures
+    val names        = Resolve.unique(declarations.map(_.name))
+    val types = declarations.traverse_ : f =>
+      val t = f.value.text
+      val known =
+        schema.domains.exists((k, v) => v == Domain.Key && schema.aliases.getOrElse(k, k) == t)
+      val time = t.endsWith("ms") && t.stripSuffix("ms").toLongOption.nonEmpty
+      Validated.condNec(
+        known || time,
+        (),
+        f.value.error("V150", "Use a declared key type or a valid timestamp.")
+      )
+    val reader  = new Reader(schema, samples = declarations.map(f => f.name.text -> f.value).toMap)
     val initial = trace.initial.traverse(reader.record(_, schema.states, "state"))
     val steps = trace.entries.traverse: entry =>
       val input = reader.record(entry.input, schema.inputs, "source event")
@@ -143,7 +186,7 @@ object Scenario:
       (input, entry.expected.traverse(reader.result), required).mapN((event, expected, _) =>
         Step(entry.input.name, event, expected)
       )
-    (initial, steps).mapN((start, entries) =>
+    (initial, steps, names, types).mapN((start, entries, _, _) =>
       Scenario(name, start, entries, reader.labels)
     )
 
@@ -167,7 +210,8 @@ object Scenario:
         cases.traverse(_.replay(plan).toValidatedNec),
         histories.traverse(_.replay(plan).toValidatedNec)
       )
-        .tupled.toEither.leftMap(_.toChain.toList)
+        .tupled.toEither.leftMap: failures =>
+          ExampleConflict(plan.schema, cases).toList ++ failures.toChain.toList
 
   def run(
       checked: Verify.Checked,

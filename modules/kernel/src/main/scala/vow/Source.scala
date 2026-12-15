@@ -74,8 +74,32 @@ object Source:
     case Reverse(actor: Name, target: Name)
 
   final case class Post(id: Name, revision: Name, command: Command, expected: Option[Action])
-  final case class Trace(initial: Option[Pattern], entries: List[Entry], posts: List[Post] = Nil)
-  final case class Block(state: Pattern, handlers: List[Handler])
+  final case class Fixture(name: Name, value: Name)
+  final case class Trace(
+      initial: Option[Pattern],
+      entries: List[Entry],
+      posts: List[Post] = Nil,
+      fixtures: List[Fixture] = Nil
+  )
+  final case class Policy(name: Name, params: List[(Name, Name)], output: Name, body: ChoiceTree)
+  final case class ChoiceTree(subject: Name, arms: List[(List[Name], Either[Name, ChoiceTree])])
+  final case class Dispatch(subject: Name, args: List[Name], answers: List[(List[Name], Action)])
+  final case class Decision(
+      input: Pattern,
+      matching: List[Name],
+      mismatch: Name,
+      required: List[Test],
+      refusal: Option[Name],
+      branches: List[(Name, List[Test], Action)],
+      other: Option[(Name, Action)],
+      dispatch: Option[Dispatch]
+  )
+  final case class Block(
+      state: Pattern,
+      handlers: List[Handler],
+      peers: List[Pattern] = Nil,
+      decisions: List[Decision] = Nil
+  )
   enum Group(val label: String) derives CanEqual:
     case State   extends Group("state")
     case Input   extends Group("source")
@@ -141,5 +165,7 @@ object Source:
       digest: String,
       imports: List[Import],
       commitments: List[Commitment],
-      journal: Option[Journal]
+      journal: Option[Journal],
+      fixed: List[(Name, Name)] = Nil,
+      policies: List[Policy] = Nil
   )

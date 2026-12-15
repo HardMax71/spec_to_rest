@@ -5,6 +5,9 @@ import vow.Explore.Report
 private[vow] object InputDomain:
   type Shortcut = (Reachable, Vector[Int]) => Option[Report]
 
+  def sampleKeys(reserved: Set[String], count: Int): Vector[String] =
+    Iterator.from(1).map(i => s"sample-$i").filterNot(reserved).take(count).toVector
+
   def analyze(
       flow: Flow,
       all: Boolean,
@@ -52,9 +55,7 @@ final private[vow] class InputDomain(flows: List[Flow]):
   private def fresh(kind: Domain): Int =
     saved.getOrElse(kind, 0) + incoming.getOrElse(kind, 0)
 
-  private val reserved = labels.toSet
-  private val names = Iterator.from(0).map(i => s"@Fresh$i").filterNot(reserved)
-    .take(fresh(Domain.Key)).toVector
+  private val names = InputDomain.sampleKeys(labels.toSet, fresh(Domain.Key))
 
   private val pinned = fixed.collect { case Scalar.Moment(n) => n }.toSet
   private val moments: Vector[Scalar] =

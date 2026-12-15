@@ -104,6 +104,7 @@ Use `out/RefundDecision.scala` in your application. Compile `out/RefundDecisionC
 | Write my own process | [States, events and types](docs/language.md) or [editor setup](editor/README.md) |
 | Track what a customer is owed | [Commitments and deadlines](docs/commitments.md) or [receipt corrections](docs/journal.md) |
 | Coordinate payment and stock | [Connect processes](docs/flows.md) or [replay a case locally](docs/workers.md) |
+| Try difficult cases across industries | [Five startup workflows](docs/startups.md) |
 | Change a policy or upgrade existing cases | [Compare two versions](docs/migrations.md) |
 | Check a result or look up a flag | [Verification limits](docs/verification.md) or [command reference](docs/commands.md) |
 

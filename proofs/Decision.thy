@@ -4,9 +4,10 @@ begin
 
 datatype expr =
     Ref bool string | Numeric string | Member string string | Items string bool "string list"
-  | Calculate expr string expr | Choose expr string expr expr expr
+  | Calculate expr string expr | Choose expr string expr expr expr | Invoke string "expr list"
 
-type_synonym test = "expr \<times> string \<times> expr"
+type_synonym comparison = "expr \<times> string \<times> expr"
+datatype test = Guard comparison | Unless "comparison list"
 type_synonym construct = "string \<times> expr list"
 type_synonym variant = "string \<times> bool"
 type_synonym route = "variant option \<times> variant"
@@ -37,6 +38,11 @@ fun dispatch :: "clause list \<Rightarrow> route \<Rightarrow> (test \<Rightarro
 theorem lowering_correct: "dispatch (lower rs) r p d = choose_rule rs r p d"
   by (induction rs rule: lower.induct) (auto simp: list_all_iff split: option.splits)
 
+fun interpose :: "'a \<Rightarrow> 'a list \<Rightarrow> 'a list" where
+  "interpose s [] = []"
+| "interpose s [x] = [x]"
+| "interpose s (x # y # xs) = x # s # interpose s (y # xs)"
+
 fun join_lines :: "string list \<Rightarrow> string" where
   "join_lines [] = []"
 | "join_lines [x] = x"
@@ -52,12 +58,17 @@ fun scala_expr :: "expr \<Rightarrow> string" where
 | "scala_expr (Items t opt xs) = (let vs = map (\<lambda>x. t @ ''.'' @ x) xs in
     if opt then (if vs = [] then ''None'' else call ''Some'' vs)
     else ''List['' @ t @ '']('' @ join_lines vs @ '')'')"
+| "scala_expr (Invoke f args) = call (''policy_'' @ f) (map scala_expr args)"
 | "scala_expr (Calculate a opname b) = ''('' @ scala_expr a @ ''.toLong '' @ opname @ '' '' @ scala_expr b @ '').toInt''"
 | "scala_expr (Choose a opname b x y) = ''(if '' @ scala_expr a @ '' '' @ opname @ '' '' @ scala_expr b @
     '' then '' @ scala_expr x @ '' else '' @ scala_expr y @ '')''"
 
+fun scala_comparison :: "comparison \<Rightarrow> string" where
+  "scala_comparison (a, opname, b) = scala_expr a @ '' '' @ opname @ '' '' @ scala_expr b"
+
 fun scala_test :: "test \<Rightarrow> string" where
-  "scala_test (a, opname, b) = scala_expr a @ '' '' @ opname @ '' '' @ scala_expr b"
+  "scala_test (Guard t) = scala_comparison t"
+| "scala_test (Unless ts) = ''!('' @ concat (interpose '' && '' (map scala_comparison ts)) @ '')''"
 
 fun make :: "construct \<Rightarrow> string" where
   "make (name, args) = call name (map scala_expr args)"
@@ -109,9 +120,18 @@ fun read_decision file lthy =
     val body = lines
       |> drop_prefix (not o String.isPrefix "  def decide(")
       |> take_prefix (fn line => line <> "")
+    fun policies [] = []
+      | policies (x :: xs) =
+          if String.isPrefix "  private def policy_" x then
+            let val (scope,more) = chop_prefix (fn s => s <> "") xs
+            in x :: scope @ policies more end
+          else policies xs
     val rhs = HOLogic.mk_list HOLogic.stringT (map HOLogic.mk_string body)
   in
-    lthy |> Local_Theory.define ((Binding.name "emitted", NoSyn),
+    lthy |> Local_Theory.define ((Binding.name "emitted_policies", NoSyn),
+      ((Binding.name "emitted_policies_def", []), HOLogic.mk_list HOLogic.stringT
+        (map HOLogic.mk_string (policies lines)))) |> snd
+    |> Local_Theory.define ((Binding.name "emitted", NoSyn),
       ((Binding.name "emitted_def", []), rhs)) |> snd
   end
 \<close>

@@ -56,6 +56,107 @@ Use `==`, `!=`, `<`, `<=`, `>` or `>=` where the type permits it. Join compariso
 
 An expectation checks the next state, ordered requests and arguments, or the rejection reason. An impossible guard fails the check. Cover both required and forbidden outcomes. A process that rejects every claim could satisfy a rule that only forbids overpayment.
 
+## What stays the same throughout a case?
+
+A lease keeps its identifier. A meter changes the remaining minutes. A broker can amend the quota. Only the identifier belongs in `fixed`.
+
+```text
+process ComputeLease by Lease {
+  fixed lease: Lease
+
+  state Running(quota: Minutes, left: Minutes)
+      | Finished(quota: Minutes)
+
+  start Broker.Funded(lease, quota) -> Running(quota, left = quota)
+
+  in Running(quota, left) {
+    on Meter.Usage(lease as ref, left as balance)
+      when ref == lease
+      and balance < left
+      -> Running(quota, left = balance)
+
+    on Broker.Close -> Finished(quota)
+  }
+  otherwise reject InvalidReport
+}
+```
+
+Declare each fixed field before `state`. Bind it by the same name on the opening event. Every state stores it, including final states. Leave it out of state patterns and moves. Write it explicitly in outgoing requests, concrete examples and migration records. A fixed field cannot be overwritten, shadowed or adjusted by a journal. Keep data you need to forget in individual states.
+
+The compiler places fixed fields first, in declaration order. Run `inspect` to see the full record layout. The [complete lease example](../examples/startups/Compute.vow) covers cancellation, corrected readings and refunds.
+
+## Which replies belong here?
+
+The [clinic](../examples/startups/Authorization.vow) checks the request and round before considering the payer's answer. The saved request reference is fixed. The filing round changes.
+
+```text
+on Payer.Decision(outcome, record) {
+  matching ref, round
+
+  match disposition(outcome, round) {
+    Final -> Decided(record, outcome)
+    Consult -> Review(record)
+      emit Desk.Review(ref, record)
+  }
+}
+```
+
+A grouped `on` owns the whole state and event pair. Read it in order.
+
+1. `matching` binds the listed event fields and compares them with the same named fields in the saved state. Omit them from the event pattern. A mismatch uses the process rejection unless you specify `else -> reject Reason`.
+2. `require` checks eligibility and supplies its own refusal. A mismatch takes priority over an eligibility failure.
+3. Give one direct answer with `->`, use disjoint `when` branches or match a choice. Every eligible input needs exactly one answer. A single `when` can have a local `else`.
+
+Here is the [signing rule](../examples/startups/Invoice.vow). An independent manager can sign alone only for a known destination below the threshold.
+
+```text
+on Manager.Sign(person) {
+  require person != maker else -> reject MakerCannotSign
+
+  when routing == Known
+  and amount < 5000.00
+    -> Ready(destination, amount)
+
+  else -> Second(destination, maker, amount, first = person)
+}
+```
+
+Use `in Waiting | Escalated` to share the same handlers when both patterns bind the same fields, names and types. Each state is checked independently. The [release gates](../examples/startups/agents/Gate.vow) share one timeout this way.
+
+## When to name a policy
+
+A policy answers a question using only its arguments. The handler decides what to save and which requests to send. Declare the choice types with the other types and place local policies after the ports, before the process.
+
+```text
+type Disposition = Final | Consult
+
+policy disposition(outcome: Outcome, round: Round) -> Disposition {
+  match outcome {
+    Approved -> Final
+    Denied -> match round {
+      Initial | Supplement -> Consult
+      Appeal -> Final
+    }
+  }
+}
+```
+
+Each `match` must name every alternative exactly once. Adding a filing round points to the missing answer under `Denied`. Approval already settles the question without consulting the round. If the event field alone determines the action, use `match round` directly in the handler.
+
+Parameters and results must be named choice types. Supply bound fields in parameter order. Each parameter must be used somewhere, at most once on each path. A policy cannot read a clock, issue a request or call another policy. Use ordinary guards for quantities, deadlines and inequalities.
+
+Run `./vow inspect examples/startups/Authorization.vow` to review the answers before building. Read each row from left to right. An approval settles the question for any filing round.
+
+```text
+policy disposition(outcome: Outcome, round: Round) -> Disposition
+  outcome  | round                 | Disposition
+  Approved | any                   | Final
+  Denied   | Initial or Supplement | Consult
+  Denied   | Appeal                | Final
+```
+
+The table shows up to 32 paths. The type checker checks every branch. Run `vow check` to verify the handlers and examples.
+
 ## Named examples and event histories
 
 A handler's `expect` states a rule for every matching input. A named `expect` after the process records a concrete sequence for one case. Here the approval is delivered twice. The second delivery must leave the case closed to further payments.
@@ -70,11 +171,30 @@ expect RepeatedApproval {
 
 Example names must be unique within the file. Start from a fresh case by omitting `in`, or supply a fully populated state with `in`. Each example starts independently.
 
-- Supply every field by name. Use a named choice such as `Letter`, an integer within its declared range, a timestamp such as `1700000000000ms` or a symbolic key such as `@A12`. Keys contain one or more ASCII letters or digits after `@`. Reusing the same key of a given type refers to the same identity within the example. Choose fictional values since the compiler prints them in diagnostics and embeds them in generated tests.
+Give fictional identities names with `given`. Each name represents a distinct sample of its declared key type. Reusing the name reuses that sample. Inside the example, `ref` means `ref = ref`. You can also name a timestamp with `given due = 9000ms`.
+
+```text
+expect ReviewOnlyTheCurrentRound {
+  given ref: RequestId
+  given revised: Packet
+  given oldApproval, denial: DecisionRecord
+
+  in Filed(ref, round = Supplement, packet = revised)
+
+  Payer.Decision(ref, round = Initial, outcome = Approved, record = oldApproval)
+    -> reject UnexpectedEvidence
+
+  Payer.Decision(ref, round = Supplement, outcome = Denied, record = denial)
+    -> Review(ref, record = denial)
+    emit Desk.Review(ref, record = denial)
+}
+```
+
+- Supply all fields in saved states and expected results. A key like `"file-12"` means that exact ID. Quoted IDs accept ASCII letters, digits, dot, underscore, hyphen and `@`. The older `@A12` spelling means `"@A12"`. Removing the prefix changes the identity. Use either exact IDs or local samples for each key type in an example. Keep real customer data out of examples, diagnostics and generated tests.
 - Give every event an answer after `->`. A move states the complete next state and all requested work in order. A rejection names the reason, keeps the state and requests nothing.
 - `vow check` replays each named example. Error `V208` identifies the first failing step in each example and shows both answers. `vow build` includes the examples in the generated tests. `vow diff` replays the prior examples against a candidate and reports added, edited or removed examples for review.
 
-For exploration, pass a separate [event history](../examples/refund-events.vow) to `vow run`. Use the same body without the `expect Name` header and braces. Answers are optional in a history. Leave one out to see what the current decision would do.
+For exploration, pass a separate [event history](../examples/refund-events.vow) to `vow run`. Omit the `expect Name` header and braces. Replace local samples with exact values. Answers are optional in a history. Leave one out to see what the current decision would do.
 
 ```text
 in Pending(amount = 5000, limit = 5000)
@@ -194,5 +314,11 @@ If the lock is missing or stale, inspection prints `UNLOCKED`. Commands that ver
 Keep released library files available for old processes. To introduce version 2 of `Store.Types`, add `Store/Types.v2.vow` with a matching header. Update the imports in every dependent library on the new process's import path. Give those libraries new versions too if old processes still use them. Compare the old and new processes with `vow diff`.
 
 ## When the next event is not enough
+
+Suppose a failed job can be retried, but an expired job cannot. Both histories end in `Failed(ticket)`. When `Desk.Retry` arrives, the handler sees the same state and event in both cases. No guard can tell them apart.
+
+Write both histories as named examples. If they require different states, requests or rejection reasons for the same inputs, `V214` points to the conflicting steps. Sample names are local, so renaming a ticket in one example does not distinguish the histories. Different exact IDs remain distinct.
+
+Save the reason for failure, split the states, or supply the missing fact with the event. If the requirements disagree, correct the examples. This check compares the steps you wrote. It cannot infer an unwritten requirement.
 
 Use a [commitment](commitments.md) to keep track of an unpaid amount across several events. Use a [flow](flows.md) when another process must answer a request. To call a single decision from your application, see [generated Scala](scala.md).

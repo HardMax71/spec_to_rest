@@ -36,7 +36,12 @@ final case class Route(state: Option[Shape], input: Shape) derives CanEqual:
   def label: String =
     state.fold("start")(_.name) + " / " + input.name
 
+  private[vow] def reference(index: Int): String =
+    val source = if index < state.fold(0)(_.fields.length) then "state" else "event"
+    source + "." + fields(index).name
+
 enum Atom derives CanEqual:
+  case Call(policy: Policy, slots: Vector[Int])
   case Items(kind: String, names: Vector[String])
   case Select(test: Test, yes: Atom, no: Atom)
   case Calculate(kind: String, left: Atom, op: String, right: Atom, low: Int, high: Int)
@@ -52,8 +57,9 @@ enum Atom derives CanEqual:
 
   private[vow] def read(values: Vector[Scalar]): Scalar =
     this match
-      case Items(_, names)    => Scalar.Items(names)
-      case Select(t, yes, no) => if t.matches(values) then yes.read(values) else no.read(values)
+      case Call(policy, slots) => policy(slots, values)
+      case Items(_, names)     => Scalar.Items(names)
+      case Select(t, yes, no)  => if t.matches(values) then yes.read(values) else no.read(values)
       case Calculate(kind, left, op, right, lo, hi) =>
         (left.read(values), right.read(values)) match
           case (Scalar.Number(a), Scalar.Number(b)) =>
@@ -103,8 +109,12 @@ final case class Rule(
     result: Action,
     alternative: Option[Action],
     expectation: Boolean,
-    bindings: Vector[String]
-)
+    bindings: Vector[String],
+    owner: Option[Position] = None,
+    unless: List[Test] = Nil
+):
+  private[vow] def checks: List[Test] =
+    tests ++ unless
 
 final case class Schema(
     key: String,
@@ -115,7 +125,7 @@ final case class Schema(
     aliases: Map[String, String] = Map.empty
 ):
   private[vow] def sampleKey(kind: String, index: Int): String =
-    s"@${aliases.getOrElse(kind, kind).replace(".", "")}$index"
+    s"sample${aliases.getOrElse(kind, kind).replace(".", "")}${index + 1}"
 
   def routes: List[Route] =
     (None :: states.map(Some(_))).flatMap(s => inputs.map(Route(s, _)))
@@ -134,7 +144,9 @@ final class Plan private[vow] (
     val dependencies: List[Modules.Pin],
     private[vow] val commitments: List[Commitment],
     private[vow] val journal: Option[JournalPolicy],
-    private[vow] val histories: List[Ledger.History]
+    private[vow] val histories: List[Ledger.History],
+    val fixed: List[Field],
+    val policies: List[Policy]
 ):
   private val byRoute = rules.groupBy(_.route)
 

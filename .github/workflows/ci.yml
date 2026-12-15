@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir target/certificate
           cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Native,Population,Temporal}.thy target/certificate/
-          for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow; do
+          for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow modules/driver/src/test/resources/classify.vow; do
             grep -qE '^[[:space:]]*process ' "$source" || continue
             output=$(./target/vow build "$source" --proof --out target/certificate)
             snapshot=$(printf '%s\n' "$output" | awk '/\.vowsrc$/ {print $2}')

@@ -1,0 +1,62 @@
+edition 1
+module Depot.Custody version 1
+import Depot.Types version 1 { Tote, Disposition }
+
+source Stock = Close(tote: Tote, result: Disposition)
+source Warehouse = Recorded(tote: Tote, result: Disposition) | Conflict(tote: Tote)
+source Clock = Unconfirmed
+sink Inventory = Post(tote: Tote, result: Disposition)
+sink Clerk = Reconcile(tote: Tote, result: Disposition)
+
+process Custody by Tote {
+  fixed tote: Tote
+  fixed result: Disposition
+
+  state Posting | Reconciling | Recorded
+
+  start Stock.Close(tote, result) -> Posting
+    emit Inventory.Post(tote, result)
+
+  in Posting {
+    on Warehouse.Conflict {
+      matching tote
+      -> Reconciling
+      emit Clerk.Reconcile(tote, result)
+    }
+    on Clock.Unconfirmed -> Reconciling
+      emit Clerk.Reconcile(tote, result)
+    expect Warehouse.Recorded(tote as ref, result as actual)
+      when actual != result
+      -> reject WrongRecord
+  }
+
+  in Reconciling {
+    expect Clock.Unconfirmed -> reject WrongRecord
+  }
+
+  in Posting | Reconciling {
+    on Warehouse.Recorded {
+      matching tote, result
+      -> Recorded
+    }
+  }
+  otherwise reject WrongRecord
+}
+
+commitment UpdateStock {
+  issue on Stock.Close
+  keep tote, result
+  pending Posting | Reconciling
+  settle on Warehouse.Recorded into Recorded
+}
+
+expect ConflictingRecord {
+  given tote: Tote
+
+  Stock.Close(tote, result = Quarantined)
+    -> Posting(tote, result = Quarantined) emit Inventory.Post(tote, result = Quarantined)
+  Warehouse.Conflict(tote)
+    -> Reconciling(tote, result = Quarantined) emit Clerk.Reconcile(tote, result = Quarantined)
+  Warehouse.Recorded(tote, result = Returned) -> reject WrongRecord
+  Warehouse.Recorded(tote, result = Quarantined) -> Recorded(tote, result = Quarantined)
+}

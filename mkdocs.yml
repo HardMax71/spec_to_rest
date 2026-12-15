@@ -57,6 +57,7 @@ nav:
       - Editor setup: editor/README.md
   - Connect processes:
       - Flows and shared resources: docs/flows.md
+      - Five startup workflows: docs/startups.md
       - Case files and workers: docs/workers.md
   - Build an application:
       - Generated Scala: docs/scala.md

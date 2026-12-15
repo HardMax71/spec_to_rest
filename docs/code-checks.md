@@ -47,6 +47,10 @@ The build writes a copy of the input and a [proof file](../modules/kernel/src/ma
 
 [Frontend.thy](../proofs/Frontend.thy) reads the process from `start` through `otherwise reject` and the closing brace. It compares the tokens with the exported syntax, ignoring whitespace and comments. Using the linked field layouts, it independently binds state and event fields, resolves aliases, puts arguments in declaration order and translates expressions and requests.
 
+For a grouped handler, the reader reconstructs correlation failures, eligibility checks and each answer, including shared state patterns. A separate theorem compares fixed declarations and local policy tokens with the snapshot and checks the generated Scala policy methods against the policy trees. The linked types and the mapping of source names to Scala names are trusted inputs.
+
+[Observation.thy](../proofs/Observation.thy) proves a condition for a deterministic decision to exist. Every pair of histories that looks identical to the handler must require the same answer. The compiler looks for a counterexample in named examples when replay fails. The theorem covers the criterion. It does not certify the implementation of this search or the completeness of your examples.
+
 [Decision.thy](../proofs/Decision.thy) defines two ways to choose a result. The first reads the handlers directly. The second runs a list of pattern matches, turning each `else` into an unguarded branch for the same state and event. Both skip expectations. The `lowering_correct` theorem proves that these give the same symbolic answer for every route and every assignment of truth values to the tests. The answer includes the next state and ordered requests, or the rejection reason.
 
 Isabelle independently renders those matches, including guards, expressions and the default rejection. It reads the actual `decide` method in the adjacent Scala file and checks the lines for equality. Try changing `event.fee < 10` to `event.fee <= 10` in that file and running the last command again. The proof fails. A formatting change within the method can fail this exact comparison too.

@@ -9,13 +9,15 @@ object Compare:
       broken: Boolean,
       title: String,
       conclusion: String,
-      scope: String
+      scope: String,
+      additions: List[String] = Nil
   ):
     def render: String =
-      val verdict = if broken then "ERROR" else if changes.isEmpty then "PASS" else "REVIEW"
-      val inputs  = if cases == 1 then "1 representative input" else s"$cases representative inputs"
-      val header  = s"$verdict  $title\n\n$conclusion"
-      ((header :: changes) :+ s"Checked $inputs $scope.").mkString("\n\n")
+      val verdict = if broken then "ERROR"
+      else if changes.isEmpty && additions.isEmpty then "PASS" else "REVIEW"
+      val inputs = if cases == 1 then "1 representative input" else s"$cases representative inputs"
+      val header = s"$verdict  $title\n\n$conclusion"
+      (((header :: changes) :+ s"Checked $inputs $scope.") ++ additions).mkString("\n\n")
 
   def apply(old: Verify.Checked, next: Verify.Checked, budget: Int): Either[Problem, Report] =
     val prior   = old.plan
@@ -158,18 +160,27 @@ object Compare:
         "\n  ",
         ""
       ))
-      val reviewNotes = policies ++ obligations.toList ++ review.toList ++ examples
+      val removed = old.fixed.diff(next.fixed)
+      val fixed = Option.when(removed.nonEmpty)(
+        "No longer declared fixed: " + removed.map(_.name).mkString(", ") + "."
+      )
+      val reviewNotes = policies ++ obligations.toList ++ review.toList ++ fixed.toList ++ examples
       val decisions   = samples.map((d, history) => describe(old.schema, history, d, migration))
       val scope = if migration.isDefined then "for the previous version's states and events"
       else "including unfinished work"
       val changes = decisions ++ regressions.map("Previous example failed\n  " + _) ++ reviewNotes
-      Right(Report(changes, total.toInt, broken, s"${old.module.text} $versions", status, scope))
+      val report =
+        Report(changes, total.toInt, broken, s"${old.module.text} $versions", status, scope)
+      migration match
+        case Some(mapping) if !broken =>
+          UpgradeReview(mapping, budget).map(notes => report.copy(additions = notes))
+        case _ => Right(report)
 
   private def reviewExamples(old: Plan, next: Plan): List[String] =
     def examples(plan: Plan) =
       val ordinary = plan.scenarios.flatMap: scenario =>
         val data = scenario.steps.map(step => step.input -> step.expected)
-        scenario.name.map(n => n.text -> Left((scenario.initial, scenario.keys, data)))
+        scenario.name.map(n => n.text -> Left((scenario.initial, scenario.identities, data)))
       val journals = plan.histories.map: history =>
         val data = history.steps.map(step => step.input -> step.expected)
         history.label -> Right(history.keys -> data)
@@ -185,7 +196,7 @@ object Compare:
   private type History = List[Record]
   private type Key     = Option[Record]
 
-  private def shortest(edges: Map[Key, List[(Record, Record)]]): Map[Key, History] =
+  private[vow] def shortest(edges: Map[Key, List[(Record, Record)]]): Map[Key, History] =
     @scala.annotation.tailrec
     def visit(queue: Queue[Key], paths: Map[Key, History]): Map[Key, History] =
       queue.dequeueOption match

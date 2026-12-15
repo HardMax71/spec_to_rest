@@ -74,8 +74,14 @@ object Verify:
 
   private def inspect(plan: Plan, rules: List[Rule], space: Examples.Space): List[Problem] =
     val (claims, handlers) = rules.partition(_.expectation)
+    val owners             = handlers.flatMap(_.owner).distinct
+    val overlap            = owners.nonEmpty && (owners.size > 1 || handlers.exists(_.owner.isEmpty))
     val reached            = scala.collection.mutable.Set.empty[(Position, Boolean)]
     val failures           = scala.collection.mutable.LinkedHashMap.empty[Position, Problem]
+    if overlap then
+      owners.foreach: at =>
+        val _ =
+          failures.put(at, Problem("V212", at, "More than one handler owns this state and event."))
     space.cells.foreach: cell =>
       rules.foreach: r =>
         val _ = reached.add(r.at -> cell.matches(r))
@@ -99,6 +105,17 @@ object Verify:
                 case _ => ()
           case _ => ()
       val selected = handlers.flatMap(r => cell.choose(r).map(r -> _))
+      if selected.isEmpty then
+        owners.foreach: at =>
+          val _ = failures.getOrElseUpdate(
+            at,
+            Problem(
+              "V213",
+              at,
+              s"No answer for ${cell.route.label}.",
+              cell.describe(plan.schema) + "\n\nAdd the missing outcome or reject it explicitly."
+            )
+          )
       selected match
         case (first, _) :: (second, _) :: _ =>
           val _ = failures.getOrElseUpdate(
@@ -107,7 +124,7 @@ object Verify:
               "V203",
               second.at,
               s"Overlapping handlers. The other handler is on line ${first.at.line}.",
-              s"Both match ${cell.render(plan.schema)}. Make the guards disjoint."
+              s"${cell.describe(plan.schema)}\n\nBoth rules apply. Make the guards disjoint."
             )
           )
         case _ =>

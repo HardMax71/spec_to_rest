@@ -121,6 +121,8 @@ object ScalaTarget:
       def read(arg: Atom): String =
         expression(arg, slots, prefix)
       a match
+        case Atom.Call(policy, indices) =>
+          policyName(policy) + indices.map(slots).mkString("(", ", ", ")")
         case Atom.Slot(i)              => slots(i)
         case Atom.Number(n)            => n.toString
         case Atom.Member(kind, member) => s"$prefix${typeName(kind)}.$member"
@@ -132,6 +134,34 @@ object ScalaTarget:
 
     def condition(test: Test, slots: Int => String, prefix: String): String =
       s"${expression(test.left, slots, prefix)} ${test.op.symbol} ${expression(test.right, slots, prefix)}"
+
+    private def policyName(p: Policy): String =
+      if shared.isEmpty then s"policy_${p.name}" else s"policy_${name}_${p.name}"
+
+    def policies(handlers: List[Rule]): List[String] =
+      val used = handlers.flatMap(_.tests.collect {
+        case Test(Atom.Call(p, _), _, _) => p
+      }).distinct
+      plan.policies.filter(used.contains).flatMap: policy =>
+        val params = policy.parameters.map(f => s"${binding(f.name)}: ${typeName(f.kind)}")
+        val result = typeName(policy.output)
+        def cases(tree: Policy.Tree, indent: String): List[String] =
+          tree match
+            case Policy.Tree.Answer(member) => List(s"$indent$result.$member")
+            case Policy.Tree.Match(i, arms) =>
+              val param = policy.parameters(i)
+              val kind  = typeName(param.kind)
+              val lines = arms.flatMap: (labels, child) =>
+                val pattern = labels.map(kind + "." + _).mkString(" | ")
+                val line    = s"$indent  case $pattern =>"
+                child match
+                  case Policy.Tree.Answer(member) => List(s"$line $result.$member")
+                  case _                          => line :: cases(child, indent + "    ")
+              s"$indent${binding(param.name)} match" :: lines
+        List(
+          "",
+          s"  private def ${policyName(policy)}(${params.mkString(", ")}): $result ="
+        ) ++ cases(policy.body, "    ")
 
     def typeName(kind: String): String =
       val local = schema.aliases.getOrElse(
@@ -170,7 +200,7 @@ object ScalaTarget:
       )
 
     def body: List[String] =
-      declarations ++ List(
+      declarations ++ names.policies(handlers) ++ List(
         "",
         "  enum Decision derives CanEqual:",
         "    case Commit(next: State, requests: List[Request])",
@@ -255,7 +285,9 @@ object ScalaTarget:
         slots(i)
       def make(c: Construct): Vector[String] =
         c.args.map(names.expression(_, read))
-      val guard    = tests.map(t => names.condition(t, read, ""))
+      val excluded = rule.unless.map(t => names.condition(t, read, ""))
+      val guard = tests.map(t => names.condition(t, read, "")) ++
+        Option.when(excluded.nonEmpty)(excluded.mkString("!(", " && ", ")"))
       val result   = answer(action, make)
       val bindings = slots.indices.toVector.map(i => if used(i) then slots(i) else "_")
       NativeDispatch.Branch(pattern(bindings), guard, result)

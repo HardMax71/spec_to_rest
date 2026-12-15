@@ -36,8 +36,8 @@ class EditorTest extends CatsEffectSuite:
       result <- Main.execute(List("run", "examples/packing/v2.vow", "--explain"))
       text   <- Samples.read("examples/packing/v2.vow")
     yield
-      assert(result.text.contains("skipped | event.fee == 0.10 = false"), result)
-      assert(result.text.contains("matched | event.fee < 0.10 = true"), result)
+      assert(result.text.contains("skipped\n       no   event.fee == 0.10"), result)
+      assert(result.text.contains("matched\n       yes  event.fee < 0.10"), result)
       val input  = text.replace("units: Units", "units:Units") + "// Keep these  words.\n"
       val output = Format(input).fold(errors => fail(errors.mkString(", ")), identity)
       assert(output.endsWith("// Keep these  words."))

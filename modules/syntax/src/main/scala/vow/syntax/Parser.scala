@@ -52,7 +52,19 @@ object Parser:
     HexFormat.of().formatHex(bytes)
 
   def parse(text: String): Either[List[Problem], Source.File] =
-    decode(text)(_.unit())(read(_, digest(text)))
+    val limit = 96
+    val deeplyNested = text.count(_ == '{') > limit && words(text).iterator.scanLeft(0) {
+      case (depth, "{") => depth + 1
+      case (depth, "}") => depth - 1
+      case (depth, _)   => depth
+    }.exists(_ > limit)
+    if deeplyNested then
+      Left(List(Problem(
+        "V154",
+        Position(1, 1),
+        s"Use at most $limit nested blocks. Split this policy into simpler decisions."
+      )))
+    else decode(text)(_.unit())(read(_, digest(text)))
 
   def library(text: String): Either[List[Problem], Source.Library] =
     decode(text)(_.library()): tree =>
@@ -195,15 +207,15 @@ object Parser:
   private def expected(parser: VowParser): String =
     def readable(token: Int): String =
       token match
-        case Token.EOF        => "the end of the file"
-        case VowParser.NAME   => "a name starting with an uppercase letter"
-        case VowParser.LOCAL  => "a lowercase name"
-        case VowParser.NAT    => "a whole number"
-        case VowParser.FIXED  => "a decimal number"
-        case VowParser.MILLIS => "a time such as 500ms"
-        case VowParser.SYMBOL => "an identifier such as @Blue"
-        case VowParser.OP     => "a comparison such as == or <"
-        case _                => parser.getVocabulary.getDisplayName(token)
+        case Token.EOF                          => "the end of the file"
+        case VowParser.NAME                     => "a name starting with an uppercase letter"
+        case VowParser.LOCAL                    => "a lowercase name"
+        case VowParser.NAT                      => "a whole number"
+        case VowParser.FIXED                    => "a decimal number"
+        case VowParser.MILLIS                   => "a time such as 500ms"
+        case VowParser.SYMBOL | VowParser.EXACT => "an identifier such as \"blue-12\""
+        case VowParser.OP                       => "a comparison such as == or <"
+        case _                                  => parser.getVocabulary.getDisplayName(token)
     val tokens = parser.getExpectedTokens.toArray
     if tokens.length > 5 then
       if tokens.contains(VowParser.LOCAL) && tokens.contains(VowParser.NAT) then
@@ -306,7 +318,14 @@ object Parser:
     val p       = tree.process()
     val content = declarations(tree.header(), tree.declaration().asScala.toList, hash)
     val blocks = p.block().asScala.toList.map: b =>
-      Source.Block(pattern(b.pattern()), b.handler().asScala.toList.map(handler))
+      val single  = b.handler().asScala.toList.map(handler)
+      val grouped = b.decision().asScala.toList.map(group(_, name(p.fallback)))
+      Source.Block(
+        pattern(b.pattern(0)),
+        single,
+        b.pattern().asScala.toList.drop(1).map(pattern),
+        grouped
+      )
     Source.File(
       content.edition,
       content.module,
@@ -319,9 +338,14 @@ object Parser:
       Source.Handler(incoming(p.incoming()), Nil, move(p.move()), None, false),
       blocks,
       name(p.fallback),
-      tree.example().asScala.toList.map(e =>
-        name(e.NAME().getSymbol) -> trace(e.trace(), e.posting().asScala.toList)
-      ),
+      tree.example().asScala.toList.map { e =>
+        val fixtures = e.fixture().asScala.toList.flatMap: declaration =>
+          val term = name(Option(declaration.typeName).getOrElse(declaration.time))
+          declaration.local().asScala.map(n => Source.Fixture(name(n.getStart), term))
+        name(e.NAME().getSymbol) -> trace(e.trace(), e.posting().asScala.toList).copy(fixtures =
+          fixtures
+        )
+      },
       hash,
       content.imports,
       tree.commitment().asScala.toList.map(commitment),
@@ -333,7 +357,15 @@ object Parser:
           name(j.corrector),
           name(j.reverser)
         )
-      )
+      ),
+      p.field().asScala.toList.map(field),
+      tree.policy().asScala.toList.map: rule =>
+        Source.Policy(
+          name(rule.local().getStart),
+          rule.field().asScala.toList.map(field),
+          name(rule.output),
+          selection(rule.selectionTree())
+        )
     )
 
   private def event(ref: VowParser.EventNameContext): Name =
@@ -375,9 +407,18 @@ object Parser:
       )
     )
 
+  private def selection(tree: VowParser.SelectionTreeContext): Source.ChoiceTree =
+    val arms = tree.choiceArm().asScala.toList.map: arm =>
+      val target = Option(arm.selectionTree()).map(selection).toRight(name(arm.answer))
+      arm.members.asScala.toList.map(name) -> target
+    Source.ChoiceTree(name(tree.local().getStart), arms)
+
+  private def field(f: VowParser.FieldContext): (Name, Name) =
+    name(f.local().getStart) -> name(f.NAME().getSymbol)
+
   private def variant(v: VowParser.VariantContext): Source.Variant =
     val fields =
-      v.field().asScala.toList.map(f => name(f.local().getStart) -> name(f.NAME().getSymbol))
+      v.field().asScala.toList.map(field)
     Source.Variant(name(v.NAME().getSymbol), fields)
 
   private def pattern(p: VowParser.PatternContext): Source.Pattern =
@@ -401,6 +442,31 @@ object Parser:
       h.kind.getText == "expect"
     )
 
+  private def group(d: VowParser.DecisionContext, fallback: Name): Source.Decision =
+    val correlation = Option(d.correlation())
+    val eligibility = Option(d.eligibility())
+    val branches = d.arm().asScala.toList.map: arm =>
+      (name(arm.getStart), arm.condition().asScala.toList.map(test), result(arm.result()))
+    val direct = Option(d.direct).toList.map(r => (name(r.getStart), Nil, result(r)))
+    val dispatch = Option(d.dispatch()).map: m =>
+      val answers = m.answerArm().asScala.toList.map: arm =>
+        arm.members.asScala.toList.map(name) -> result(arm.result())
+      Source.Dispatch(
+        name(m.subject.getStart),
+        m.args.asScala.toList.map(n => name(n.getStart)),
+        answers
+      )
+    Source.Decision(
+      incoming(d.incoming()),
+      correlation.toList.flatMap(_.local().asScala.map(x => name(x.getStart))),
+      correlation.flatMap(c => Option(c.reason).map(name)).getOrElse(fallback),
+      eligibility.toList.flatMap(_.condition().asScala.toList.map(test)),
+      eligibility.map(e => name(e.reason)),
+      branches ++ direct,
+      Option(d.other).map(r => name(r.getStart) -> result(r)),
+      dispatch
+    )
+
   private def result(r: VowParser.ResultContext): Source.Action =
     Option(r.move()).fold[Source.Action](Source.Action.Reject(name(r.NAME().getSymbol)))(move)
 
@@ -421,7 +487,9 @@ object Parser:
     val entries = args.map: a =>
       val key = name(a.getStart)
       val item =
-        Option(a.SYMBOL()).map(t => name(t.getSymbol)).orElse(Option(a.atom(0)).map(literal))
+        Option(a.SYMBOL()).orElse(Option(a.EXACT())).map(t => name(t.getSymbol)).orElse(Option(
+          a.atom(0)
+        ).map(literal))
       key -> item.getOrElse(key)
     val formulas = args.flatMap: a =>
       val expr = Option(a.operator).map(op =>

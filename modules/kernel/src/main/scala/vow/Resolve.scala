@@ -5,8 +5,8 @@ import cats.data.ValidatedNec
 import cats.syntax.all.*
 
 object Resolve:
-  private[vow] type Checked[A] = ValidatedNec[Problem, A]
-  private type Environment     = Map[String, (Int, String)]
+  private[vow] type Checked[A]  = ValidatedNec[Problem, A]
+  private[vow] type Environment = Map[String, (Int, String)]
 
   def apply(file: Source.File): Either[List[Problem], Plan] =
     link(file, Map.empty, file.digest)
@@ -22,26 +22,62 @@ object Resolve:
       val key =
         scope.names.get(file.key.text).filter(kind => scope.domains.get(kind).contains(Domain.Key))
           .toValidNec(file.key.error("V105", s"Declare 'key ${file.key.text}' for this process."))
-      (key, variants(file.states, scope.names)).mapN((id, states) =>
-        scope.schema(id, states) -> scope.sources
-      )
-    val resolved = compiled.andThen: (layout, sources) =>
-      val resolver           = new Resolver(layout)
+      val expanded = file.states.map(s => s.copy(fields = file.fixed ++ s.fields))
+      (key, variants(expanded, scope.names)).tupled.andThen: (id, states) =>
+        val schema = scope.schema(id, states)
+        val fields = states.head.fields.take(file.fixed.size).toList
+        val fromStart = file.fixed.traverse_ : (field, _) =>
+          val bound =
+            file.start.input.entries.exists((n, v) => n.text == field.text && v.text == n.text)
+          Validated.condNec(
+            bound,
+            (),
+            field.error(
+              "V144",
+              s"Bind fixed field '${field.text}' by name on ${file.start.input.name.text}."
+            )
+          )
+        (fromStart, Policy.resolve(file.policies, schema, scope.names)).mapN: (_, policies) =>
+          (schema, scope.sources, fields, policies)
+    val resolved = compiled.andThen: (layout, sources, fields, policies) =>
+      val resolver           = new Resolver(layout, file.fixed.map(_._1), policies)
       val first              = resolver.handler(None, file.start)
       val later              = file.blocks.traverse(resolver.block)
       val (journals, traces) = file.examples.partition(_._2.posts.nonEmpty)
       val examples           = traces.traverse((name, trace) => Scenario.resolve(layout, Some(name), trace))
       val commitments = Commitment.resolve(file.commitments, layout).andThen: duties =>
         file.journal.traverse(JournalPolicy.resolve(_, layout, duties)).andThen: policy =>
-          journals.traverse((name, trace) =>
+          val stable = policy.traverse_ : journal =>
+            file.fixed.zip(fields).traverse_ : (decl, field) =>
+              Validated.condNec(
+                field != journal.left && field != journal.total,
+                (),
+                decl._1.error(
+                  "V145",
+                  s"The journal can change '${field.name}'.",
+                  "Remove fixed and keep the field in each state that needs it."
+                )
+              )
+          val histories = journals.traverse((name, trace) =>
             Ledger.resolve(layout, policy, Some(name), trace.posts)
           )
-            .map(histories => (duties, policy, histories))
+          (stable, histories).mapN((_, rows) => (duties, policy, rows))
       (first, later, unique(file.examples.map(_._1)), examples, commitments).mapN:
         (start, rest, _, cases, duties) =>
-          (layout, start :: rest.flatten, cases, sources, duties)
+          (
+            layout,
+            start :: rest.flatten,
+            cases,
+            sources,
+            duties,
+            fields,
+            file.policies.map(p => policies(p.name.text))
+          )
     (version, resolved).mapN {
-      case (v, (layout, rules, scenarios, sources, (duties, journal, histories))) =>
+      case (
+            v,
+            (layout, rules, scenarios, sources, (duties, journal, histories), fields, policies)
+          ) =>
         new Plan(
           file.module,
           v,
@@ -56,7 +92,9 @@ object Resolve:
           Modules.pins(modules),
           duties,
           journal,
-          histories
+          histories,
+          fields,
+          policies
         )
     }.toEither.leftMap(_.toChain.toList)
 
@@ -148,7 +186,23 @@ object Resolve:
       (unique(v.fields.map(_._1)), fields).mapN((_, fs) => Shape(v.name.text, fs.toVector))
     (unique(vs.map(_.name)), vs.traverse(shape)).mapN((_, ss) => ss)
 
-  final private[vow] class Resolver(layout: Schema):
+  final private[vow] class Resolver(
+      private[vow] val layout: Schema,
+      fixed: List[Name] = Nil,
+      private[vow] val policies: Map[String, Policy] = Map.empty
+  ):
+    private def withFixed(pattern: Source.Pattern): Checked[Source.Pattern] =
+      val repeated = pattern.entries.map(_._1).find(n => fixed.exists(_.text == n.text))
+      repeated match
+        case Some(field) =>
+          field.error(
+            "V146",
+            s"'${field.text}' is fixed for the whole case.",
+            "Leave it out of state patterns and moves. It is carried forward automatically."
+          ).invalidNec
+        case None =>
+          pattern.copy(entries = fixed.map(n => n -> n) ++ pattern.entries).validNec
+
     private[vow] def matchFields(
         pattern: Source.Pattern,
         options: List[Shape],
@@ -186,8 +240,22 @@ object Resolve:
         )
 
     def block(b: Source.Block): Checked[List[Rule]] =
-      matchFields(b.state, layout.states, "state").andThen: state =>
-        b.handlers.traverse(handler(Some(state), _))
+      val patterns = b.state :: b.peers
+      val shapes =
+        patterns.traverse(p => withFixed(p).andThen(matchFields(_, layout.states, "state")))
+      (unique(patterns.map(_.name)), shapes).tupled.andThen: (_, rows) =>
+        def signature(row: (Shape, Vector[Name])) =
+          row._1.fields.zip(row._2).map((field, binding) =>
+            (field.name, field.kind, binding.text)
+          ).toSet
+        val compatible = rows.map(signature).distinct.size == 1
+        if !compatible then
+          b.state.name.error("V147", "Shared states must bind the same fields and types.").invalidNec
+        else
+          rows.flatTraverse: row =>
+            val ordinary = b.handlers.traverse(handler(Some(row), _))
+            val grouped  = b.decisions.flatTraverse(d => DecisionRules.resolve(this, row, d))
+            (ordinary, grouped).mapN((a, b) => (a ++ b).sortBy(r => (r.at.line, r.at.column)))
 
     def handler(state: Option[(Shape, Vector[Name])], h: Source.Handler): Checked[Rule] =
       matchFields(h.input, layout.inputs, "source event").andThen: (event, bound) =>
@@ -207,7 +275,7 @@ object Resolve:
             names.map(_.text)
           ))
 
-    private def bind(names: Vector[Name], fields: Vector[Field]): Checked[Environment] =
+    private[vow] def bind(names: Vector[Name], fields: Vector[Field]): Checked[Environment] =
       unique(names.toList).map: _ =>
         names.zip(fields).zipWithIndex.map { case ((n, f), i) =>
           n.text -> (i, f.kind)
@@ -257,16 +325,16 @@ object Resolve:
                   ).invalidNec
         values.map(Construct(shape, _))
 
-    private def action(a: Source.Action, env: Environment): Checked[Action] =
+    private[vow] def action(a: Source.Action, env: Environment): Checked[Action] =
       a match
         case Source.Action.Reject(reason) => Action.Reject(reason.text).validNec
         case Source.Action.Move(state, requests) =>
           (
-            construct(state, layout.states, "state", env),
+            withFixed(state).andThen(construct(_, layout.states, "state", env)),
             requests.traverse(construct(_, layout.requests, "sink request", env))
           ).mapN(Action.Move.apply)
 
-    private def test(t: Source.Test, env: Environment): Checked[Test] =
+    private[vow] def test(t: Source.Test, env: Environment): Checked[Test] =
       val inferred = env.get(t.left.text).orElse(env.get(t.right.text)).map(_._2)
       val op       = Comparison.values.find(_.symbol == t.op.text)
       (inferred, op) match

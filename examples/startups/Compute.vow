@@ -1,0 +1,135 @@
+edition 1
+module Compute.Reservations version 1
+
+key Lease
+key Entry
+type Minutes = Int[1..1000000]
+
+source Broker = Funded(lease: Lease, quota: Minutes) | Cancel
+source Meter = Usage(lease: Lease, left: Minutes) | Exhausted(lease: Lease, left: Minutes)
+             | Closed(lease: Lease, left: Minutes)
+source Provider = Preempted(lease: Lease)
+source Wallet = Restored(lease: Lease, left: Minutes)
+sink Scheduler = Start(lease: Lease, quota: Minutes) | Drain(lease: Lease)
+sink Audit = ReadFinalMeter(lease: Lease) | Close(lease: Lease)
+sink Credits = Return(lease: Lease, left: Minutes)
+
+process ComputeLease by Lease {
+  fixed lease: Lease
+
+  state Running(quota: Minutes, left: Minutes)
+      | Draining(quota: Minutes, left: Minutes)
+      | Used(quota: Minutes, left: Minutes)
+      | Refunding(quota: Minutes, left: Minutes)
+      | Refunded(quota: Minutes, left: Minutes)
+
+  start Broker.Funded(lease, quota) -> Running(quota, left = quota)
+    emit Scheduler.Start(lease, quota)
+
+  in Running(quota, left) {
+    on Meter.Usage(lease as ref, left as balance)
+      when ref == lease
+      and balance < left
+      -> Running(quota, left = balance)
+    on Meter.Exhausted(lease as ref, left as last)
+      when ref == lease
+      and last == left
+      -> Used(quota, left) emit Audit.Close(lease)
+    on Broker.Cancel -> Draining(quota, left) emit Scheduler.Drain(lease)
+    on Provider.Preempted(lease as ref) when ref == lease
+      -> Draining(quota, left) emit Audit.ReadFinalMeter(lease)
+    expect Meter.Usage(lease as ref, left as balance) when balance >= left -> reject InvalidReport
+    expect Meter.Closed(lease as ref, left as balance) -> reject InvalidReport
+  }
+
+  // In-flight usage can still exhaust the reservation before the final close report arrives.
+  in Draining(quota, left) {
+    on Meter.Usage(lease as ref, left as balance)
+      when ref == lease
+      and balance < left
+      -> Draining(quota, left = balance)
+    on Meter.Exhausted(lease as ref, left as last)
+      when ref == lease
+      and last == left
+      -> Used(quota, left) emit Audit.Close(lease)
+    on Meter.Closed(lease as ref, left as balance)
+      when ref == lease
+      and balance == left
+      -> Refunding(quota, left) emit Credits.Return(lease, left)
+    expect Meter.Closed(lease as ref, left as balance)
+      when ref == lease
+      and balance == left
+      -> Refunding(quota, left) emit Credits.Return(lease, left)
+    expect Meter.Exhausted(lease as ref, left as last)
+      when ref == lease
+      and last == left
+      -> Used(quota, left) emit Audit.Close(lease)
+  }
+  in Refunding(quota, left) {
+    on Wallet.Restored(lease as ref, left as credit)
+      when ref == lease
+      and credit == left
+      -> Refunded(quota, left) emit Audit.Close(lease)
+    expect Meter.Closed(lease as ref, left as balance) -> reject InvalidReport
+  }
+  otherwise reject InvalidReport
+}
+
+commitment SupplyMinutes {
+  issue on Broker.Funded
+  keep lease
+  pending Running | Draining
+  partial on Meter.Usage remaining left from quota
+  settle on Meter.Exhausted into Used
+  cancel in Draining on Meter.Closed into Refunding
+    compensate ReturnCredit on Wallet.Restored into Refunded
+}
+
+journal SupplyMinutes by Entry {
+  amend by Broker
+  correct by Meter
+  reverse by Meter
+}
+
+history PreemptedDuringRecount {
+  "open" at 0 Broker.Funded(lease = "L7", quota = 120)
+    -> Running(lease = "L7", quota = 120, left = 120)
+    emit Scheduler.Start(lease = "L7", quota = 120)
+  "first" at 1 Meter.Usage(lease = "L7", left = 90)
+    -> Running(lease = "L7", quota = 120, left = 90)
+  "second" at 2 Meter.Usage(lease = "L7", left = 70)
+    -> Running(lease = "L7", quota = 120, left = 70)
+  "stop" at 3 Provider.Preempted(lease = "L7")
+    -> Draining(lease = "L7", quota = 120, left = 70) emit Audit.ReadFinalMeter(lease = "L7")
+  "old" at 3 Meter.Usage(lease = "L7", left = 66) -> reject StaleRevision
+  "spoof" at 4 correct "first" by Broker to 24 -> reject Unauthorized
+  "correction" at 4 correct "first" by Meter to 24
+    -> Draining(lease = "L7", quota = 120, left = 76)
+  "void" at 5 reverse "second" by Meter -> Draining(lease = "L7", quota = 120, left = 96)
+  "void" at 5 reverse "second" by Meter -> reject Duplicate
+  "tooSmall" at 6 amend by Broker to 20 -> reject InvalidBalance
+  "late" at 6 Meter.Usage(lease = "L7", left = 92)
+    -> Draining(lease = "L7", quota = 120, left = 92)
+  "outdated" at 7 Meter.Closed(lease = "L7", left = 70) -> reject InvalidReport
+  "close" at 7 Meter.Closed(lease = "L7", left = 92)
+    -> Refunding(lease = "L7", quota = 120, left = 92)
+    emit Credits.Return(lease = "L7", left = 92)
+  "mutate" at 8 reverse "first" by Meter -> reject NotPending
+  "wrong" at 8 Wallet.Restored(lease = "L7", left = 120) -> reject InvalidReport
+  "other" at 8 Wallet.Restored(lease = "L9", left = 92) -> reject InvalidReport
+  "credit" at 8 Wallet.Restored(lease = "L7", left = 92)
+    -> Refunded(lease = "L7", quota = 120, left = 92) emit Audit.Close(lease = "L7")
+  "again" at 9 Wallet.Restored(lease = "L7", left = 92) -> reject InvalidReport
+}
+
+history LastBatchWins {
+  "open" at 0 Broker.Funded(lease = "L8", quota = 60)
+    -> Running(lease = "L8", quota = 60, left = 60) emit Scheduler.Start(lease = "L8", quota = 60)
+  "batch" at 1 Meter.Usage(lease = "L8", left = 4) -> Running(lease = "L8", quota = 60, left = 4)
+  "stop" at 2 Broker.Cancel
+    -> Draining(lease = "L8", quota = 60, left = 4) emit Scheduler.Drain(lease = "L8")
+  "final" at 3 Meter.Exhausted(lease = "L8", left = 4)
+    -> Used(lease = "L8", quota = 60, left = 4) emit Audit.Close(lease = "L8")
+  "close" at 4 Meter.Closed(lease = "L8", left = 4) -> reject InvalidReport
+  "credit" at 4 Wallet.Restored(lease = "L8", left = 4) -> reject InvalidReport
+}

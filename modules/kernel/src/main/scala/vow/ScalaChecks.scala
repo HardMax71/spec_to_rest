@@ -46,9 +46,10 @@ object ScalaChecks:
       Right(suite.render(suite.decision, s"$total decision", examples ++ named, helper, checked))
 
   final private[vow] class Suite(plan: Plan, label: String):
-    val decision       = plan.process + "Decision"
-    private val values = mutable.LinkedHashMap.empty[String, String]
-    private val series = mutable.Map.empty[Vector[String], Int]
+    val decision         = plan.process + "Decision"
+    private val values   = mutable.LinkedHashMap.empty[String, String]
+    private val series   = mutable.Map.empty[Vector[String], Int]
+    private val keyNames = mutable.LinkedHashMap.empty[String, Int]
 
     def constants: String =
       values.values.mkString("\n")
@@ -95,9 +96,11 @@ object ScalaChecks:
             else s"""$alias.$t($raw).getOrElse(sys.error("Invalid $kind sample"))"""
           case Scalar.Number(n) => checked(n.toString, n.toString)
           case Scalar.Key(index) =>
-            val key    = keys.lift(index)
-            val suffix = key.fold(index.toString)(s => "key_" + s.drop(1))
-            val raw    = key.getOrElse(source.schema.sampleKey(kind, index))
+            val key = keys.lift(index)
+            val suffix = key.fold(index.toString)(s =>
+              "key_Id" + keyNames.getOrElseUpdate(s, keyNames.size).toString
+            )
+            val raw = key.fold(source.schema.sampleKey(kind, index))(_.stripPrefix("~"))
             checked(suffix, "\"" + raw + "\"")
 
       def record(group: String, data: Record): String =
