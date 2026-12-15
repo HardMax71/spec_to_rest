@@ -1,5 +1,7 @@
 # Building the compiler
 
+Use a branch such as `fix/timeout-diagnostic` and a Conventional Commits title such as `fix: show the failing deadline`. The pull request check validates both. Use a short description of the behavior change and link the relevant issue.
+
 Use JDK 21 and sbt. The project pins Scala 3.6.3 and sbt 1.10.7. Install a GraalVM 21 JDK with `native-image` on the path for the standalone native executable. Set `JAVA_HOME` to that JDK. A JVM-only development run needs no native toolchain.
 
 Use the JVM only for development, compilation and verification. Distributed executables and production deployments must run without a JVM. Keep generated Scala portable and free of Java-specific APIs.

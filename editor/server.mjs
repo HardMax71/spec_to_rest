@@ -117,7 +117,7 @@ async function declarations(doc, allowPrevious = false) {
 server.onCompletion(async ({ textDocument, position }) => {
   const doc = documents.get(textDocument.uri)
   if (!doc) return []
-  const prefix = doc.getText().slice(0, doc.offsetAt(position)).match(/(\w+\.)\w*$/)?.[1]
+  const prefix = doc.getText().slice(0, doc.offsetAt(position)).match(/((?:\w+\.)+)\w*$/)?.[1]
   const words = await declarations(doc, true)
   if (prefix) return words.filter(w => w.label.startsWith(prefix)).map(w => ({ ...w, label: w.label.slice(prefix.length) }))
   return [...words, ...keywords.map(label => ({ label }))]

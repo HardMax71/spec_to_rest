@@ -43,8 +43,10 @@ object Format:
       val start                = if item == "}" then depth - 1 else depth
       val newline = t.getLine > line || (item == "}" && prior != "{") ||
         (prior == "{" && item != "}" && t.getType != VowLexer.COMMENT)
-      val compact = tightBefore(item) || tightAfter(prior) || (item == "[" && types(prior)) ||
-        (item == "(" && prior.headOption.exists(_.isUpper)) || (prior == "{" && item == "}")
+      val index = prior == "finished" || prior == "deadlock" || prior.headOption.exists(_.isUpper)
+      val compact =
+        tightBefore(item) || tightAfter(prior) || (item == "[" && (types(prior) || index)) ||
+          (item == "(" && prior.headOption.exists(_.isUpper)) || (prior == "{" && item == "}")
       if newline then
         val extra = if continued(item) then 1 else 0
         if line > 0 then

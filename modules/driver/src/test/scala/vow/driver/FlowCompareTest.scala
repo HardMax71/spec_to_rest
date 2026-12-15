@@ -29,7 +29,7 @@ class FlowCompareTest extends CatsEffectSuite:
   test("a prefix of the reachable pairs cannot establish agreement"):
     Main.execute(List("diff", base, revised, "--budget", "6")).map: result =>
       assertEquals(result.status, 3, result)
-      assert(!result.text.contains("PRESERVED"))
+      assert(!result.text.contains("PRESERVED"), result)
 
   test("flow comparisons have no migration parameter"):
     Main.execute(List("diff", base, revised, "--migration", "x")).map(_.status).assertEquals(2)

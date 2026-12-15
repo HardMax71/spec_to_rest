@@ -152,7 +152,7 @@ class TimelineTest extends CatsEffectSuite:
         assertEquals(result.status, 1, result)
         assert(result.text.contains("at=9223372036854775806ms"), result)
 
-  test("a pinned time inside the range keeps both adjacent boundaries available"):
+  test("a receipt at 500ms exposes a counterexample at the next millisecond"):
     Samples.scratch.use: folder =>
       val offers = flow.replace("accept Task.Desk.End", "offer Task.Desk.End(now=500ms)")
       for

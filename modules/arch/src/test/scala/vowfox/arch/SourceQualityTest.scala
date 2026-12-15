@@ -64,13 +64,17 @@ class SourceQualityTest extends CatsEffectSuite:
         SourceQuality.findings(Vector(left, right)).size
       .assertEquals(expected)
 
-  test("small bodies are excluded and a body never matches itself or a nested part"):
+  test("duplicate blocks immediately below and above the 75 token minimum"):
     IO:
-      // Seventeen bindings give 72 tokens, just below the 75-token minimum.
-      val small  = method("first", 0, 17)
+      def copies(count: Int): Int =
+        inspect(method("first", 0, count) + method("second", 0, count)).size
+      assertEquals((copies(17), copies(18)), (0, 1))
+
+  test("a body never matches itself or a nested part"):
+    IO:
       val nested = s"def outer: Int = {\n${method("inner", 0)}  inner\n}\n"
-      (inspect(small + small.replace("first", "second")).size, inspect(nested).size)
-    .assertEquals((0, 0))
+      inspect(nested).size
+    .assertEquals(0)
 
   test("block expressions count even without a surrounding method"):
     IO:

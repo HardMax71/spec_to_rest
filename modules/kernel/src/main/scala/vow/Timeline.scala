@@ -108,7 +108,7 @@ final private[vow] class Timeline private (
           )
         then
           val ids    = partition(rows.map(_.key))
-          val answer = if graph.remaining < cost then None else shortcut(graph, ids)
+          val answer = if left < cost then None else shortcut(graph.copy(remaining = left), ids)
           answer match
             case Some(result) => Left(result)
             case None if left < cost =>

@@ -106,4 +106,8 @@ class MathTest extends CatsEffectSuite:
     IO:
       val value  = "if n == 7 then 0 else n"
       val result = accept(upgrade(value, value))
-      assert(result.converter.nonEmpty, result.report)
+      val code   = result.converter.getOrElse(fail(result.report.render)).source
+      assert(
+        code.contains("if saved.n == 7 then Current.Count(0) else Current.Count(saved.n)"),
+        code
+      )

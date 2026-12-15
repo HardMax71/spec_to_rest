@@ -22,7 +22,7 @@ export async function transact(store, compiler, flow, id, operation, args) {
     if (input) await writeFile(path, input)
     const { stdout } = await execute(compiler, [
       operation, flow, path, "--case", id, "--propose", proposal, ...args,
-    ])
+    ], { maxBuffer: 8 * 1024 * 1024 })
     if (!stdout.startsWith("PROPOSAL ")) return { status: "unchanged", output: stdout }
 
     const bytes = await readFile(proposal)

@@ -18,6 +18,8 @@ ThisBuild / scalacOptions ++= Seq(
 
 ThisBuild / semanticdbEnabled := true
 
+ThisBuild / scalacOptions ++= (if (sys.env.contains("CI")) Seq("-Werror") else Nil)
+
 ThisBuild / scalafixDependencies ++= Seq(
   "org.typelevel" %% "typelevel-scalafix-cats-effect" % "0.5.0",
   "org.typelevel" %% "typelevel-scalafix-cats"        % "0.5.0"
@@ -75,11 +77,10 @@ lazy val kernel = (project in file("modules/kernel"))
       val output = (Compile / sourceManaged).value / "vow" / "JournalSource.scala"
       val rules  = IO.read(source).stripPrefix("package vow").trim.replace("\r\n", "\n")
       val quotes = "\"" * 3
-      IO.write(
-        output,
+      val content =
         "package vow\nprivate[vow] object JournalSource {\n  val code = " +
           quotes + rules + quotes + "\n}\n"
-      )
+      if (!output.exists || IO.read(output) != content) IO.write(output, content)
       Seq(output)
     }.taskValue
   )

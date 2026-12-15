@@ -49,7 +49,7 @@ class ChangeTest extends CatsEffectSuite:
   private def compare(original: Verify.Checked, edit: Source.File): Result =
     Resolve(edit).flatMap(Verify(_)) match
       case Left(problems) =>
-        assertEquals(problems.map(_.code), List("V201"))
+        assertEquals(problems.map(_.code), List("V201"), edit.module.text)
         Result.Unhandled
       case Right(candidate) =>
         val diff =

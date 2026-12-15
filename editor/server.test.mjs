@@ -77,6 +77,12 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   const linkedPosition = { line: wiring.split("\n").findIndex(line => line.includes("Sale.Desk.Submit")), character: 15 }
   const input = await client.sendRequest("textDocument/hover", { textDocument: { uri: flow.href }, position: linkedPosition })
   assert.match(input.contents.value, /Sale.Desk.Submit.*Order/)
+  const line = linkedPosition.line
+  const character = wiring.split("\n")[line].indexOf("Sale.Desk.Submit") + "Sale.Desk.".length
+  const qualified = await client.sendRequest("textDocument/completion", {
+    textDocument: { uri: flow.href }, position: { line, character }
+  })
+  assert.deepEqual(qualified.map(item => item.label), ["Submit"])
   assert.equal(await readFile(flow, "utf8"), wiring)
   await client.sendRequest("shutdown")
   await client.sendNotification("exit")

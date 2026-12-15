@@ -219,6 +219,8 @@ Choices, optionals and bounded sequences are enumerated. Integer and decimal lit
 
 ### Ordered timestamps across events
 
+Input refinement and final graph exploration each have their own `--budget` allowance. Refinement charges each pass against the amount left from the previous pass. If no proof fits, the result stays unresolved.
+
 Suppose an appointment starts after admission. The rule `now >= at` always permits a start. With `now > at`, admitting someone at `9223372036854775807ms` leaves no legal start time. A few small timestamps would give the wrong explanation for this deadlock.
 
 For equality alone, timestamps work like keys. For order within one event, ranks suffice. When a later event can compare a new time with a saved one, [Timeline](modules/kernel/src/main/scala/vow/Timeline.scala) keeps every fixed offer time and divides the range at those points. It shortens long intervals while tracking how many milliseconds are available before, between and after saved times.
@@ -338,6 +340,8 @@ isabelle build -j 1 -o threads=2 -D "$check"
 The theory includes the source digest, case count, successor lists, state labels and normalized formula. Review these inputs. The proof covers the exported model and formula, including cycles. It assumes the source was translated correctly and does not establish that the environment supplies any particular receipt.
 
 ### Host commits
+
+The retry theorem only checks that reusing a token leaves state and queued work unchanged. A host must also retain the accepted input to distinguish a retry from conflicting use of the same token.
 
 The [generated flow](FLOWS.md#embed-a-flow-in-your-application) evaluates one case. Suppose a room has four seats and three are occupied, including one seat held by the current case. That case can change its reservation to two seats. The new total is `3 - 1 + 2 = 4`. Two cases making that change from the same observation could overbook the room.
 

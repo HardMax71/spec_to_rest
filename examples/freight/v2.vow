@@ -30,6 +30,8 @@ process Quote by Job {
 
     expect Desk.Approve(revision as approved) when approved != revision
       -> reject NotApplicable
+    expect Desk.Approve(revision as approved) when approved == revision and places > 1
+      -> reject NotApplicable
   }
 
   in Waiting(places, cents, revision) {

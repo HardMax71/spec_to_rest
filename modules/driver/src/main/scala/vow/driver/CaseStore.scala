@@ -50,7 +50,9 @@ private[driver] object CaseStore:
         val dest  = Path.of(output).toAbsolutePath.normalize()
         List(input, dest).distinct.sortBy(_.toString).traverse(exclusive).use: _ =>
           IO.blocking:
-            if Files.exists(dest, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(input) then
+            if Files.exists(dest, LinkOption.NOFOLLOW_LINKS) ||
+              !Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)
+            then
               Left(CaseLog.invalid("Use a regular input and a new output file."))
             else
               Pool.upgrade(original, target, Files.readString(input), budget, output)
@@ -72,11 +74,13 @@ private[driver] object CaseStore:
         val path = Path.of(store).toAbsolutePath.normalize()
         exclusive(path).use: _ =>
           IO.blocking:
-            if Files.isSymbolicLink(path) then Left(CaseLog.invalid("Refusing a symbolic link."))
+            val exists = !Files.notExists(path, LinkOption.NOFOLLOW_LINKS)
+            if exists && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) then
+              Left(CaseLog.invalid(
+                "Use a regular case file. Refusing a symbolic link or special file."
+              ))
             else
-              val saved = Option.unless(Files.notExists(path, LinkOption.NOFOLLOW_LINKS))(
-                Files.readString(path)
-              )
+              val saved = Option.when(exists)(Files.readString(path))
               Pool.perform(file, saved, budget, id, command, System.currentTimeMillis()).map(
                 saved -> _
               )

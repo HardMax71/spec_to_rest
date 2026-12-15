@@ -2,6 +2,7 @@
   "name": "vow-language-server",
   "version": "0.1.0",
   "private": true,
+  "engines": { "node": ">=20" },
   "type": "module",
   "bin": {
     "vow-lsp": "./server.mjs"

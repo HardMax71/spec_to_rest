@@ -13,7 +13,7 @@ Use a native bundle for your operating system and processor. The release workflo
 For example, with the Linux x86-64 files in the current directory, verify the download before unpacking it.
 
 ```sh
-shasum -a 256 -c vow-linux-x86_64.tar.gz.sha256 &&
+sha256sum -c vow-linux-x86_64.tar.gz.sha256 &&
   mkdir vow-bundle &&
   tar -xzf vow-linux-x86_64.tar.gz -C vow-bundle &&
   cd vow-bundle &&

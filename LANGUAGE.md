@@ -299,10 +299,9 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow check file.vow` | Check process rules and expectations, resolve a library or verify a flow for all inputs and every finite pool. A history or migration on its own gets a syntax check. Use `run` or `diff --migration` for the full check. |
 | `vow verify file.vow PROPERTY [--cases N] [--all-inputs] [--proof]` | Check a [temporal property](FLOWS.md#check-a-property-over-time) for a fixed number of cases. False properties return status 1. |
 | `vow explore file.vow [--cases N] [--all-inputs] [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a complete graph. Replace `--cases N` with [`--any-cases`](FLOWS.md#check-every-finite-batch-size) to check every finite pool. |
-| `vow diff old.vow new.vow [--all-inputs]` | Compare all reachable pairs of states for the same inputs. A difference returns status 1. |
+| `vow diff old.vow new.vow [--all-inputs]` | For processes, compare schemas and show representative changes for compatible states. For flows, compare reachable state pairs and return status 1 on a difference. Use `--all-inputs` for open flows. |
 | `vow upgrade old.vow new.vow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
 | `vow run file.vow [events.vow] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |
-| `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.vow` | Check that translating old cases preserves each decision. |
 | `vow emit-migration old.vow new.vow [--reconcile] [-o directory]` | Derive a [flow converter](FLOWS.md#convert-cases-in-your-application) from both flows. |
 | `vow emit-migration old.vow new.vow file.vow [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |

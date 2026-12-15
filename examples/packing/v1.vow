@@ -27,3 +27,9 @@ expect WithLabel {
     -> Ready(units = 4) emit Work.Prepare(label = [Gift], steps = [Print, Wrap])
   Meter.Read(fee = 0.09) -> Billed(fee = 0.10) emit Ledger.Charge(fee = 0.10)
 }
+
+expect AtLimits {
+  Desk.Open(units = 3, label = [], steps = [])
+    -> Ready(units = 3) emit Work.Prepare(label = [], steps = [])
+  Meter.Read(fee = 0.10) -> reject Limit
+}

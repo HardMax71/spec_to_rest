@@ -74,7 +74,7 @@ jobs:
               awk '/Vow_Check_[0-9]+[.]thy$/ {sub(/^.*\//, "", $2); sub(/[.]thy$/, "", $2); print "  " $2}' >> target/certificate/ROOT
             ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
             ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > target/certificate/Vow_Temporal.thy
-            docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
+            docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
           done
       - name: Check editor protocol with the native compiler
         run: |
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
+      - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
 
   coverage:
     runs-on: ubuntu-24.04

@@ -325,6 +325,8 @@ Use a consistent clock. Claim tokens increase within a case and identify deliver
 
 The example below uses Node.js 20 or later and the native `vow` executable. It uses built-in modules, so you can skip npm. The worker runs the same CLI commands you tried locally. A host in any language can follow the four steps below. Scala applications can also call the [generated decisions](#embed-a-flow-in-your-application) directly.
 
+The worker limits each output stream to 8 MiB. If the command exceeds that limit, the worker discards the proposal before it can commit. For larger responses, stream the result in your own adapter.
+
 The file-based worker illustrates one possible protocol. It replaces a whole snapshot, including its history, on each update. For per-case storage use the [generated transition](#embed-a-flow-in-your-application). To try the snapshot example, keep the authoritative bytes in a store that supports conditional writes. The [example worker](examples/workers/transaction.mjs) accepts a host-provided `read` and `compareAndSwap`. Its [network test](examples/workers/transaction.test.mjs) races two isolated workers against a temporary store.
 
 1. Read the current bytes and their version together. Copy them unchanged to a private local file. For a new pool, leave the input path absent.

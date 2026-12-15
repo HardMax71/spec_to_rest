@@ -87,6 +87,7 @@ class FlowTest extends CatsEffectSuite:
   ).foreach: (input, extra, result) =>
     test(s"wire $input"):
       inspect(s"link One.Next.Try -> $input offer One.Desk.Start $extra", sending).map: response =>
+        assertEquals(response.status, if result == "TERMINATES" then 0 else 1, response)
         assert(response.text.contains(result), response)
 
   test("a rejected link aborts the whole delivery"):
@@ -152,11 +153,12 @@ class FlowTest extends CatsEffectSuite:
 
   test("flow build never publishes an unresolved result"):
     Samples.scratch.use: directory =>
-      Main.execute(List("build", checkout, "--budget", "1", "--out", directory.toString)).flatMap:
+      Main.execute(List("build", instalments, "--budget", "32", "--out", directory.toString)).flatMap:
         result =>
           IO.blocking:
             assertEquals(result.status, 3, result)
-            assert(!Files.exists(directory.resolve("CheckoutFlow.scala")))
+            assert(result.text.contains("V403 Temporal analysis"), result)
+            assertEquals(directory.toFile.list().toList, Nil)
 
   test("a protected participant keeps its behavior through formatting without losing provenance"):
     Samples.scratch.use: directory =>

@@ -25,6 +25,12 @@ class EditorTest extends CatsEffectSuite:
         )
         assertEquals(Format(first + "\n"), Right(first), path)
 
+  test("case indices stay attached to their predicates"):
+    Samples.read("examples/checkout/instalments.vow").map: source =>
+      val result =
+        Format(source.replace("Waiting[", "Waiting [")).fold(e => fail(e.toString), identity)
+      assert(result.contains("Deposit.Waiting[1]") && result.contains("Balance.Waiting[1]"), result)
+
   test("formatting keeps comments and guarded replay explains every choice"):
     for
       result <- Main.execute(List("run", "examples/packing/v2.vow", "--explain"))

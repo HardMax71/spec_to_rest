@@ -103,6 +103,22 @@ class StoreTest extends CatsEffectSuite:
         current  <- run(file, "pending")
       yield check(current, "revision 1 | 2 requests | 0 timers")
 
+  test("normal reads and upgrades reject a directory before reading the case log"):
+    Samples.scratch.use: dir =>
+      val dest = dir.resolve("next")
+      for
+        path <- IO.blocking(Files.createDirectory(dir.resolve("existing")))
+        read <- run(path, "pending")
+        upgrade <-
+          Main.execute(List("upgrade", source, source, path.toString, "--out", dest.toString))
+        created <- IO.blocking(Files.exists(dest))
+      yield
+        List(read, upgrade).foreach: response =>
+          assertEquals(response.status, 1, response)
+          check(response, "V410")
+          check(response, "regular")
+        assert(!created)
+
   List("unrelated file", "vow-case 1 stale", "truncate", "corrupt").foreach: mode =>
     test(s"refuse $mode"):
       opened: file =>
@@ -117,6 +133,7 @@ class StoreTest extends CatsEffectSuite:
           after <- Samples.read(file.toString)
         yield
           assertEquals(error.status, 1, error)
+          if mode == "truncate" then check(error, "checksum or replay mismatch")
           assertEquals(after, damaged)
 
   test("split and merge internal work without redelivering accepted requests"):

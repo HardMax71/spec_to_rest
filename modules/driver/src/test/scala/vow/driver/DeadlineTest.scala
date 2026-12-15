@@ -147,7 +147,9 @@ class DeadlineTest extends CatsEffectSuite:
         val errors =
           Samples.check(source.replace(original, replacement)).swap.getOrElse(fail(label))
         assert(
-          errors.exists(p => p.code == "V210" && p.hint.contains(hint) && p.message.contains("ms")),
+          errors.exists(p =>
+            p.code == "V210" && p.hint.contains(hint) && p.message.matches(".*[0-9]+ms.*")
+          ),
           errors
         )
 

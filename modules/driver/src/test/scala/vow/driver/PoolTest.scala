@@ -104,7 +104,8 @@ class PoolTest extends CatsEffectSuite:
         )
         assert(b.text.startsWith(s"PROPOSAL ${Parser.digest(before)} ${Parser.digest(other)}\n"), b)
         assert(occupied.text.startsWith("V411"), occupied)
-        assertNotEquals(collision.status, 0)
+        assertEquals(collision.status, 1, collision)
+        assert(collision.text.contains("V410 Use a fresh proposal path"), collision)
 
   test("reject missing case, invalid identifier, changed owner and excess work"):
     pair: path =>

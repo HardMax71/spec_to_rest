@@ -43,12 +43,15 @@ private[vow] object Requirements:
       section("External requests", outputs) ++ delivery.toList
     lines.mkString("\n")
 
+  private def signature(request: Shape): String =
+    request.name + request.fields.map(f => s"${f.name}: ${f.kind}").mkString("(", ", ", ")")
+
   def process(plan: Plan): String =
     render(
       s"${plan.module.text} v${plan.version}",
       Nil,
       duties(plan),
-      plan.schema.requests.map(_.name)
+      plan.schema.requests.map(signature)
     )
 
   private def obligations(model: Flow): List[String] =
@@ -62,7 +65,7 @@ private[vow] object Requirements:
   def flow(model: Flow): String =
     val external = model.actors.toList.flatMap: (id, actor) =>
       actor.plan.schema.requests.filterNot(s => model.links.contains(id -> s)).map(s =>
-        s"$id.${s.name}"
+        s"$id.${signature(s)}"
       )
     (render(model.name.text, capacities(model), obligations(model), external) :: model.assertions.map(
       _.text
@@ -73,9 +76,7 @@ private[vow] object Requirements:
 
   def review(old: Plan, fresh: Plan): List[String] =
     def responsibilities(plan: Plan): List[String] =
-      duties(plan) ++ plan.schema.requests.map(s =>
-        "deliver " + s.name + s.fields.map(f => s"${f.name}: ${f.kind}").mkString("(", ", ", ")")
-      )
+      duties(plan) ++ plan.schema.requests.map(s => "deliver " + signature(s))
     val delta = changes(responsibilities(old), responsibilities(fresh))
     if delta.isEmpty then Nil else "REVIEW | Host requirements changed." :: delta
 
