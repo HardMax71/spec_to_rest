@@ -111,3 +111,29 @@ class HostTest extends CatsEffectSuite:
         assertEquals(result.status, 0, result)
         Samples.read(dir.resolve("Vow_Population.thy").toString).map: proof =>
           assert(proof.contains("theory Vow_Population"), proof.take(200))
+
+  test("require explicit reconciliation when a converter changes capacity"):
+    Samples.scratch.use: folder =>
+      val previous = folder.resolve("old.vow")
+      val current  = folder.resolve("new.vow")
+      val args     = List("emit-migration", previous.toString, current.toString, "-o", folder.toString)
+      for
+        _ <- IO.blocking:
+               val _ = Files.writeString(folder.resolve("Task.vow"), task)
+               val _ = Files.writeString(previous, spec(limit.replace("1", "3")))
+               Files.writeString(current, spec(limit))
+        refused   <- Main.execute(args)
+        revised   <- Main.execute(args :+ "--reconcile")
+        generated <- Samples.read(folder.resolve("WorkFlowMigration.scala").toString)
+        _         <- IO.blocking(Files.writeString(current, spec(limit).replace("offer Task.Desk.End", "")))
+        broken    <- Main.execute(args :+ "--reconcile")
+        _ <-
+          Samples.read(folder.resolve("WorkFlowMigration.scala").toString).assertEquals(generated)
+      yield
+        assertEquals(refused.status, 1, refused)
+        assert(refused.text.contains("V409"))
+        assertEquals(revised.status, 0, revised)
+        assert(revised.text.contains("RECONCILE") && !revised.text.contains("PRESERVED"))
+        assert(generated.contains("requiresReconciliation: Boolean = true"))
+        assertEquals(broken.status, 1, broken)
+        assert(broken.text.contains("V406"))

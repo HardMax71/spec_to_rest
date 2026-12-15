@@ -112,8 +112,14 @@ object Main extends IOApp:
       }
       val migrate =
         Opts.subcommand("emit-migration", "Generate a verified Scala 3 converter and its tests.") {
-          (old, current, budget, Opts.argument[String]("mapping.vow"), output).mapN:
-            (a, b, limit, file, folder) => Driver.migrate(a, b, limit, file, Some(folder))
+          (
+            old,
+            current,
+            budget,
+            Opts.argument[String]("mapping.vow").orNone,
+            output,
+            Opts.flag("reconcile", "Recheck resource totals at a coordinated flow cutover.").orFalse
+          ).mapN(Driver.converter)
         }
       val build = Opts.subcommand("build", "Generate a Scala 3 decision or flow and its tests.") {
         (source, budget, output, artifact).mapN(Driver.build)

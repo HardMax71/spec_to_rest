@@ -332,6 +332,29 @@ The new case contains the additional audit record. It retains the original event
 
 You can split or combine internal participants in one case this way. The check covers this particular history. It cannot combine two customers' logs or authorize a change to an external agreement. Use [process migrations](LANGUAGE.md#migrations) for a typed conversion of all old records.
 
+## Convert cases in your application
+
+Suppose an auditor needs a record of every paid order. Checkout now passes the payment receipt through a new participant. Old orders can already be paid, have items reserved, or both. Build the new flow and ask for a converter.
+
+```sh
+old=examples/checkout/shop.vow
+new=examples/checkout/record.vow
+./vow build "$new" --out out
+./vow emit-migration "$old" "$new" --out out
+```
+
+Compile `CheckoutFlowMigration.scala` and `CheckoutFlowMigrationChecks.scala` with `CheckoutFlow.scala`. Run `CheckoutFlowMigrationChecks.verify()`. The converter contains the prior types under `Previous`. Verify that the deployment you are reading matches `fromHash`. The converter checks the destination against `toHash`.
+
+For closed flows with up to 256 reachable state pairs, `state(saved)` returns a new state when the old state identifies exactly one reachable destination. Two different histories can leave the same old record and different audit records. In that case the answer is `None`. Open inputs and larger comparisons always use replay. The limit controls the size of the generated table. The compiler still checks the entire relation within the analysis budget.
+
+Use `replay(saved, accepted)` with the complete accepted event history in order. It runs both flows, checks the work they would issue and checks the old final state against the supplied snapshot. It returns the new state without delivering work. A snapshot alone cannot authenticate its history. Preserve command identities and revisions. Convert queued inputs with `event` and outstanding work with `request`. Keep delivery identities and acknowledgements. Stop if a conversion returns `None`.
+
+### Change a shared limit
+
+Lowering a limit from three to one may leave two active reservations. Ordinary comparison and conversion reject this change. Pass `--reconcile` to `emit-migration` to check the other behavior separately. An explicit `RECONCILE` result requires a coordinated cutover.
+
+Fence old writers. Convert every active case sharing the resource and call `reconcile` with a stream of the converted states, once per case. It returns the new totals or `None` if a limit is exceeded. Resolve excess reservations before retrying. Commit the totals and switch writers to the new model together. The host must supply a consistent and complete view, including every relevant tenant or partition. The converter reads no storage.
+
 ## What survives failure
 
 One post drains internal links in first-in, first-out order. A failed link, a forbidden state or budget exhaustion leaves the whole step uncommitted. A successful step saves its event and the information needed to reconstruct the pending requests in one file. The runtime uses a sibling lock file, a flushed temporary file, an atomic replacement and a directory flush. Use a local filesystem supporting these operations. Retry ambiguous failures with the same input ID and revision.

@@ -13,7 +13,8 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
 
   def emit(testsOnly: Boolean, budget: Int): List[Module] =
     val checks = new FlowChecks(flow, name, digest).emit(budget)
-    if testsOnly then List(checks) else List(Module(name + ".scala", code), checks)
+    if testsOnly then List(checks)
+    else List(Module(name + ".scala", "package vow.generated.flows\n\n" + definition(name)), checks)
 
   private def call(shape: Shape, args: Vector[String]): String =
     tag(shape) + (if args.isEmpty then "" else args.mkString("(", ", ", ")"))
@@ -104,7 +105,7 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
       val rows = selected.map(id => s"    case ${prefix}_$id(value: P_$id.$group)")
       (s"  enum $group derives CanEqual:" :: rows).mkString("\n")
 
-  private def code: String =
+  def definition(objectName: String): String =
     val parts  = actors.map(participant).mkString("\n\n")
     val fields = ids.map(id => s"s_$id: Option[P_$id.State] = None").mkString(",\n      ")
     val senders = actors.collect:
@@ -128,9 +129,7 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
         ).mkString(" + ")
       s"""Resource("${c.name}", ${c.size}, ${count("before")}, ${count("after")})"""
     val guards = resources.mkString("List(", ",\n      ", ")")
-    s"""package vow.generated.flows
-       |
-       |object $name:
+    s"""object $objectName:
        |  val model: String = "$digest"
        |
        |$parts
@@ -175,7 +174,7 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
        |  private def forbidden(state: State): Boolean =
        |    $forbidden
        |
-       |  private def allowed(input: Event): Boolean =
+       |  def allows(input: Event): Boolean =
        |    input match
        |$admission
        |
@@ -210,6 +209,6 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
        |              val (linked, external) = routed.partitionMap(identity)
        |              deliver(next, rest.enqueueAll(linked), external.reverse ::: work, left - 1)
        |
-       |    if !allowed(input) then Left(Failure.OutsideFlow)
+       |    if !allows(input) then Left(Failure.OutsideFlow)
        |    else deliver(previous, Queue(input), Nil, budget)
        |""".stripMargin

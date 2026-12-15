@@ -246,8 +246,12 @@ final private[vow] class Flow private (
   def exceeded(states: Iterable[State]): Option[Flow.Capacity] =
     capacities.find(c => states.iterator.map(s => c.usage(s).toLong).sum > c.size.toLong)
 
-  private[vow] def evidence(state: State, labels: Vector[String]): List[String] =
-    val usage = capacities.map(c => s"capacity ${c.name}=${c.usage(state)}")
+  private[vow] def evidence(
+      state: State,
+      labels: Vector[String],
+      resources: Boolean = true
+  ): List[String] =
+    val usage = capacities.filter(_ => resources).map(c => s"capacity ${c.name}=${c.usage(state)}")
     usage ++ actors.keys.toList.sorted.flatMap: id =>
       val plan = actors(id).plan
       Option.when(plan.commitments.nonEmpty)(state.get(id).map(s => render(Message(id, s), labels))).flatten

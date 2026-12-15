@@ -47,6 +47,10 @@ object FlowApi:
                 C.Result.Accepted
 
   def main(args: Array[String]): Unit =
+    vow.generated.flows.CheckoutFlowMigrationChecks.verify()
+    vow.generated.flows.PaymentsFlowMigrationChecks.verify()
+    vow.generated.flows.PrintBatchFlowMigrationChecks.verify()
+    vow.generated.flows.VisitsFlowMigrationChecks.verify()
     vow.generated.flows.HistoryFlowChecks.verify()
     vow.generated.flows.VisitsFlowChecks.verify()
     vow.generated.flows.PaymentsFlowChecks.verify()

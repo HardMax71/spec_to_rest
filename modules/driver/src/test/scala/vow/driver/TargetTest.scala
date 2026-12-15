@@ -382,18 +382,38 @@ class TargetTest extends CatsEffectSuite:
             val failure = onJvm(folder, s"vow.generated.Test.Order.$suite", expectFailure = true)
             assert(failure.contains("Decision source changed"), failure)
 
-  private def flows(folder: Path): IO[List[String]] =
+  private def flowUpgrades(folder: Path): IO[List[String]] =
     List(
-      "archive/history",
-      "appointments/room",
-      "checkout/payments",
-      "checkout/record",
-      "studio/batch"
-    )
-      .flatTraverse: path =>
-        Main.execute(List("build", s"examples/$path.vow", "--out", folder.toString)).map: result =>
-          assertEquals(result.status, 0, result)
-          result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
+      "checkout/shop"     -> "checkout/record",
+      "checkout/payments" -> "checkout/payments",
+      "studio/batch"      -> "studio/batch",
+      "appointments/room" -> "appointments/room"
+    ).flatTraverse: (a, b) =>
+      Main.execute(List(
+        "emit-migration",
+        s"examples/$a.vow",
+        s"examples/$b.vow",
+        "--out",
+        folder.toString
+      )).map: result =>
+        assertEquals(result.status, 0, result)
+        result.text.linesIterator.collect { case s"BUILT $file" => file }.toList
+
+  private def flows(folder: Path): IO[List[String]] =
+    flowUpgrades(folder).flatMap: migrations =>
+      List(
+        "archive/history",
+        "appointments/room",
+        "checkout/payments",
+        "checkout/record",
+        "studio/batch"
+      )
+        .flatTraverse: path =>
+          Main.execute(List("build", s"examples/$path.vow", "--out", folder.toString)).map:
+            result =>
+              assertEquals(result.status, 0, result)
+              result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
+        .map(_ ++ migrations)
 
   test("compile checked decisions and run the test applications"):
     Samples.scratch.use: folder =>

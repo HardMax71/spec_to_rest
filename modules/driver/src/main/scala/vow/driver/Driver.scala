@@ -5,12 +5,14 @@ import cats.effect.Resource
 import cats.syntax.all.*
 import vow.Compare
 import vow.DecisionProof
+import vow.FlowCompare
 import vow.Inspect
 import vow.Migration
 import vow.Problem
 import vow.Requirements
 import vow.ScalaChecks
 import vow.ScalaFlow
+import vow.ScalaFlowMigration
 import vow.ScalaTarget
 import vow.Scenario
 import vow.Verify
@@ -204,7 +206,7 @@ object Driver:
           FlowFile.compare(left, right, budget, all)
         case (Parser.Kind.Process, Parser.Kind.Process) if !all =>
           mapping.fold(diff(left, right, budget))(file =>
-            migrate(previous, current, budget, file, None)
+            migrate(left, right, budget, file, None)
           )
         case _ => IO.pure(Response(
             2,
@@ -223,14 +225,66 @@ object Driver:
         yield Response(if report.broken then 1 else 0, report.render)
       compared.merge
 
-  def migrate(
+  def converter(
       previous: String,
       current: String,
+      budget: Int,
+      path: Option[String],
+      output: String,
+      reconcile: Boolean
+  ): IO[Response] =
+    (read(previous), read(current)).parTupled.flatMap: (a, b) =>
+      (Parser.kind(a.text), Parser.kind(b.text), path) match
+        case (Parser.Kind.Process, Parser.Kind.Process, Some(mapping)) if !reconcile =>
+          migrate(a, b, budget, mapping, Some(output))
+        case (Parser.Kind.Flow, Parser.Kind.Flow, None) =>
+          (
+            FlowFile.open(previous, budget, Some(a.text)),
+            FlowFile.open(current, budget, Some(b.text))
+          ).tupled.flatMap:
+            case (Left(problem), _) => IO.pure(problem)
+            case (_, Left(problem)) => IO.pure(problem)
+            case (Right(old), Right(fresh)) =>
+              val completion = fresh.completion(budget)
+              if completion.status != 0 then IO.pure(completion)
+              else
+                val change = Requirements.change(old.flow, fresh.flow)
+                FlowCompare.migration(
+                  old.flow,
+                  fresh.flow,
+                  budget,
+                  all = true,
+                  reconcile = reconcile && change.nonEmpty
+                ) match
+                  case Left(error) => IO.pure(Response(error.status, error.text))
+                  case Right((result, relation)) =>
+                    val generated = new ScalaFlowMigration(
+                      old.flow,
+                      relation,
+                      old.digest,
+                      fresh.digest,
+                      budget,
+                      change.nonEmpty
+                    )
+                    val report = change.fold(result.text)(text => "RECONCILE | " + text)
+                    publish(output, generated.files, "BUILT", List(report, generated.scope))
+        case _ => IO.pure(Response(
+            2,
+            "Use two flows or two processes followed by a migration. Only flows accept --reconcile."
+          ))
+
+  private def migrate(
+      previous: Input,
+      current: Input,
       budget: Int,
       path: String,
       destination: Option[String]
   ): IO[Response] =
-    (open(previous), open(current), read(path)).parTupled.flatMap: (a, b, file) =>
+    (
+      IO.blocking(Workspace.open(previous.path, Some(previous.text))),
+      IO.blocking(Workspace.open(current.path, Some(current.text))),
+      read(path)
+    ).parTupled.flatMap: (a, b, file) =>
       val result =
         for
           left     <- a.checked(budget)
