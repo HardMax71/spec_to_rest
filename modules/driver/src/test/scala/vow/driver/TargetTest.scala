@@ -1,6 +1,7 @@
 package vow.driver
 
 import cats.effect.IO
+import cats.syntax.all.*
 import munit.CatsEffectSuite
 import vow.Migration
 import vow.ScalaTarget
@@ -146,7 +147,10 @@ class TargetTest extends CatsEffectSuite:
         file.toString
 
   private def testApps(folder: Path, demos: List[Path], fixtures: List[Fixture]): List[String] =
-    val callers = demos.sortBy(_.getFileName.toString) :+ resources.resolve("GeneratedApi.scala")
+    val callers = demos.sortBy(_.getFileName.toString) ++ List(
+      "GeneratedApi.scala",
+      "FlowApi.scala"
+    ).map(resources.resolve(_))
     val calls = callers.map: app =>
       val name = app.getFileName.toString.stripSuffix(".scala")
       s"    $name.main(args)"
@@ -378,9 +382,22 @@ class TargetTest extends CatsEffectSuite:
             val failure = onJvm(folder, s"vow.generated.Test.Order.$suite", expectFailure = true)
             assert(failure.contains("Decision source changed"), failure)
 
+  private def flows(folder: Path): IO[List[String]] =
+    List(
+      "archive/history",
+      "appointments/room",
+      "checkout/payment",
+      "checkout/record",
+      "studio/batch"
+    )
+      .flatTraverse: path =>
+        Main.execute(List("build", s"examples/$path.flow", "--out", folder.toString)).map: result =>
+          assertEquals(result.status, 0, result)
+          result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
+
   test("compile checked decisions and run the test applications"):
     Samples.scratch.use: folder =>
-      Samples.corpus.flatMap: corpus =>
+      (Samples.corpus, flows(folder)).tupled.flatMap: (corpus, generated) =>
         IO.blocking:
           assertEquals(corpus.size, 19)
           val examples = Using.resource(Files.walk(Path.of("examples"))): stream =>
@@ -391,4 +408,4 @@ class TargetTest extends CatsEffectSuite:
           val migrations = (examples ++ extras).filter(_.toString.endsWith(".migration"))
           val fixtures   = latest(corpus, folder, migrations, specs)
           val files      = fixtures.flatMap(generate(_, folder, selector = true))
-          checkCallers(testApps(folder, demos, fixtures) ++ files, folder)
+          checkCallers(testApps(folder, demos, fixtures) ++ files ++ generated, folder)

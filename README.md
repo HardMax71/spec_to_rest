@@ -4,7 +4,7 @@ When a policy changes, what happens to cases already in progress? Describe the s
 
 Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module with matching tests.
 
-**Edition 1 is a working preview.** The compiler checks individual decisions and explores connected processes. You can run a case locally or embed a decision in your application. Your integration delivers requests to outside systems. [What the checks cover](VERIFICATION.md)
+**Edition 1 is a working preview.** The compiler checks individual decisions and explores connected processes. You can run a case locally or [embed a whole flow](FLOWS.md#embed-a-flow-in-your-application). Your application owns storage, scheduling and delivery. [What the checks cover](VERIFICATION.md)
 
 ## Install the compiler
 
@@ -206,6 +206,10 @@ For the application, compile `LoanDecision.scala` and `LoanMigrationV1ToV2.scala
 ## Run a test application
 
 The examples below pair a process with a small Scala caller. The compiler generates the decision module. Your application supplies the entry point, storage and integrations.
+
+For several processes acting together, run `./vow inspect examples/studio/batch.flow --requirements` and `./vow build examples/studio/batch.flow --out out`. Inspecting a flow checks its participants and links. The resulting module handles linked events for one case and reports its resource use. A second file contains [checks for your host](FLOWS.md#test-a-host). You can use rows, documents or streams as long as the commit protects the same business rules.
+
+For a single process, `./vow inspect examples/deliveries/v2.vow --requirements` lists the evidence, clock readings and external requests the host handles. Process comparisons flag changes to those responsibilities for review. A successful conversion of business records alone cannot validate a deployment.
 
 | Process | Test application | What it checks |
 | --- | --- | --- |

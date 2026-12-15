@@ -149,7 +149,8 @@ object Compare:
                                                                         deltas.exists(_.breaksClaim)
         )
       Right(Report(
-        duties.map(_.render) ++ review.toList ++ examples ++ regressions ++ changes,
+        duties.map(_.render) ++ Requirements.review(old, next) ++ review
+          .toList ++ examples ++ regressions ++ changes,
         total.toInt,
         broken,
         label

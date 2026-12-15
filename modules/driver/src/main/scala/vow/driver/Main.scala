@@ -36,8 +36,14 @@ object Main extends IOApp:
         )
       }
       val inspect =
-        Opts.subcommand("inspect", "Show types, routes and the source hash without verification.") {
-          (source, stdin).mapN(Driver.inspect)
+        Opts.subcommand("inspect", "Show process types or the execution requirements of a flow.") {
+          (
+            Opts.argument[String]("file.vow|file.flow"),
+            stdin,
+            Opts.flag("requirements", "Show what the host must guarantee.").orFalse,
+            budget
+          )
+            .mapN(Driver.inspect)
         }
       val replay = Opts.subcommand(
         "run",
@@ -109,12 +115,17 @@ object Main extends IOApp:
           (old, current, budget, Opts.argument[String]("file.migration"), output).mapN:
             (a, b, limit, file, folder) => Driver.migrate(a, b, limit, file, Some(folder))
         }
-      val build = Opts.subcommand("build", "Generate a Scala 3 decision module and its tests.") {
-        (source, budget, output, artifact).mapN(Driver.build)
+      val build = Opts.subcommand("build", "Generate a Scala 3 decision or flow and its tests.") {
+        (Opts.argument[String]("file.vow|file.flow"), budget, output, artifact).mapN(Driver.build)
       }
       val tests =
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
-          (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
+          (Opts.argument[String]("file.vow|file.flow"), budget, output).mapN(Driver.build(
+            _,
+            _,
+            _,
+            Driver.Artifact.Tests
+          ))
         }
       fmt.orElse(Commands.cases(budget)).orElse(verify).orElse(explore).orElse(lock).orElse(inspect)
         .orElse(check).orElse(

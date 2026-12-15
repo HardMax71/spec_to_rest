@@ -10,6 +10,7 @@ session Vow = HOL +
     Flow
     Countdown
     Population
+    Host
     Cutoff
     Arithmetic
     Temporal

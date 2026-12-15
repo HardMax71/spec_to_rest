@@ -8,7 +8,9 @@ import vow.DecisionProof
 import vow.Inspect
 import vow.Migration
 import vow.Problem
+import vow.Requirements
 import vow.ScalaChecks
+import vow.ScalaFlow
 import vow.ScalaTarget
 import vow.Scenario
 import vow.Verify
@@ -59,14 +61,24 @@ object Driver:
   private def read(path: String): IO[Input] =
     IO.blocking(Input(path, Files.readString(Path.of(path), StandardCharsets.UTF_8)))
 
-  def inspect(path: String, stdin: Boolean = false): IO[Response] =
-    buffer(stdin).flatMap(data => IO.blocking(Workspace.open(path, data))).map: workspace =>
-      workspace.resolved.fold(
-        identity,
-        linked =>
-          val warning = linked.pending.fold("")(message => s"UNLOCKED | $message\n")
-          Response(0, warning + Inspect(linked.plan))
-      )
+  def inspect(path: String, stdin: Boolean, requirements: Boolean, budget: Int): IO[Response] =
+    buffer(stdin).flatMap: data =>
+      if path.endsWith(".flow") then
+        FlowFile.open(path, budget, data).map(_.fold(
+          identity,
+          file =>
+            Response(0, Requirements.flow(file.flow) + "\nSHA-256 " + file.digest)
+        ))
+      else
+        IO.blocking:
+          Workspace.open(path, data).resolved.fold(
+            identity,
+            linked =>
+              val warning = linked.pending.fold("")(message => s"UNLOCKED | $message\n")
+              val info =
+                if requirements then Requirements.process(linked.plan) else Inspect(linked.plan)
+              Response(0, warning + info)
+          )
 
   def lock(path: String): IO[Response] =
     open(path).flatMap: workspace =>
@@ -188,17 +200,32 @@ object Driver:
         case Experimental => ScalaTarget.emit(checked, experimental = true).map(List(_))
 
   def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =
-    open(path).flatMap: input =>
-      val result =
-        for
-          checked <- input.checked(budget)
-          linked  <- input.resolved
-          modules <- artifact.emit(checked, linked, input.input.text, budget).leftMap(input.failure)
-        yield (checked, modules)
-      result match
-        case Left(error) => IO.pure(error)
-        case Right((checked, modules)) =>
-          publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
+    if path.endsWith(".flow") then
+      if artifact == Artifact.Experimental || artifact == Artifact.WithProof then
+        IO.pure(Response(
+          2,
+          "Use --proof or --experimental with a .vow process. Use explore or verify for flow proofs."
+        ))
+      else
+        FlowFile.open(path, budget).flatMap:
+          case Left(error) => IO.pure(error)
+          case Right(file) =>
+            val files =
+              new ScalaFlow(file.flow, file.digest).emit(artifact == Artifact.Tests, budget)
+            publish(output, files, artifact.status, Nil)
+    else
+      open(path).flatMap: input =>
+        val result =
+          for
+            checked <- input.checked(budget)
+            linked  <- input.resolved
+            modules <-
+              artifact.emit(checked, linked, input.input.text, budget).leftMap(input.failure)
+          yield (checked, modules)
+        result match
+          case Left(error) => IO.pure(error)
+          case Right((checked, modules)) =>
+            publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
 
   private def publish(
       output: String,

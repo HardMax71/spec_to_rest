@@ -155,8 +155,8 @@ private[vow] object Flow:
 final private[vow] class Flow private (
     val name: Name,
     val actors: Map[String, Flow.Actor],
-    links: Map[(String, Shape), (String, Shape)],
-    banned: List[List[(String, String)]],
+    val links: Map[(String, Shape), (String, Shape)],
+    val banned: List[List[(String, String)]],
     val capacities: List[Flow.Capacity],
     val open: Set[(String, Shape)],
     val offers: List[Flow.Message],
@@ -236,7 +236,7 @@ final private[vow] class Flow private (
     val protectedActors = actors.collect:
       case (id, actor) if actor.plan.commitments.nonEmpty =>
         "protected " + id + " " + actor.plan.digest
-    inputs ++ outputs ++ protectedActors ++ capacities.map(c => s"capacity ${c.name} ${c.size}")
+    inputs ++ outputs ++ protectedActors
 
   def exceeded(states: Iterable[State]): Option[Flow.Capacity] =
     capacities.find(c => states.iterator.map(s => c.usage(s).toLong).sum > c.size.toLong)

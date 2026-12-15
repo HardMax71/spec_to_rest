@@ -291,7 +291,7 @@ isabelle build -j 1 -o threads=2 -D "$check"
 
 ### Comparing two flows
 
-[FlowCompare](modules/kernel/src/main/scala/vow/FlowCompare.scala) first matches public contracts and open ports. With `--all-inputs` it expands both flows together before matching input sets. It matches values by their external names, so changing the order of offers does not change key identities. A protected participant must retain its source digest.
+[FlowCompare](modules/kernel/src/main/scala/vow/FlowCompare.scala) first checks shared resource names, limits and holder states, then matches public contracts and open ports. With `--all-inputs` it expands both flows together before matching input sets. It matches values by their external names, so changing the order of offers does not change key identities. A protected participant must retain its source digest.
 
 The queue begins with two fresh cases. For every offer the comparison checks both results. A refusal must have the same reason. An acceptance must produce the same ordered work, completion flag, shared resource usage and records for participants with commitments. The pair of resulting states enters the queue once, even if several histories reach it. Each test consumes the larger delivery count of the two steps. The first difference includes its input path. Running out of budget leaves the comparison unresolved.
 
@@ -336,6 +336,16 @@ isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
 The theory includes the source digest, case count, successor lists, state labels and normalized formula. Review these inputs. The proof covers the exported model and formula, including cycles. It assumes the source was translated correctly and does not establish that the environment supplies any particular receipt.
+
+### Host commits
+
+The [generated flow](FLOWS.md#embed-a-flow-in-your-application) evaluates one case. Suppose a room has four seats and three are occupied, including one seat held by the current case. That case can change its reservation to two seats. The new total is `3 - 1 + 2 = 4`. Two cases making that change from the same observation could overbook the room.
+
+[Host.thy](proofs/Host.thy) proves that subtracting the old contribution and adding the new one gives the same total as replacing the case in the whole population. For a valid population and a checked graph edge, `guarded_commit` shows that checking each resource this way accepts exactly the moves permitted by the population model. It assumes the totals are current at commit, every affected resource is covered and no other case changes within that logical step. The [coordination avoidance paper](https://www.vldb.org/pvldb/vol8/p185-bailis.pdf) studies when concurrent changes can preserve an invariant without coordinating.
+
+The publication lemmas model a single atomic update of state, accepted command identities and ordered work. A stale proposal changes nothing. Repeating an accepted identity adds no work while the identity is retained. The model covers the committed state, leaving authentication, conflict diagnostics and delivery to the host. The migration lemma preserves resource totals if each translated case contributes the same quantities.
+
+The [generated tests](modules/kernel/src/main/scala/vow/FlowChecks.scala) compare the Scala flow against sampled interpreter transitions. Neither these tests nor the lemmas prove that an arbitrary application implements the protocol or that generated flow code matches every interpreter execution. Exercise the host with real races and recovery tests.
 
 ### Conditional storage writes
 

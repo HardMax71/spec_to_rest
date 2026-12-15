@@ -14,11 +14,15 @@ import java.nio.file.Path
 final private[driver] case class FlowFile(flow: Flow, digest: String)
 
 private[driver] object FlowFile:
-  def open(path: String, budget: Int): IO[Either[Response, FlowFile]] =
+  def open(
+      path: String,
+      budget: Int,
+      buffer: Option[String] = None
+  ): IO[Either[Response, FlowFile]] =
     IO.blocking:
       val file   = Path.of(path)
       val root   = file.toAbsolutePath.getParent.toRealPath()
-      val source = Driver.Input(path, Files.readString(file))
+      val source = Driver.Input(path, buffer.getOrElse(Files.readString(file)))
       for
         spec <- Parser.network(source.text).leftMap(source.failure)
         _ <- Either.cond(

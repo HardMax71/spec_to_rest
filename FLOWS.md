@@ -144,7 +144,72 @@ A configuration with no accepted successor repeats itself for the purposes of a 
 
 `V412` indicates a malformed property or unknown reference. `V413` reports a false property. Where a single path explains a result, the report includes inputs or a repeatable cycle. Some answers depend on an entire set of paths. `--proof` exports a [machine-checkable result](VERIFICATION.md#verify-a-temporal-query) for a true property. Include `--all-inputs` if the flow has any `accept` ports.
 
+## Embed a flow in your application
+
+Two orders can each have the right revision and still compete for the last press. The [printing flow](examples/studio/batch.flow) declares who occupies it. Your application decides which orders share a physical press and how to commit a reservation.
+
+```sh
+./vow inspect examples/studio/batch.flow --requirements
+./vow build examples/studio/batch.flow --out out
+```
+
+The build produces `PrintBatchFlow.scala` and `PrintBatchFlowChecks.scala`. The first file needs only the Scala 3 standard library. The second contains tests. You can regenerate it separately with `emit-tests`. Keep different versions in separate output directories.
+
+A call to `decide` takes the state of **one case** and a typed event. For example, open a batch and prepare to print its cover.
+
+```scala
+import vow.generated.flows.PrintBatchFlow as Batch
+
+val opening = Batch.Event.To_Slot(Batch.P_Slot.Event.Desk_Open)
+val cover = Batch.Event.To_Slot(
+  Batch.P_Slot.Event.Desk_Choose(Batch.P_Slot.Part.Cover)
+)
+val proposal = for
+  opened <- Batch.decide(Batch.State(), opening)
+  ready  <- Batch.decide(opened.next, cover)
+yield ready
+```
+
+This example evaluates two events in memory. In an application, commit each accepted event before using its result. The second proposal contains the next participant states, a change from zero to one unit of `Press`, and one request for the cover printer. Internal events have already run in queue order. `finished(state)` tests the declared finish states. A finished case can still have work awaiting delivery.
+
+The return type is `Either[Failure, Transition]`. A refusal leaves the current state intact. Distinguish an ordinary `Rejected` from an input outside the flow, a rejected internal message, a forbidden state or budget exhaustion. None of these authorizes a partial commit. Use `pending(state)` or `transition.commitments` to see the obligations still open.
+
+### Commit a transition
+
+1. Give the command a stable identity within its case. Check for an earlier acceptance **before** checking the revision. Return the recorded outcome for an identical retry. Refuse a different input or expected revision under that identity.
+2. Check that the stored case still has the revision and model you evaluated. The generated `model` value identifies the linked flow. Protect this check through commit so a concurrent change or a previous deployment cannot overwrite the result.
+3. For each resource, use the current total across the cases sharing it, including this case's old contribution. `transition.reserve(totals)` returns updated totals or `None` if a count is missing, inconsistent or over the limit. For a single resource, `resource.reserve(used)` applies the same check. With one free press, the first reservation changes zero to one. The second must now see one and fail. A calculation on a stale read provides no protection.
+4. Commit the new state, next revision, command identity and input, resource changes and ordered requests together. Preserve any evidence needed for later corrections. On conflict, discard the proposal and reload. If a reply is lost, reconcile the original command before trying again.
+5. Deliver confirmed requests only. Use a stable combination of business scope, case, command and one-based request position when retrying delivery. A recipient may need to deduplicate a request or provide a way to look up its outcome. An acknowledgement of delivery cannot establish that the business action succeeded.
+
+A host can use a guarded update in a SQL transaction, conditional writes across keys, or an append against an expected stream revision. Whichever mechanism you choose must protect every affected case and resource together. Appending independently to two order streams alone cannot enforce the press limit. The [proof](VERIFICATION.md#host-commits) explains the assumption.
+
+### Test a host
+
+Run the generated checks as an ordinary Scala main class during development. For example, from a directory containing the two generated sources, use the following command.
+
+```sh
+scala-cli run PrintBatchFlow.scala PrintBatchFlowChecks.scala --main-class vow.generated.flows.PrintBatchFlowChecks
+```
+
+This checks generated decisions against up to 128 samples from the interpreter. It includes fixed offers and up to four representative inputs per open port, subject to the budget. It checks refusal codes, next states, obligations, completion, resource use and ordered requests. Use `explore` and `verify` to analyze the full input domain. A successful build alone makes no claim about termination or the host.
+
+To test your implementation, call `PrintBatchFlowChecks.checkHost(() => freshProbe())`. Implement the generated `Probe` in your own test suite. Each call to the factory needs an isolated, disposable environment with delivery paused. The tests issue writes.
+
+| Method | What the test needs |
+| --- | --- |
+| `submit` | Submit a typed post and report acceptance, duplicate or refusal. |
+| `race` | Submit both posts concurrently and return results in argument order. |
+| `read` | Project a case into its revision, typed state and ordered pending work. A fresh key starts at revision zero with empty state and work. |
+| `loseReply` | Interrupt a submission so the caller receives no confirmation. Exercise failures before and after commit. |
+| `restart` | Restart the component under test and let any uncertain command settle before the next read. |
+| `close` | Release the test environment, including on failure. |
+
+The tests check same-revision conflicts, reuse of command identities, recovery after an unknown outcome and competition between cases. The return value counts cross-case races. Zero means the generated samples found no suitable pair. Add custom scenarios for larger groups, failover or timing behavior. Passing tests gives evidence about those executions only.
+
 ## Restart a case
+
+The remaining CLI examples use local files for development, inspection and replay. Applications embedding the generated Scala can use their own records and transactions.
 
 In a source checkout, use `./target/vow`. In a bundle, use `./vow`. Choose a new case file in a private local directory. Each line below starts a new process.
 
@@ -175,6 +240,8 @@ A person, a script or a separate service can deliver those requests. After deliv
 The case now says `FINISHED` and still has one request, `paid.1` for the courier. An acknowledgement records delivery. A business receipt changes the decision. Keep those responsibilities separate.
 
 ## Connect a worker
+
+This example exercises delivery using the local case commands. Your application supplies the scheduler, clock, credentials and integration code.
 
 Call the executable with argument arrays. Treat case files as private data. Never interpolate untrusted values into a shell command. Use a single case path and a stable external case identifier across workers.
 
@@ -208,7 +275,7 @@ Use a consistent clock. Claim tokens increase within a case and identify deliver
 
 ### Run workers on separate machines
 
-Keep the authoritative bytes in a store that supports conditional writes. The [example worker](examples/workers/transaction.mjs) accepts a host-provided `read` and `compareAndSwap`. Its [network test](examples/workers/transaction.test.mjs) races two isolated workers against a temporary store.
+The file-based worker illustrates one possible protocol. It replaces a whole snapshot, including its history, on each update. For per-case storage use the [generated transition](#embed-a-flow-in-your-application). To try the snapshot example, keep the authoritative bytes in a store that supports conditional writes. The [example worker](examples/workers/transaction.mjs) accepts a host-provided `read` and `compareAndSwap`. Its [network test](examples/workers/transaction.test.mjs) races two isolated workers against a temporary store.
 
 1. Read the current bytes and their version together. Copy them unchanged to a private local file. For a new pool, leave the input path absent.
 2. Run the desired case command with `--propose NEW_PATH`. A proposed change writes a fresh file and prints `PROPOSAL OLD_HASH NEW_HASH` before the tentative result. The hashes are SHA-256 over the exact bytes. A new input uses `absent`. A read or duplicate that changes nothing emits no proposal.
@@ -250,6 +317,8 @@ PRESERVED | Checkout | 5 reachable pairs | 3 offers | closed inputs
 
 The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. A change to the set of admitted inputs, a public contract or a participant with commitments stops the comparison. For open flows use `vow diff old.flow new.flow --all-inputs`. Both versions must expose the same `accept` ports. Changing only a sample on one of those ports leaves the admitted inputs unchanged. A behavioral difference includes a shortest input history that exposes it. Internal state names can differ.
 
+Shared resource names, limits and holder states must agree even if the current cases happen to use no capacity. A change produces `V409` on comparison. Local `upgrade` stops with `V414` if shared reservations, external requests or evidence requirements change. Before a host migrates such a model, stop old writers, reconcile all outstanding reservations and work identities, and check the new totals against the new limits. Route subsequent commands to the new model only after that succeeds.
+
 With the completed `$order` case from [Restart a case](#restart-a-case), pause its workers and run the following commands.
 
 ```sh
@@ -267,7 +336,7 @@ You can split or combine internal participants in one case this way. The check c
 
 One post drains internal links in first-in, first-out order. A failed link, a forbidden state or budget exhaustion leaves the whole step uncommitted. A successful step saves its event and the information needed to reconstruct the pending requests in one file. The runtime uses a sibling lock file, a flushed temporary file, an atomic replacement and a directory flush. Use a local filesystem supporting these operations. Retry ambiguous failures with the same input ID and revision.
 
-Every invocation replays the log and checks the flow and source hashes plus a checksum of the entries and results. A changed process, damaged log or failed replay stops the command. Keep the original sources and locks with the log. A checksum cannot prevent malicious edits or rollback to an older valid file. Back up the directory. The runtime replays the full history and rewrites it on each change. It is intended for small cases and pools. The budget limits the total number of entries in a pool. Local locking coordinates processes on one machine. For multiple machines use [conditional writes](#run-workers-on-separate-machines) and coordinate the cutover of live workers.
+Every invocation replays the log and checks the flow and source hashes plus a checksum of the entries and results. A changed process, damaged log or failed replay stops the command. Keep the original sources and locks with the log. A checksum cannot prevent malicious edits or rollback to an older valid file. Back up the directory. The runtime replays the full history and rewrites it on each change. It is intended for small cases and pools. The budget limits the total number of entries in a pool. Local locking coordinates processes on one machine. For applications on multiple machines, [protect the commit in the host](#commit-a-transition) and coordinate the cutover of live workers.
 
 ## Reading exploration results
 

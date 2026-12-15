@@ -118,7 +118,7 @@ object ScalaTarget:
       )
       if reservedTypes(local) then s"T_$local" else local
 
-  final private class Renderer(plan: Plan, name: String):
+  final private[vow] class Renderer(plan: Plan, name: String):
     private val schema   = plan.schema
     private val handlers = plan.rules.filterNot(_.expectation)
     private val names    = new Names(plan, name)

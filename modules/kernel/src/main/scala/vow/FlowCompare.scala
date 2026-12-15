@@ -20,6 +20,7 @@ private[vow] object FlowCompare:
       ))
     if oldFlow.name.text != newFlow.name.text then
       break(Report(1, s"V409 Flow name changed from ${oldFlow.name.text} to ${newFlow.name.text}."))
+    Requirements.change(oldFlow, newFlow).foreach(reason => break(Report(1, "V409 " + reason)))
     def identical(old: Set[String], fresh: Set[String], label: String): Unit =
       if old != fresh then
         val removed = (old -- fresh).toList.sorted.map("Removed: " + _)

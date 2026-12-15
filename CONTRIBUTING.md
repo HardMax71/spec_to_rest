@@ -46,6 +46,8 @@ The release job waits for all builds and proofs, verifies the archive checksums 
 
 ## Where a change belongs
 
+The compiler owns decision rules, the requirements for committing a transition and tests that a host can run. Keep database clients, schedulers and delivery code out of generated applications and release binaries. Use local files for simulation and replay. The [flow generator](modules/kernel/src/main/scala/vow/ScalaFlow.scala) and [host checks](modules/kernel/src/main/scala/vow/FlowChecks.scala) must work without the driver. When changing the commit contract, update the [host proofs](proofs/Host.thy) and test both a conforming host and a counterexample.
+
 | Module | Responsibility |
 | --- | --- |
 | [syntax](modules/syntax/src/main) | ANTLR grammar and source locations. No business interpretation. |

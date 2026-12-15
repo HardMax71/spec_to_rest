@@ -1,6 +1,7 @@
 package vow.driver
 
 import cats.syntax.all.*
+import vow.Requirements
 import vow.driver.CaseLog.Command
 import vow.driver.CaseLog.Result
 import vow.driver.CaseLog.invalid
@@ -69,20 +70,22 @@ private[driver] object Pool:
       budget: Int,
       path: String
   ): Result[(String, Response)] =
-    if saved.startsWith("vow-pool ") then
-      for
-        prior <- parse(original, budget, saved)
-        pairs <- prior.books.toList.sortBy(_._1).traverse: (key, book) =>
-                   CaseLog.upgrade(book, target).leftMap(e =>
-                     e.copy(text = s"Case $key | ${e.text}")
-                   ).map(key -> _)
-        next <- Pool(target, pairs.toMap).checked(budget)
-      yield next.serialize -> Response(0, s"UPGRADED $path | ${pairs.size} cases")
-    else
-      for
-        book <- CaseLog.restore(original, Some(saved), budget)
-        next <- CaseLog.upgrade(book, target)
-      yield next.serialize -> next.show(s"UPGRADED $path")
+    Requirements.upgrade(original.flow, target.flow) match
+      case Some(reason) => Left(Response(1, "V414 " + reason))
+      case None if saved.startsWith("vow-pool ") =>
+        for
+          prior <- parse(original, budget, saved)
+          pairs <- prior.books.toList.sortBy(_._1).traverse: (key, book) =>
+                     CaseLog.upgrade(book, target).leftMap(e =>
+                       e.copy(text = s"Case $key | ${e.text}")
+                     ).map(key -> _)
+          next <- Pool(target, pairs.toMap).checked(budget)
+        yield next.serialize -> Response(0, s"UPGRADED $path | ${pairs.size} cases")
+      case None =>
+        for
+          book <- CaseLog.restore(original, Some(saved), budget)
+          next <- CaseLog.upgrade(book, target)
+        yield next.serialize -> next.show(s"UPGRADED $path")
 
 final private[driver] case class Pool(file: FlowFile, books: Map[String, CaseLog]):
   private def serialize: String =

@@ -45,7 +45,7 @@ private[driver] object Commands:
     }
     upgrade.orElse(action(
       "post",
-      "Apply an event to a durable case.",
+      "Apply an event to a local case file.",
       (id, at, event).mapN(Command.Post.apply)
     ))
       .orElse(action(

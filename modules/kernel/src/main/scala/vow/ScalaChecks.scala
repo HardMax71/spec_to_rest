@@ -49,6 +49,9 @@ object ScalaChecks:
     val decision       = plan.process + "Decision"
     private val values = mutable.LinkedHashMap.empty[String, String]
 
+    def constants: String =
+      values.values.mkString("\n")
+
     final class Data(
         source: Plan,
         name: String,
@@ -60,7 +63,7 @@ object ScalaChecks:
       def scalar(kind: String, value: Scalar): String =
         val t = names.typeName(kind)
         def checked(suffix: String, raw: String): String =
-          val id = s"v_${alias}_${kind.replace('.', '_')}_$suffix"
+          val id = s"v_${alias.replace('.', '_')}_${kind.replace('.', '_')}_$suffix"
           val _ = values.getOrElseUpdate(
             id, {
               val make    = s"$alias.$t($raw).filter(_ == $raw)"
@@ -172,7 +175,7 @@ object ScalaChecks:
                       |
                       |$helpers${journal.methods}
                       |
-                      |${values.values.mkString("\n")}
+                      |$constants
                       |
                       |${batches.mkString("\n\n")}
                       |""".stripMargin
