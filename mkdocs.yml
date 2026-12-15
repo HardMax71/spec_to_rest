@@ -1,0 +1,44 @@
+site_name: Vowfox
+site_description: Check business rules, compare versions and generate typed decisions.
+site_url: https://hardmax71.github.io/vowfox/
+repo_url: https://github.com/HardMax71/vowfox
+docs_dir: target/guide
+site_dir: target/site
+strict: true
+theme:
+  name: material
+  font: false
+  features:
+    - navigation.sections
+    - navigation.footer
+    - content.code.copy
+    - search.highlight
+    - search.suggest
+  palette:
+    - scheme: default
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - scheme: slate
+      primary: blue grey
+      accent: deep orange
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+nav:
+  - Getting started: README.md
+  - Write and check rules:
+      - Language and commands: LANGUAGE.md
+      - Connected processes: FLOWS.md
+      - Receipt corrections: JOURNAL.md
+  - Development:
+      - Editor setup: editor/README.md
+      - Verification: VERIFICATION.md
+      - Build from source: CONTRIBUTING.md
+markdown_extensions:
+  - pymdownx.superfences
+  - pymdownx.highlight
+  - toc:
+      permalink: true

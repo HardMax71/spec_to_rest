@@ -2,6 +2,7 @@ name: Vow
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
   workflow_dispatch:
   push:
     branches: [main, feat/vow-compiler]
@@ -30,7 +31,6 @@ jobs:
         with:
           java-version: "21"
           distribution: graalvm-community
-          cache: sbt
           github-token: ${{ secrets.GITHUB_TOKEN }}
           native-image-job-reports: false
       - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8
@@ -41,6 +41,7 @@ jobs:
       - name: Verify the native compiler and generated test applications
         run: sbt -Dvow.native=target/vow driver/nativeImage validate
       - name: Check generated decisions and flow certificates
+        shell: bash
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           mkdir target/certificate
@@ -63,16 +64,16 @@ jobs:
               echo "  Vow_${name}_Native" >> ROOT
             done
           )
+          cp target/certificate/ROOT target/session
           for flow in examples/*/*.vow; do
             grep -qE '^[[:space:]]*flow ' "$flow" || continue
+            cp target/session target/certificate/ROOT
+            ./target/vow build "$flow" --proof --out target/certificate |
+              awk '/Vow_Check_[0-9]+[.]thy$/ {sub(/^.*\//, "", $2); sub(/[.]thy$/, "", $2); print "  " $2}' >> target/certificate/ROOT
             ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
-            ./target/vow explore "$flow" --all-inputs --any-cases --proof > target/certificate/Vow_Population.thy
             ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > target/certificate/Vow_Temporal.thy
             docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
           done
-      - name: Check coverage
-        if: matrix.runner == 'ubuntu-24.04'
-        run: sbt coverage test coverageAggregate
       - name: Check editor protocol with the native compiler
         run: |
           npm ci --prefix editor --ignore-scripts
@@ -89,7 +90,7 @@ jobs:
           name="vow-$platform-$arch"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           tar -czf "target/$name.tar.gz" README.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
-            CONTRIBUTING.md LICENSE examples proofs editor/{README.md,*.mjs,package*.json} \
+            CONTRIBUTING.md LICENSE mkdocs.yml examples proofs editor/{README.md,*.mjs,package*.json} \
             modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt} \
             .jvmopts .scalafmt.conf .scalafix.conf -C target vow
           cd target
@@ -117,9 +118,122 @@ jobs:
           persist-credentials: false
       - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
 
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@0426e2e191540e8514dff98dc52a5f5146a2a276
+        with:
+          java-version: "21"
+          distribution: graalvm-community
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          native-image-job-reports: false
+      - uses: sbt/setup-sbt@82da71df4e122282484a99a8d70096bc2369dbd8
+      - run: sbt coverage test coverageAggregate
+
+  check-branch-name:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate branch name and PR title (Conventional Commits)
+        env:
+          BRANCH_NAME: ${{ github.head_ref }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          BRANCH="${BRANCH_NAME}"
+          TITLE="${PR_TITLE}"
+
+          bot_re='^(release-please--.+|dependabot/.+)$'
+          branch_re='^(feat(ure)?|fix|docs|chore|refactor|perf|ci|build|test|style|revert)/.+'
+          title_re='^(feat|fix|docs|chore|refactor|perf|ci|build|test|style|revert)(\([^)]+\))?!?: .+'
+
+          # Bot branches carry their own title formats.
+          if [[ "$BRANCH" =~ $bot_re ]]; then
+            echo "Bot branch '$BRANCH'; skipping conventional checks."
+            exit 0
+          fi
+
+          if [[ ! "$BRANCH" =~ $branch_re ]]; then
+            echo "::error::Branch '$BRANCH' must be <type>/<slug>, type one of: feat (or feature), fix, docs, chore, refactor, perf, ci, build, test, style, revert. Example: refactor/decouple-model-schema"
+            exit 1
+          fi
+
+          if [[ ! "$TITLE" =~ $title_re ]]; then
+            echo "::error::PR title '$TITLE' must be a Conventional Commit, '<type>(optional-scope)!?: description'. Use 'feat:' (not 'feature:')."
+            exit 1
+          fi
+
+          echo "OK: branch '$BRANCH' and PR title '$TITLE' are conventional."
+
+  actionlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install actionlint v1.7.12
+        run: |
+          set -euo pipefail
+          curl -fsSL -o actionlint.tgz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz" | sha256sum -c -
+          tar -xzf actionlint.tgz actionlint
+
+      - name: Run actionlint
+        run: ./actionlint -color
+
+  zizmor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@cc914d7f3750a2d13d75c7f184a1060aa0e9d482 # v0.6.4
+        with:
+          advanced-security: false
+          annotations: true
+
+  documentation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build searchable documentation from the release sources
+        run: |
+          python3 -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1'
+          mkdir -p target/guide
+          git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
+            editor/README.md examples proofs modules/{arch,driver,kernel,syntax}/src | tar -xf - -C target/guide
+          mkdocs build --strict
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: target/site
+
+  publish-docs:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [documentation, compiler, proofs, coverage, actionlint, zizmor]
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [compiler, proofs]
+    needs: [compiler, proofs, coverage, documentation, actionlint, zizmor]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -135,4 +249,6 @@ jobs:
           for platform in linux-x86_64 linux-arm64 darwin-x86_64 darwin-arm64; do
             (cd "assets/vow-$platform" && sha256sum -c "vow-$platform.tar.gz.sha256")
           done
-          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes assets/*/*.tar.gz assets/*/*.sha256
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$GITHUB_REF_NAME" \
+            --notes "Native compiler for Linux and macOS. Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
+            assets/*/*.tar.gz assets/*/*.sha256

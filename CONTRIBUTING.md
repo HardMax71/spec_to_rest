@@ -50,10 +50,10 @@ The compiler owns decision rules, the requirements for committing a transition a
 
 | Module | Responsibility |
 | --- | --- |
-| [syntax](modules/syntax/src/main) | ANTLR grammar and source locations. No business interpretation. |
-| [kernel](modules/kernel/src/main/scala/vow) | Name resolution, typed plans, verification, release comparison and Scala generation. Keep the kernel deterministic. |
-| [driver](modules/driver/src/main/scala/vow/driver) | Command line, ASCII diagnostics, file ownership and publication. Use Cats Effect here for effects. |
-| [arch](modules/arch/src/test/scala/vowfox/arch) | Dependency and source checks. Keep configuration out of the generated application. |
+| [syntax](modules/syntax/src/main/antlr4/Vow.g4) | ANTLR grammar and source locations. No business interpretation. |
+| [kernel](modules/kernel/src/main/scala/vow/Verify.scala) | Name resolution, typed plans, verification, release comparison and Scala generation. Keep the kernel deterministic. |
+| [driver](modules/driver/src/main/scala/vow/driver/Main.scala) | Command line, ASCII diagnostics, file ownership and publication. Use Cats Effect here for effects. |
+| [arch](modules/arch/src/test/scala/vowfox/arch/ArchitectureTest.scala) | Dependency and source checks. Keep configuration out of the generated application. |
 
 Run `sbt scalafixAll scalafmtAll scalafmtSbt` after editing Scala code. Concrete definitions must span multiple lines. The duplicate gate compares disjoint method bodies and blocks of at least five lines and 75 significant tokens. It rejects normalized edit similarity strictly above 0.8. No grandfathered pairs are allowed.
 
@@ -62,6 +62,19 @@ A change to the grammar needs a positive example and a failing one with a useful
 [JournalRules.scala](modules/kernel/src/main/scala/vow/JournalRules.scala) supplies the adjustment rules to both the simulator and generated decisions. The kernel build embeds the same source in the compiler. Edit that file directly and run the native checks after changes. Keep it self-contained and use only portable Scala.
 
 ## Check the documentation
+
+The website uses the same guides and examples as the native bundles. In a clean checkout, build the local site with Python 3 and MkDocs Material. The archive command reads the current commit. To preview unpublished edits, copy the changed files into the same places under `target/guide` before building.
+
+```sh
+python3 -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1'
+mkdir -p target/guide
+git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
+  editor/README.md examples proofs modules/arch/src modules/driver/src modules/kernel/src modules/syntax/src |
+  tar -xf - -C target/guide
+mkdocs build --strict
+```
+
+Open the guide with `mkdocs serve`. The documentation job validates the site on every pull request. After the checks pass on `main`, [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) publishes the checked site. Publishing a compiler binary requires a separate version tag.
 
 Run [Amiss](https://github.com/HardMax71/amiss/releases) against staged changes from the repository root. The following command uses the v0.36.0 CLI in a SHA-1 checkout.
 
