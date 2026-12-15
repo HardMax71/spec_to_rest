@@ -43,16 +43,24 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           mkdir target/certificate
-          cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Population,Temporal}.thy target/certificate/
+          cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Native,Population,Temporal}.thy target/certificate/
           for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow; do
             output=$(./target/vow build "$source" --proof --out target/certificate)
             snapshot=$(printf '%s\n' "$output" | awk '/\.vowsrc$/ {print $2}')
             cmp "$source" "$snapshot"
           done
           printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate Vow_Population Vow_Temporal\n' > target/certificate/ROOT
-          for theory in target/certificate/Vow_*Decision.thy; do
-            basename "$theory" .thy >> target/certificate/ROOT
-          done
+          (
+            cd target/certificate
+            for asm in *Decision.S; do
+              name=${asm%.S}
+              clang -target x86_64-linux-gnu -c "$asm" -o "$name.o"
+              llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AMD64.bin"
+              clang -target aarch64-linux-gnu -c "$asm" -o "$name.o"
+              llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AArch64.bin"
+              echo "  Vow_${name}_Native" >> ROOT
+            done
+          )
           for flow in examples/*/*.flow; do
             ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
             ./target/vow explore "$flow" --all-inputs --any-cases --proof > target/certificate/Vow_Population.thy

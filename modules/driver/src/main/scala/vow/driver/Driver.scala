@@ -181,7 +181,7 @@ object Driver:
       this match
         case Tests => ScalaChecks.emit(checked, budget).map(List(_))
         case Decision | WithProof =>
-          ScalaTarget.build(checked, budget).map: built =>
+          ScalaTarget.build(checked, budget, selector = this == WithProof).map: built =>
             if this == WithProof then
               built.files ++ DecisionProof(checked.plan, built.code, linked.source, text)
             else built.files

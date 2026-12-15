@@ -125,12 +125,13 @@ class TargetTest extends CatsEffectSuite:
     assert(byVersion.isEmpty, s"No adjacent fixtures for ${byVersion.keys}")
     result
 
-  private def generate(fixture: Fixture, folder: Path): List[String] =
+  private def generate(fixture: Fixture, folder: Path, selector: Boolean = false): List[String] =
     val output = Files.createTempDirectory(folder, "generated-")
     val input  = fixture.file.toString
-    val decision = ScalaTarget.build(fixture.checked, Verify.DefaultBudget)
+    val decision = ScalaTarget.build(fixture.checked, Verify.DefaultBudget, selector)
       .fold(errors => fail(errors.mkString(", ")), identity)
-    val targets = List(List("build", input) -> decision) ++ fixture.upgrade.toList.map: upgrade =>
+    val build = List("build", input) ++ Option.when(selector)("--proof")
+    val targets = List(build -> decision) ++ fixture.upgrade.toList.map: upgrade =>
       List("emit-migration", upgrade.previous.toString, input, upgrade.file.toString) -> upgrade.generated
     targets.flatMap: (command, generated) =>
       nativeCompiler.foreach: vow =>
@@ -165,6 +166,33 @@ class TargetTest extends CatsEffectSuite:
     val classpath = folder.toString + File.pathSeparator + libraries
     run(List(java, "-cp", classpath, main), expectFailure = expectFailure)
 
+  private def linkSelector(test: Path): List[String] =
+    val name     = test.getFileName.toString.stripSuffix("Checks.scala")
+    val assembly = test.resolveSibling(name + ".S")
+    val symbol = Files.readString(assembly).linesIterator.collectFirst:
+      case s"#define SELECT vow_$id" => "vow_" + id
+    .getOrElse(fail(s"Missing selector symbol in $assembly"))
+    val binding = name + "Selector"
+    val caller = s"""
+      |import scala.scalanative.unsafe.*
+      |
+      |@extern object $binding:
+      |  @name("$symbol")
+      |  def choose(bits: Ptr[Byte]): Int = extern
+      |""".stripMargin
+    val probe =
+      s"""    import scala.scalanative.unsafe.*
+         |    val selected = D.decideWith(previous, input)(bits => $binding.choose(bits.at(0)))
+      |    if !selected.contains(expected) then sys.error(s"Native selector $symbol returned $$selected for $$previous / $$input")
+      |""".stripMargin
+    val line     = "    val actual = D.decide(previous, input)"
+    val original = Files.readString(test)
+    assert(original.contains(line))
+    val _   = Files.writeString(test, original.replace(line, probe + line) + caller)
+    val obj = test.resolveSibling(name + ".o").toString
+    val _   = run(List("clang", "-c", assembly.toString, "-o", obj))
+    List("--native-linking", obj)
+
   private def checkCallers(files: List[String], folder: Path): Unit =
     val expected = Files.readString(resources.resolve("TestApps.expected")).trim
     compile(files, folder)
@@ -188,7 +216,9 @@ class TargetTest extends CatsEffectSuite:
         "-o",
         exe
       )
-      val _ = run(options ++ files)
+      val linking =
+        files.filter(_.endsWith("DecisionChecks.scala")).flatMap(f => linkSelector(Path.of(f)))
+      val _ = run(options ++ linking ++ files)
       assertEquals(run(List(exe), standalone = true), expected)
 
   private def checkCorruption(
@@ -360,5 +390,5 @@ class TargetTest extends CatsEffectSuite:
           val specs      = (examples ++ extras).filter(_.toString.endsWith(".vow"))
           val migrations = (examples ++ extras).filter(_.toString.endsWith(".migration"))
           val fixtures   = latest(corpus, folder, migrations, specs)
-          val files      = fixtures.flatMap(generate(_, folder))
+          val files      = fixtures.flatMap(generate(_, folder, selector = true))
           checkCallers(testApps(folder, demos, fixtures) ++ files, folder)

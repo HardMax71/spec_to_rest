@@ -133,6 +133,37 @@ Isabelle independently renders those matches, including guards, expressions and 
 
 You can also change `fee < 0.10` to `fee <= 0.10` in the snapshot. The source check fails even if the Scala file is untouched. The proof trusts the readers, linked declarations and type information, and the interpretation of Scala expressions. It does not check the import resolver, surrounding Scala declarations, journal, migration code or native toolchain. Keep the executable tests for those parts.
 
+### Check native branch selection
+
+The optional [native selector](modules/kernel/src/main/scala/vow/NativeDispatch.scala) chooses the first matching branch. For example, a packing fee below ten minor units goes to a different branch from a fee of exactly ten. The guard values and the order in which the branches are tested both matter.
+
+A proof build also writes `PackDecision.S` and `Vow_PackDecision_Native.thy`. To check the assembled instructions on both supported architectures, run this from the extracted bundle. It requires Clang, [LLVM objcopy](https://llvm.org/docs/CommandGuide/llvm-objcopy.html) and Isabelle2025-2 on the build machine.
+
+```sh
+set -e
+check=$(mktemp -d)
+./vow build examples/packing/v2.vow --out "$check" --proof
+cmp examples/packing/v2.vow "$check/Vow_PackDecision.vowsrc"
+cp proofs/Decision.thy proofs/Frontend.thy proofs/Native.thy "$check/"
+(
+  cd "$check"
+  clang -target x86_64-linux-gnu -c PackDecision.S -o x86.o
+  llvm-objcopy -O binary --only-section=.text x86.o PackDecision.AMD64.bin
+  clang -target aarch64-linux-gnu -c PackDecision.S -o arm.o
+  llvm-objcopy -O binary --only-section=.text arm.o PackDecision.AArch64.bin
+  printf 'session Check_Native = HOL +\n  theories Vow_PackDecision_Native\n' > ROOT
+  isabelle build -j 1 -o threads=2 -D .
+)
+```
+
+The normal `decide` method stays portable. For the native path, `decideWith(previous, input)(select)` builds a byte array and calls a selector with the signature `uint32_t select(const uint8_t *facts)`. The exported symbol in this example is `vow_Warehouse_Packing_PackDecision_select`. Each branch gets a route bit followed by one byte per guard. A mismatch leaves the row at zero. The first row containing only ones wins. The index after the last row selects the default rejection. The wrapper returns `None` for an invalid index or incompatible route.
+
+[Native.thy](proofs/Native.thy) checks the wrapper text against the same lowered handlers as the direct method. It checks the extracted bytes, proves their decoding unique within the modeled instruction sequences and proves that the selected action agrees with the source rules for every route and assignment of guard values. Flipping a byte in either `.bin` invalidates the proof. [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) links the selector and runs both paths against the reference answers.
+
+This is translation validation. Each build supplies its own evidence. The [seL4 verification overview](https://sel4.net/Verification/proofs.html) explains why an executable needs a separate argument beyond the source proof. [Alive2](https://pldi21.sigplan.org/details/pldi-2021-papers/5/Alive2-Bounded-Translation-Validation-for-LLVM) checks bounded transformations of LLVM IR. [CakeML](https://www.cambridge.org/core/journals/journal-of-functional-programming/article/verified-cakeml-compiler-backend/E43ED3EA740D2DF970067F4E2BB9EF7D) illustrates the larger task of verifying a compiler backend.
+
+Here the trusted boundary includes the instruction model, calling convention, memory containing the supplied facts, evaluation of guard expressions, construction of results and final linking. The theorem covers the extracted selector. Native execution of the rest of the generated application and the compiler itself is tested.
+
 ## Comparing releases
 
 [The comparison](modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, imported type aliases, declaring ports, constructor names, field names, types and order. Without a migration file, a schema difference stops the comparison with `V303`. Renumbering a module version alone leaves behavior unchanged.

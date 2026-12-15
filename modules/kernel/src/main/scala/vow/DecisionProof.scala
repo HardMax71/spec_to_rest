@@ -91,4 +91,9 @@ private[vow] object DecisionProof:
       |
       |end
       |""".stripMargin
-    List(snapshot, ScalaTarget.Module(theory + ".thy", source))
+    List(
+      snapshot,
+      ScalaTarget.Module(theory + ".thy", source),
+      NativeDispatch.assembly(plan, name),
+      NativeDispatch.certificate(name, plan)
+    )
