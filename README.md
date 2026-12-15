@@ -8,7 +8,7 @@ Use `.vow` for every source file. Start a file with a versioned module, a flow, 
 
 ## Install the compiler
 
-Use a native bundle for your operating system and processor. The release workflow targets `linux-x86_64`, `linux-arm64`, `darwin-x86_64` and `darwin-arm64`. Choose a [release](https://github.com/HardMax71/vowfox/releases) that contains both the archive and its checksum. If there is no bundle for the version you need, [build from source](CONTRIBUTING.md).
+Download the archive and its checksum from [Releases](https://github.com/HardMax71/vowfox/releases). On Linux, choose `linux-x86_64` or `linux-arm64` for your processor. On macOS, choose `darwin-arm64`. Only Macs with Apple Silicon are supported.
 
 For example, with the Linux x86-64 files in the current directory, verify the download before unpacking it.
 

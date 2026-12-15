@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -244,16 +244,18 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Verify the four native bundles and publish the existing tag
+      - name: Verify the native bundles and publish the existing tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -eu
           gh run download "$GITHUB_RUN_ID" --pattern 'vow-*' --dir assets
-          for platform in linux-x86_64 linux-arm64 darwin-x86_64 darwin-arm64; do
+          files=()
+          for platform in linux-x86_64 linux-arm64 darwin-arm64; do
             (cd "assets/vow-$platform" && sha256sum -c "vow-$platform.tar.gz.sha256")
+            files+=("assets/vow-$platform/vow-$platform.tar.gz"{,.sha256})
           done
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$GITHUB_REF_NAME" \
-            --notes "Native compiler for Linux and macOS. Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
-            assets/*/*.tar.gz assets/*/*.sha256
+            --notes "Native compiler for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
+            "${files[@]}"

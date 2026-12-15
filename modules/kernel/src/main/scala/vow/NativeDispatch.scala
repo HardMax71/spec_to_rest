@@ -95,7 +95,7 @@ private[vow] object NativeDispatch:
       |    mov x9, x0
       |    mov w0, #0
       |${arm.mkString}    ret
-      |#elif defined(__x86_64__) && !defined(_WIN32)
+      |#elif defined(__x86_64__) && !defined(_WIN32) && !defined(__APPLE__)
       |    xor %eax, %eax
       |${intel.mkString}    ret
       |#else
