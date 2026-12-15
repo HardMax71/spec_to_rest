@@ -3,6 +3,7 @@ package vow.driver
 import cats.effect.IO
 import cats.effect.Resource
 import cats.syntax.all.*
+import vow.syntax.Parser
 
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -52,14 +53,19 @@ private[driver] object CaseStore:
             if Files.exists(dest, LinkOption.NOFOLLOW_LINKS) || Files.isSymbolicLink(input) then
               Left(CaseLog.invalid("Use a regular input and a new output file."))
             else
-              CaseLog.restore(original, Some(Files.readString(input)), budget).flatMap(
-                CaseLog.upgrade(_, target)
-              )
+              Pool.upgrade(original, target, Files.readString(input), budget, output)
           .flatMap:
-            case Left(error) => IO.pure(error)
-            case Right(log)  => write(dest, log.serialize, true).as(log.show(s"UPGRADED $output"))
+            case Left(error)             => IO.pure(error)
+            case Right((text, response)) => write(dest, text, true).as(response)
 
-  def apply(source: String, store: String, budget: Int, command: CaseLog.Command): IO[Response] =
+  def apply(
+      source: String,
+      store: String,
+      budget: Int,
+      command: CaseLog.Command,
+      id: Option[String],
+      proposal: Option[String]
+  ): IO[Response] =
     FlowFile.open(source, budget).flatMap:
       case Left(response) => IO.pure(response)
       case Right(file) =>
@@ -71,11 +77,19 @@ private[driver] object CaseStore:
               val saved = Option.unless(Files.notExists(path, LinkOption.NOFOLLOW_LINKS))(
                 Files.readString(path)
               )
-              for
-                log     <- CaseLog.restore(file, saved, budget)
-                updated <- log.perform(command, System.currentTimeMillis())
-              yield (updated._1, updated._2, log.entries.size != updated._1.entries.size)
+              Pool.perform(file, saved, budget, id, command, System.currentTimeMillis()).map(
+                saved -> _
+              )
           .flatMap:
             case Left(error) => IO.pure(error)
-            case Right((log, result, changed)) =>
-              write(path, log.serialize).whenA(changed).as(log.show(result))
+            case Right((saved, update)) =>
+              (update.next, proposal) match
+                case (None, _)          => IO.pure(update.response)
+                case (Some(text), None) => write(path, text).as(update.response)
+                case (Some(text), Some(out)) =>
+                  val dest    = Path.of(out).toAbsolutePath.normalize()
+                  val prior   = saved.fold("absent")(Parser.digest)
+                  val summary = s"PROPOSAL $prior ${Parser.digest(text)}\n${update.response.text}"
+                  if path.equals(dest) || Files.exists(dest, LinkOption.NOFOLLOW_LINKS) then
+                    IO.pure(CaseLog.invalid("Use a fresh proposal path."))
+                  else write(dest, text, true).as(Response(0, summary))

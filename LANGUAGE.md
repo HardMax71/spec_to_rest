@@ -287,7 +287,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 
 ## Connected processes
 
-A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.flow` to check a closed set of offers for deadlocks and cycles. The same file drives `post`, `pending`, `ack`, `defer`, `schedule` and `tick`. See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
+A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.flow` to check a closed set of offers for deadlocks and cycles. The same file drives `post`, `pending`, `claim`, `ack`, `defer`, `schedule` and `tick`. A [capacity limit](FLOWS.md#share-one-resource) coordinates multiple cases. Separate workers can [prepare a conditional write](FLOWS.md#run-workers-on-separate-machines). See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
 
 ## Running the compiler
 

@@ -8,17 +8,27 @@ import vow.driver.CaseLog.Command
 private[driver] object Commands:
   def cases(budget: Opts[Int]): Opts[IO[Response]] =
     val common =
-      (Opts.argument[String]("file.flow"), Opts.argument[String]("case.log"), budget).tupled
+      (
+        Opts.argument[String]("file.flow"),
+        Opts.argument[String]("case.log"),
+        budget,
+        Opts.option[String]("case", "Case identity within a shared pool.").orNone,
+        Opts.option[String](
+          "propose",
+          "Write a proposed replacement to a new file without committing."
+        ).orNone
+      ).tupled
     val id      = Opts.option[String]("id", "Stable input identity.")
     val event   = Opts.argument[String]("Actor.Port.Event(...)")
     val at      = Opts.option[Long]("at", "Expected case revision.")
     val due     = Opts.option[Long]("due", "Unix time in milliseconds.")
     val request = Opts.argument[String]("request-id")
+    val token   = Opts.option[Long]("token", "Token returned by claim.").orNone
     val ready   = Opts.flag("ready", "Only requests and timers now due.").orFalse
     def action(name: String, help: String, command: Opts[Command]): Opts[IO[Response]] =
       Opts.subcommand(name, help) {
-        (common, command).mapN { case ((file, path, limit), task) =>
-          CaseStore(file, path, limit, task)
+        (common, command).mapN { case ((file, path, limit, key, proposal), task) =>
+          CaseStore(file, path, limit, task, key, proposal)
         }
       }
     val upgrade = Opts.subcommand(
@@ -44,14 +54,21 @@ private[driver] object Commands:
         ready.map(Command.Pending.apply)
       ))
       .orElse(action(
+        "claim",
+        "Reserve a ready request for one delivery attempt.",
+        (request, Opts.option[Long]("for", "Claim duration in milliseconds.")).mapN(
+          Command.Claim.apply
+        )
+      ))
+      .orElse(action(
         "ack",
         "Acknowledge delivery of one queued request.",
-        request.map(Command.Ack.apply)
+        (request, token).mapN(Command.Ack.apply)
       ))
       .orElse(action(
         "defer",
         "Set the next delivery time.",
-        (request, due).mapN(Command.Defer.apply)
+        (request, due, token).mapN(Command.Defer.apply)
       ))
       .orElse(action(
         "schedule",

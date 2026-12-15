@@ -12,7 +12,7 @@ const symbols = new WeakMap()
 const keywords = `edition module version key type instant import source sink process state start in on when and
   otherwise reject emit expect commitment issue keep pending settle deadline inclusive exclusive check at
   overdue receipt timely late partial remaining from into cancel compensate journal history amend correct
-  reverse to by as if then else decimal optional sequence flow use finish link avoid offer accept`.split(/\s+/)
+  reverse to by as if then else decimal optional sequence flow use finish link avoid capacity offer accept`.split(/\s+/)
 
 function run(command, doc, signal) {
   const path = fileURLToPath(doc.uri)

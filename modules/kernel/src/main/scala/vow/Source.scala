@@ -10,12 +10,14 @@ object Source:
   final case class Participant(file: Name, actor: Name, finish: List[Name])
   final case class Link(sender: Name, output: Name, receiver: Name, input: Name)
   final case class Injection(actor: Name, event: Pattern)
+  final case class Capacity(name: Name, size: Name, holders: List[Name])
   final case class Network(
       edition: Name,
       name: Name,
       actors: List[Participant],
       links: List[Link],
       forbidden: List[List[Name]],
+      capacities: List[Capacity],
       inlets: List[(Name, Name)],
       offers: List[Injection]
   )

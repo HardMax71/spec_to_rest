@@ -12,6 +12,7 @@ flow PrintBatch {
   link Insert.Slot.Release -> Slot.Insert.Released
 
   avoid Cover.Printing and Insert.Printing
+  capacity Press 1 when Cover.Printing | Insert.Printing
 
   offer Slot.Desk.Open
   offer Slot.Desk.Choose(first = Cover)

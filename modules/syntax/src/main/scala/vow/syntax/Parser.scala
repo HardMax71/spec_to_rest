@@ -77,9 +77,20 @@ object Parser:
         Source.Link(name(c.sender), event(c.output), name(c.receiver), event(c.input))
       val forbidden = tree.constraint().asScala.toList.map: c =>
         c.eventName().asScala.toList.map(event)
+      val capacities = tree.capacity().asScala.toList.map: c =>
+        Source.Capacity(name(c.name), name(c.size), c.eventName().asScala.toList.map(event))
       val inlets = tree.inlet().asScala.toList.map(i => name(i.actor) -> event(i.eventName()))
       val offers = tree.sample().asScala.toList.map(s => injection(s.injection()))
-      Source.Network(name(tree.edition), name(tree.name), actors, links, forbidden, inlets, offers)
+      Source.Network(
+        name(tree.edition),
+        name(tree.name),
+        actors,
+        links,
+        forbidden,
+        capacities,
+        inlets,
+        offers
+      )
 
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>

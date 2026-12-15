@@ -9,28 +9,48 @@ private[driver] object CaseLog:
     case Post(id: String, at: Long, event: String)
     case Schedule(id: String, due: Long, event: String)
     case Fire(id: String)
-    case Ack(work: String)
-    case Defer(work: String, due: Long)
+    case Claim(work: String, duration: Long)
+    case Ack(work: String, token: Option[Long])
+    case Defer(work: String, due: Long, token: Option[Long])
     case Tick
     case Pending(readyOnly: Boolean)
 
-  final case class Pending(id: String, message: String, due: Long)
+  final case class Lease(token: Long, start: Long, until: Long)
+
+  final case class Pending(id: String, message: String, due: Long, lease: Option[Lease] = None):
+    def ready(now: Long): Boolean =
+      due <= now && lease.forall(_.until <= now)
+
+    def authorized(token: Option[Long], now: Long): Boolean =
+      lease.fold(token.isEmpty)(l => token.contains(l.token) && l.start <= now && now < l.until)
+
   final case class Timer(id: String, due: Long, event: String)
   type Result[A] = Either[Response, A]
 
   def invalid(why: String): Response =
     Response(1, "V410 " + why)
 
-  private def parse(line: String): Result[Command] =
+  private def parse(line: String): Result[(Command, Long)] =
     def number(token: String): Result[Long] =
       token.toLongOption.filter(_ >= 0).toRight(invalid("Invalid saved number."))
-    line.split(" ", 4).toList match
-      case List("post", id, at, event)      => number(at).map(Command.Post(id, _, event))
-      case List("schedule", id, due, event) => number(due).map(Command.Schedule(id, _, event))
-      case List("fire", id)                 => Right(Command.Fire(id))
-      case List("ack", work)                => Right(Command.Ack(work))
-      case List("defer", work, due)         => number(due).map(Command.Defer(work, _))
-      case _                                => Left(invalid("Unknown case log entry."))
+    def stamped(text: String): Result[Command] =
+      text.split(" ").toList match
+        case List("claim", work, duration) => number(duration).map(Command.Claim(work, _))
+        case List("ack", work, token)      => number(token).map(n => Command.Ack(work, Some(n)))
+        case List("defer", work, due, token) =>
+          (number(due), number(token)).mapN((d, n) => Command.Defer(work, d, Some(n)))
+        case _ => Left(invalid("Invalid saved lease operation."))
+    line.split(" ", 3).toList match
+      case List("at", time, cmd) => (stamped(cmd), number(time)).tupled
+      case _ =>
+        val command: Result[Command] = line.split(" ", 4).toList match
+          case List("post", id, at, event)      => number(at).map(Command.Post(id, _, event))
+          case List("schedule", id, due, event) => number(due).map(Command.Schedule(id, _, event))
+          case List("fire", id)                 => Right(Command.Fire(id))
+          case List("ack", work)                => Right(Command.Ack(work, None))
+          case List("defer", work, due)         => number(due).map(Command.Defer(work, _, None))
+          case _                                => Left(invalid("Unknown case log entry."))
+        command.map(_ -> Long.MaxValue)
 
   def upgrade(original: CaseLog, target: FlowFile): Result[CaseLog] =
     val prior   = original.file.flow
@@ -46,8 +66,8 @@ private[driver] object CaseLog:
         for
           books   <- pair
           command <- parse(line)
-          a       <- books._1.perform(command, Long.MaxValue)
-          b <- books._2.perform(command, Long.MaxValue).leftMap(error =>
+          a       <- books._1.perform(command._1, command._2)
+          b <- books._2.perform(command._1, command._2).leftMap(error =>
                  error.copy(text = s"Entry ${index + 1} failed. ${error.text}")
                )
           (before, oldResult) = a
@@ -85,7 +105,7 @@ private[driver] object CaseLog:
             for
               log     <- acc
               command <- parse(line)
-              updated <- log.perform(command, Long.MaxValue)
+              updated <- log.perform(command._1, command._2)
             yield updated._1
           .flatMap(log =>
             Either.cond(
@@ -180,6 +200,14 @@ final private[driver] case class CaseLog private (
               )
             else log.deliver(id, message, names, line, false)
 
+  private def authorize(id: String, token: Option[Long], now: Long, entry: String): Result[String] =
+    requests.find(_.id == id).toRight(invalid("Unknown request.")).flatMap: request =>
+      Either.cond(
+        request.authorized(token, now),
+        token.fold(entry)(n => s"at $now $entry $n"),
+        invalid("Missing, stale or expired claim token.")
+      )
+
   def perform(command: Command, now: Long): Result[(CaseLog, String)] =
     command match
       case Command.Post(id, at, value)      => submit(id, at, value, false)
@@ -199,19 +227,34 @@ final private[driver] case class CaseLog private (
         timers.filter(_.due <= now).minByOption(_.due) match
           case None        => Right(this -> "NO DUE TIMERS")
           case Some(timer) => perform(Command.Fire(timer.id), now)
-      case Command.Ack(id) if completed(id) => Right(this -> s"ALREADY ACKNOWLEDGED $id")
-      case Command.Ack(id) if requests.exists(_.id == id) =>
-        copy(requests = requests.filterNot(_.id == id), completed = completed + id).saved(
-          s"ack $id",
-          s"ACKNOWLEDGED $id"
-        )
-      case Command.Defer(id, due) if due >= 0 && requests.exists(_.id == id) =>
-        val updated = requests.map(r => if r.id == id then r.copy(due = due) else r)
-        copy(requests = updated).saved(s"defer $id $due", s"DEFERRED $id until $due")
+      case Command.Claim(id, duration) =>
+        requests.find(_.id == id).toRight(invalid("Unknown request.")).flatMap: request =>
+          if !request.ready(now) then Left(invalid("Request is deferred or already claimed."))
+          else if duration <= 0L || now < 0L || duration > Long.MaxValue - now then
+            Left(invalid("Use a positive claim duration in milliseconds within the clock range."))
+          else
+            val lease   = CaseLog.Lease(entries.size.toLong + 1L, now, now + duration)
+            val updated = requests.map(r => if r.id == id then r.copy(lease = Some(lease)) else r)
+            copy(requests = updated).saved(
+              s"at $now claim $id $duration",
+              s"CLAIMED $id token ${lease.token} until ${lease.until} ${request.message}"
+            )
+      case Command.Ack(id, _) if completed(id) => Right(this -> s"ALREADY ACKNOWLEDGED $id")
+      case Command.Ack(id, token) =>
+        authorize(id, token, now, s"ack $id").flatMap: entry =>
+          copy(requests = requests.filterNot(_.id == id), completed = completed + id).saved(
+            entry,
+            s"ACKNOWLEDGED $id"
+          )
+      case Command.Defer(id, due, token) if due >= 0 =>
+        authorize(id, token, now, s"defer $id $due").flatMap: entry =>
+          val updated = requests.map: r =>
+            if r.id == id then r.copy(due = due, lease = r.lease.map(_.copy(until = now))) else r
+          copy(requests = updated).saved(entry, s"DEFERRED $id until $due")
       case Command.Pending(readyOnly) =>
-        val work = requests.filter(r => !readyOnly || r.due <= now).map(r =>
-          s"REQUEST ${r.id} at ${r.due} ${r.message}"
-        )
+        val work = requests.filter(r => !readyOnly || r.ready(now)).map: r =>
+          val time = r.lease.fold(r.due)(l => l.until.max(r.due))
+          s"REQUEST ${r.id} at $time ${r.message}"
         val clock = timers.filter(t => !readyOnly || t.due <= now).map(t =>
           s"TIMER ${t.id} at ${t.due} ${t.event}"
         )

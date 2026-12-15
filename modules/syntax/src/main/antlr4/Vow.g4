@@ -1,9 +1,10 @@
 grammar Vow;
 
-network: 'edition' edition=NAT 'flow' name=NAME '{' participant+ connection* constraint* inlet* sample+ '}' EOF;
+network: 'edition' edition=NAT 'flow' name=NAME '{' participant+ connection* constraint* capacity* inlet* sample+ '}' EOF;
 participant: 'use' file=NAME ('as' alias=NAME)? 'finish' states+=NAME ('|' states+=NAME)*;
 connection: 'link' sender=NAME '.' output=eventName '->' receiver=NAME '.' input=eventName;
 constraint: 'avoid' eventName ('and' eventName)*;
+capacity: 'capacity' name=NAME size=NAT 'when' eventName ('|' eventName)*;
 inlet: 'accept' actor=NAME '.' eventName;
 sample: 'offer' injection;
 injection: actor=NAME '.' effect;
@@ -63,7 +64,7 @@ local: LOCAL | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
      | 'overdue' | 'receipt' | 'timely' | 'late'
      | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
-     | 'accept' | 'flow' | 'use' | 'finish' | 'link' | 'avoid' | 'offer'
+     | 'capacity' | 'accept' | 'flow' | 'use' | 'finish' | 'link' | 'avoid' | 'offer'
      | 'journal' | 'history' | 'amend' | 'correct' | 'reverse' | 'to';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'

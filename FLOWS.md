@@ -40,13 +40,23 @@ use Job as Insert finish Done
 batch=examples/studio/batch.flow
 log=$(mktemp -d)/press.log
 ./vow explore "$batch"
-./vow post "$batch" "$log" --at 0 --id open 'Slot.Desk.Open'
-./vow post "$batch" "$log" --at 1 --id choose 'Slot.Desk.Choose(first=Insert)'
-./vow post "$batch" "$log" --at 2 --id insert 'Insert.Press.Printed'
-./vow post "$batch" "$log" --at 3 --id cover 'Cover.Press.Printed'
+./vow post "$batch" "$log" --case A --at 0 --id open 'Slot.Desk.Open'
+./vow post "$batch" "$log" --case A --at 1 --id choose 'Slot.Desk.Choose(first=Insert)'
+./vow post "$batch" "$log" --case A --at 2 --id insert 'Insert.Press.Printed'
+./vow post "$batch" "$log" --case A --at 3 --id cover 'Cover.Press.Printed'
 ```
 
-The example simulates receipts. In a live system the worker must associate each receipt with the correct job and request. The checker explores both orders and finds a bound of four accepted inputs. The lock covers one batch. If other batches use the same physical press, route them through one owner or let an external scheduler allocate capacity. Separate logs cannot enforce mutual exclusion across batches.
+The example simulates receipts. In a live system the worker must associate each receipt with the correct job and request. The checker explores both orders and finds a bound of four accepted inputs. The following declaration gives the press one slot across every case in this file.
+
+```text
+capacity Press 1 when Cover.Printing | Insert.Printing
+```
+
+Each participant in one of these states uses one slot. A transition that releases one job and starts the next takes effect atomically. Use a positive integer limit. A finish state cannot hold capacity. A step that would exceed capacity by itself fails with `V404`. If another case holds the needed slot, `V411` leaves the whole step uncommitted. A blocked timer stays queued.
+
+Try opening case `B` in the same file immediately after `A` chooses the insert. Use the same first two posts with `--case B`. The second post for `B` should fail until both jobs in `A` are finished. Retry the failed post with the original ID and revision. The two cases have independent input IDs, work queues, timers and revisions.
+
+A flow with a capacity declaration requires `--case ID` on every case command except `upgrade`, which upgrades the entire file. IDs contain 1 to 80 ASCII letters or digits. Use one file per pool, one flow per pool and a stable external identity for the pool. Independent files cannot enforce a shared limit. The limit applies to committed states. A machine that runs without authorization or an adapter that reports a false receipt can violate the physical limit.
 
 ## Restart a case
 
@@ -83,7 +93,7 @@ The case now says `FINISHED` and still has one request, `paid.1` for the courier
 Call the executable with argument arrays. Treat case files as private data. Never interpolate untrusted values into a shell command. Use a single case path and a stable external case identifier across workers.
 
 1. Read `pending --ready` with the flow and case paths. Each `REQUEST` line gives the case-local request ID, earliest delivery time in Unix milliseconds and the typed payload. A `TIMER` line describes a scheduled event.
-2. Use the case identifier and request ID together as the external idempotency key. A crash between delivery and `ack` can cause another delivery attempt. Coordinate workers or use an idempotent recipient. Reading pending work does not reserve it.
+2. Use the pool, case identifier and request ID together as the external idempotency key. A crash between delivery and `ack` can cause another delivery attempt. Use an idempotent recipient. Reading pending work does not reserve it.
 3. After a temporary failure, call `defer` with the request ID and `--due` time. Run `ack` only after delivery. Repeated acknowledgements are safe.
 4. Authenticate the sender in your adapter. Submit a typed response using `post` with a stable alphanumeric ID and the expected revision. Only accepted inputs advance the revision. Repeating an accepted input with its original revision returns `DUPLICATE`. A changed input under that ID fails. After `StaleRevision`, reload and decide if the event still applies.
 
@@ -97,6 +107,29 @@ demo=$(mktemp -d)/demo.log
 ```
 
 Only schedule a receipt if you already have trusted evidence. A timer alone cannot establish that the depot held stock. For business deadlines, schedule a clock event in a process with a [deadline](LANGUAGE.md#time-and-evidence). A worker must invoke `tick`. A due event can be rejected by the current state. The runtime records that attempt once without advancing the case revision.
+
+### Reserve a delivery attempt
+
+If workers can compete, claim the request before contacting the recipient. The following example uses the unacknowledged courier request from [Restart a case](#restart-a-case).
+
+```sh
+./vow claim "$flow" "$order" paid.1 --for 60000
+```
+
+The response includes a token, the absolute expiry in Unix milliseconds and the request. Pass that token to `ack` or `defer` using `--token N`. A 60-second claim lasts until the stated millisecond, exclusive. An expired claim can be replaced. A stale token cannot acknowledge or reschedule the replacement, even after restart. Once a request has been claimed, all subsequent attempts require a claim. Deferring it ends the current attempt. An acknowledgement of completed work is harmless.
+
+Use a consistent clock. Claim tokens increase within a case and identify delivery attempts. Keep the same external idempotency key across attempts. A paused worker could still contact the recipient after its claim expires. The recipient must deduplicate or reject stale attempts.
+
+### Run workers on separate machines
+
+Keep the authoritative bytes in a store that supports conditional writes. The [example worker](examples/workers/transaction.mjs) accepts a host-provided `read` and `compareAndSwap`. Its [network test](examples/workers/transaction.test.mjs) races two isolated workers against a temporary store.
+
+1. Read the current bytes and their version together. Copy them unchanged to a private local file. For a new pool, leave the input path absent.
+2. Run the desired case command with `--propose NEW_PATH`. A proposed change writes a fresh file and prints `PROPOSAL OLD_HASH NEW_HASH` before the tentative result. The hashes are SHA-256 over the exact bytes. A new input uses `absent`. A read or duplicate that changes nothing emits no proposal.
+3. Check both hashes. Commit the entire new file only if the stored version still matches the one read, or if the new key is still absent. Use the store's atomic operation. A separate read followed by an unconditional write can lose an update.
+4. Only use the result after that write succeeds. Discard a losing proposal, reload and reconsider the operation. For an ambiguous response, inspect the authoritative log and retry posts under their original IDs. If a claim response was lost, wait for expiry and reclaim. Never deliver a tentative request.
+
+Keep the storage version distinct from a case revision. Two cases competing for one press may both be at revision 1. Only one can replace the same pool snapshot. Your host supplies authenticated storage, trusted clocks, worker scheduling and delivery. A single shared snapshot serializes updates across its pool. Partition unrelated resources into independent pools.
 
 ## Change the participants in a live case
 
@@ -131,7 +164,7 @@ You can split or combine internal participants in one case this way. The check c
 
 One post drains internal links in first-in, first-out order. A failed link, a forbidden state or budget exhaustion leaves the whole step uncommitted. A successful step saves its event and the information needed to reconstruct the pending requests in one file. The runtime uses a sibling lock file, a flushed temporary file, an atomic replacement and a directory flush. Use a local filesystem supporting these operations. Retry ambiguous failures with the same input ID and revision.
 
-Every invocation replays the log and checks the flow and source hashes plus a checksum of the entries and results. A changed process, damaged log or failed replay stops the command. Keep the original sources and locks with the log. A checksum cannot prevent malicious edits or rollback to an older valid file. Back up the directory. The runtime replays the full history and rewrites it on each change. It is intended for small cases on one machine. It supplies no cluster coordination or automatic cutover of live workers.
+Every invocation replays the log and checks the flow and source hashes plus a checksum of the entries and results. A changed process, damaged log or failed replay stops the command. Keep the original sources and locks with the log. A checksum cannot prevent malicious edits or rollback to an older valid file. Back up the directory. The runtime replays the full history and rewrites it on each change. It is intended for small cases and pools. The budget limits the total number of entries in a pool. Local locking coordinates processes on one machine. For multiple machines use [conditional writes](#run-workers-on-separate-machines) and coordinate the cutover of live workers.
 
 ## Reading exploration results
 

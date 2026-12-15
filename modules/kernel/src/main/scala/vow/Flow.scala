@@ -9,6 +9,10 @@ import scala.collection.mutable
 private[vow] object Flow:
   type State = Map[String, Record]
   final case class Message(actor: String, data: Record) derives CanEqual
+  final case class Capacity(name: String, size: Int, holders: Set[(String, String)]):
+    def usage(state: State): Int =
+      state.count((id, record) => holders(id -> record.shape.name))
+
   final case class Actor(plan: Plan, finish: Set[String])
   final case class Step(state: State, outgoing: List[Message], cost: Int)
   final case class Failure(code: String, detail: String, cost: Int)
@@ -37,6 +41,9 @@ private[vow] object Flow:
         )
     def unique(names: List[Name]): Either[List[Problem], Unit] =
       Resolve.unique(names).toEither.leftMap(_.toChain.toList)
+    def split(term: Name): (Name, Name) =
+      val parts = term.text.split('.')
+      term.copy(text = parts.head) -> term.copy(text = parts.last)
     val ids = mutable.LinkedHashMap.empty[String, Int]
     for
       _ <- Either.cond(
@@ -96,12 +103,28 @@ private[vow] object Flow:
                         )
                  yield (l.sender.text, output) -> (l.receiver.text, input)
       banned <- spec.forbidden.traverse: terms =>
-                  val pairs = terms.map: term =>
-                    val parts = term.text.split('.')
-                    term.copy(text = parts.head) -> term.copy(text = parts.last)
+                  val pairs = terms.map(split)
                   unique(pairs.map(_._1)) *> pairs.traverse((who, state) =>
                     known(who, state).as(who.text -> state.text)
                   )
+      _ <- unique(spec.capacities.map(_.name))
+      capacities <- spec.capacities.traverse: c =>
+                      for
+                        size <- c.size.text.toIntOption.filter(_ > 0).toRight(failure(
+                                  c.size,
+                                  "Capacity must be a positive 32-bit integer."
+                                ))
+                        _ <- unique(c.holders)
+                        holders <- c.holders.traverse: term =>
+                                     val (who, state) = split(term)
+                                     known(who, state) *> Either.cond(
+                                       !actors.exists((id, a) =>
+                                         id == who.text && a.finish(state.text)
+                                       ),
+                                       who.text -> state.text,
+                                       failure(term, "A final state cannot keep a shared resource.")
+                                     )
+                      yield Capacity(c.name.text, size, holders.toSet)
       open <- spec.inlets.traverse: (who, port) =>
                 channel(who, port, false).map(who.text -> _)
       offers <- spec.offers.traverse: item =>
@@ -123,6 +146,7 @@ private[vow] object Flow:
       actors.toMap,
       links.toMap,
       banned,
+      capacities.sortBy(_.name),
       open.toSet,
       offers.distinct,
       ids.keys.toVector
@@ -133,6 +157,7 @@ final private[vow] class Flow private (
     val actors: Map[String, Flow.Actor],
     links: Map[(String, Shape), (String, Shape)],
     banned: List[List[(String, String)]],
+    val capacities: List[Flow.Capacity],
     val open: Set[(String, Shape)],
     val offers: List[Flow.Message],
     val keys: Vector[String]
@@ -190,10 +215,14 @@ final private[vow] class Flow private (
     val protectedActors = actors.collect:
       case (id, actor) if actor.plan.commitments.nonEmpty =>
         "protected " + id + " " + actor.plan.digest
-    inputs ++ outputs ++ protectedActors
+    inputs ++ outputs ++ protectedActors ++ capacities.map(c => s"capacity ${c.name} ${c.size}")
+
+  def exceeded(states: Iterable[State]): Option[Flow.Capacity] =
+    capacities.find(c => states.iterator.map(s => c.usage(s).toLong).sum > c.size.toLong)
 
   private[vow] def evidence(state: State, labels: Vector[String]): List[String] =
-    actors.keys.toList.sorted.flatMap: id =>
+    val usage = capacities.map(c => s"capacity ${c.name}=${c.usage(state)}")
+    usage ++ actors.keys.toList.sorted.flatMap: id =>
       val plan = actors(id).plan
       Option.when(plan.commitments.nonEmpty)(state.get(id).map(s => render(Message(id, s), labels))).flatten
 
@@ -218,7 +247,14 @@ final private[vow] class Flow private (
                 "Forbidden state " + terms.map((id, s) => id + "." + s).mkString(" and "),
                 count
               ))
-            case None => Right(Step(current, emitted.reverse, count))
+            case None =>
+              exceeded(List(current)) match
+                case Some(c) => Left(Failure(
+                    "V404",
+                    s"A single case exceeds ${c.name} capacity ${c.size}.",
+                    count
+                  ))
+                case None => Right(Step(current, emitted.reverse, count))
         case Some(_) if count >= limit =>
           Left(Failure(
             "V403",

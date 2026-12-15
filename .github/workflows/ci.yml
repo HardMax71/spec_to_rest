@@ -55,6 +55,7 @@ jobs:
         run: |
           npm ci --prefix editor --ignore-scripts
           npm --prefix editor test
+          node --test examples/workers/*.test.mjs
       - name: Package native compiler, sources and guides
         id: package
         shell: bash
