@@ -6,7 +6,12 @@ object ScalaChecks:
   def emit(checked: Verify.Checked, budget: Int): Either[List[Problem], ScalaTarget.Module] =
     val plan = checked.plan
     val inputs =
-      new Examples.Inputs(plan.schema, plan.activeRoutes, Examples.pivots(plan))
+      new Examples.Inputs(
+        plan.schema,
+        plan.activeRoutes,
+        Examples.pivots(plan),
+        Examples.calculated(plan)
+      )
     val total = checked.examined + inputs.defaults + checked.runs.map(_.decisions.size.toLong)
       .sum + JournalChecks.count(checked)
     if !checked.proved then Left(checked.unresolved)
@@ -67,7 +72,11 @@ object ScalaChecks:
         value match
           case Scalar.Moment(ms)     => checked(ms.toString, s"${ms}L")
           case Scalar.Member(member) => s"$alias.$t.$member"
-          case Scalar.Number(n)      => checked(n.toString, n.toString)
+          case Scalar.Invalid(_)     => "sys.error(\"Invalid arithmetic in checked samples\")"
+          case Scalar.Items(items) =>
+            val raw = names.items(kind, items, alias + ".")
+            s"""$alias.$t($raw).getOrElse(sys.error("Invalid $kind sample"))"""
+          case Scalar.Number(n) => checked(n.toString, n.toString)
           case Scalar.Key(index) =>
             val key    = keys.lift(index)
             val suffix = key.fold(index.toString)(s => "key_" + s.drop(1))

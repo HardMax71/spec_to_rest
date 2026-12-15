@@ -38,6 +38,31 @@ The desk captures the limit when a claim opens. A later policy change cannot alt
 - `source` lists the events the host can supply. `sink` lists requests the host can receive. A declaration gives the field names, types and public field order.
 - A pattern binds every named field once. `revision as reply` introduces a new local name. In a result, `revision = reply` assigns that value. A bare field uses its own name. Bindings and assignments may be written in any order.
 
+## Calculations and structured values
+
+The [packing process](examples/packing/v2.vow) sets the work route from the unit count. A worker can record a fee up to ten cents. A reading of nine cents incurs a one-cent charge. A reading of ten cents must take the rejection branch.
+
+```text
+type Fee = decimal[0.00..0.10]
+type Label = optional[Gift | Return]
+type Steps = sequence[Wrap | Print, 2]
+```
+
+- A decimal range uses a fixed scale of one to nine places. Use exactly that many digits after the decimal point in both bounds and all literals. The representation is a nonnegative 32-bit integer in minor units. For this range, the generated Scala constructor `Fee(9)` means `0.09`. There is no implicit rounding or conversion between currencies.
+- An optional choice holds either `[]` or a single value such as `[Gift]`. A bounded sequence holds zero to the declared maximum of 1 through 32 items. `[Print, Wrap]` and `[Wrap, Print]` differ. Repeated items are allowed. Each declaration defines its own named set of at least two alternatives. Compare these fields with `==` or `!=`.
+- In Scala, the generated item enums are `Item_Label` and `Item_Steps`. The constructors take `Option[Item_Label]` and `List[Item_Steps]` respectively. The outer `Option` returned by a constructor indicates whether the supplied value is valid.
+
+A result field can copy an input, supply a literal, select between two values or calculate one result. These are valid assignments in the example.
+
+```text
+route = if units > 3 then Line else Desk
+fee = fee + 0.01
+```
+
+Both branches must have the destination type. The condition uses one ordinary comparison. Use `+` or `-` for integers and decimals. Integer fields also support `*`. Both operands must have the destination type and each literal must fit its range. Nested calculations, arithmetic inside guards, division and decimal multiplication are outside this edition. Examples and traces supply concrete values.
+
+`V211` identifies an out-of-range result and shows the input and calculation in minor units. The verifier checks the entire affected numeric domain. Keep arithmetic ranges small. `V202` is an inconclusive result, including for an experimental build where arithmetic safety is unresolved.
+
 ## Named choices
 
 A desk can send notices by email, letter or app. Only app notices can use a short preview. The [delivery library](examples/notices/Notice/Delivery.v2.vowlib) defines the available channels and formats.
@@ -305,7 +330,7 @@ The header names both versions in increasing order. Both files must declare the 
 - Bind every old field once. Use `book as id` to rename a binding. Supply every new field once. A bare name copies the same field. Use `copy = id` to change the name or `renewals = 0` to set a numeric default.
 - Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. Keys and instants must come from fields of the same named type.
 - Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
-- Give distinct old alternatives distinct destinations. Edition 1 has no conditional migrations, calculations or external lookups.
+- Give distinct old alternatives distinct destinations. You can initialize additional fields with a conditional or a calculation. The [packing migration](examples/packing/upgrade.migration) derives the new route from the old unit count. Calculations must fit for every possible old record. The original fields must still be copied intact. A migration cannot perform external lookups or combine multiple cases.
 
 A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside protected commitments, expectations and examples when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
 
@@ -327,6 +352,8 @@ A journal upgrade must preserve its commitment, ID type, source names and identi
 state Pending(channel) -> Pending(channel, format = Full)
 sink Outbox.Send(channel) -> Outbox.Send(channel, format = Full)
 ```
+
+Preserve decimal scale when widening a range. Optional choices and sequences can gain members, and sequence bounds can increase. Changing an optional choice into a sequence changes the type.
 
 Reordering members preserves their meaning. Adding a member changes the public schema and requires a migration for comparison. An empty mapping body suffices when every old record carries over unchanged. Removing or renaming a member in a stored state, event or request fails with `V307`, even if none of the examples used that member.
 

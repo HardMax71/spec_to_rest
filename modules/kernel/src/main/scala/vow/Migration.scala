@@ -79,9 +79,12 @@ object Migration:
 
   private def restriction(before: Domain, after: Domain): Option[String] =
     (before, after) match
-      case (Domain.Instant, Domain.Instant)                                           => None
-      case (Domain.Key, Domain.Key)                                                   => None
-      case (Domain.Range(lo, hi), Domain.Range(low, high)) if low <= lo && hi <= high => None
+      case (Domain.Instant, Domain.Instant) => None
+      case (Domain.Key, Domain.Key)         => None
+      case (Domain.Range(lo, hi, s), Domain.Range(low, high, t))
+          if low <= lo && hi <= high && s == t => None
+      case (Domain.Series(a, n, x), Domain.Series(b, m, y))
+          if n <= m && x == y && a.forall(b.contains) => None
       case (Domain.Choice(old), Domain.Choice(current)) =>
         val missing = old.diff(current)
         Option.when(missing.nonEmpty)("Restore missing choices: " + missing.mkString(", ") + ".")
@@ -112,7 +115,7 @@ object Migration:
       def at(shape: Shape): Name =
         locations.getOrElse(shape.name, spec.process)
 
-      val explicit = rules.traverse(rule => resolver.mapping(rule, before, after))
+      val explicit = rules.traverse(rule => resolver.mapping(rule, before, after, from))
       (Resolve.unique(declared), explicit).mapN((_, pairs) => pairs.toMap).andThen: mappings =>
         val complete = before.traverse: source =>
           val identity = Option.when(after.contains(source))(
@@ -138,23 +141,53 @@ object Migration:
           }.as(pairs.toMap)
 
     private def validate(source: Shape, target: Construct, at: Name): Checked[Unit] =
+      def interval(value: Atom): Option[(Int, Int)] =
+        value match
+          case Atom.Number(n) => Some((n, n))
+          case Atom.Slot(i) => from.domains(source.fields(i).kind) match
+              case Domain.Range(lo, hi, _) => Some(lo -> hi)
+              case _                       => None
+          case _ => None
+      val unsafe = target.args.exists:
+        case Atom.Calculate(_, a, op, b, lo, hi) =>
+          !interval(a).zip(interval(b)).exists: (x, y) =>
+            List(x._1, x._2).forall(m =>
+              List(y._1, y._2).forall: n =>
+                val result = Numbers.eval(m, op, n)
+                result >= lo && result <= hi
+            )
+        case _ => false
+      val mutable = old.journal.toList.flatMap(j => List(j.left, j.total))
+      val derived = target.args.exists:
+        case Atom.Slot(_) => false
+        case value => value.parts.exists:
+            case Atom.Slot(i) => mutable.contains(source.fields(i))
+            case _            => false
       val kept = target.args.collect { case Atom.Slot(index) => index }.toSet
-      source.fields.zipWithIndex.toList.traverse_ : (field, i) =>
-        val kind = field.kind
-        if !kept(i) then
-          at.error(
-            "V308",
-            s"Migration discards ${source.name}.${field.name}.",
-            "Copy each prior field into the new record."
-          ).invalidNec
-        else
-          restriction(from.domains(kind), to.domains(kind)) match
-            case None => ().validNec
-            case Some(hint) => at.error(
-                "V307",
-                s"Cannot carry all values of $kind through ${source.name}.${field.name}.",
-                hint
-              ).invalidNec
+      if unsafe then
+        at.error(
+          "V310",
+          "A calculated field can leave its target range. Widen it or use a safe formula."
+        ).invalidNec
+      else if derived && old.journal.exists(_.pending.contains(source)) then
+        at.error("V310", "Do not derive frozen fields from adjustable journal quantities.").invalidNec
+      else
+        source.fields.zipWithIndex.toList.traverse_ : (field, i) =>
+          val kind = field.kind
+          if !kept(i) then
+            at.error(
+              "V308",
+              s"Migration discards ${source.name}.${field.name}.",
+              "Copy each prior field into the new record."
+            ).invalidNec
+          else
+            restriction(from.domains(kind), to.domains(kind)) match
+              case None => ().validNec
+              case Some(hint) => at.error(
+                  "V307",
+                  s"Cannot carry all values of $kind through ${source.name}.${field.name}.",
+                  hint
+                ).invalidNec
 
 final class Migration private (
     private[vow] val previous: Verify.Checked,
@@ -167,9 +200,16 @@ final class Migration private (
   private[vow] val old: Plan = previous.plan
 
   private[vow] def constants: List[Int] =
+    List(states, inputs, requests).flatMap(
+      _.valuesIterator.flatMap(_.args.flatMap(_.parts).collect {
+        case Atom.Number(n) => n
+      })
+    )
+
+  private[vow] def calculated: Set[String] =
     List(states, inputs, requests).flatMap(_.valuesIterator.flatMap(_.args.collect {
-      case Atom.Number(n) => n
-    }))
+      case Atom.Calculate(kind, _, _, _, _, _) => kind
+    })).toSet
 
   private[vow] def priorRoutes: List[Route] =
     val saved  = states.map((before, after) => after.shape -> before)

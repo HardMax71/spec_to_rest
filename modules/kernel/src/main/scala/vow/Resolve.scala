@@ -92,6 +92,26 @@ object Resolve:
       case Source.Definition.Key     => Domain.Key.validNec[Problem]
       case Source.Definition.Choice(members) =>
         unique(members).as(Domain.Choice(members.map(_.text).sorted.toVector))
+      case Source.Definition.Fixed(lo, hi) =>
+        val scale = lo.text.split('.').last.length
+        val data =
+          for
+            low  <- Numbers.parse(lo.text, scale)
+            high <- Numbers.parse(hi.text, scale)
+            if scale <= 9 && low <= high
+          yield Domain.Range(low, high, scale)
+        data.toValidNec(lo.error(
+          "V134",
+          "Use matching decimal scales of 1-9 places and ordered bounds up to 2147483647 minor units."
+        ))
+      case Source.Definition.Series(members, length) =>
+        (unique(members), length.traverse(number)).tupled.andThen: (_, size) =>
+          val max = size.getOrElse(1)
+          Validated.condNec(
+            max > 0 && max <= 32,
+            Domain.Series(members.map(_.text).sorted.toVector, max, length.isEmpty),
+            d.name.error("V135", "Use a sequence length between 1 and 32.")
+          )
       case Source.Definition.Range(lo, hi) =>
         (number(lo), number(hi)).tupled.andThen: (low, high) =>
           Validated.condNec(
@@ -172,21 +192,46 @@ object Resolve:
     def mapping(
         rule: Source.Mapping,
         prior: List[Shape],
-        current: List[Shape]
+        current: List[Shape],
+        previous: Schema
     ): Checked[(Shape, Construct)] =
       val role = rule.group.label
       matchFields(rule.before, prior, s"old $role").andThen: (shape, names) =>
         bind(names, shape.fields).andThen: env =>
-          construct(rule.after, current, s"new $role", env).map(shape -> _)
+          construct(rule.after, current, s"new $role", env, Some(previous)).map(shape -> _)
 
     private def construct(
         p: Source.Pattern,
         options: List[Shape],
         role: String,
-        env: Environment
+        env: Environment,
+        previous: Option[Schema] = None
     ): Checked[Construct] =
       matchFields(p, options, role).andThen: (shape, args) =>
-        args.zip(shape.fields).traverse((arg, f) => atom(arg, f.kind, env)).map(Construct(shape, _))
+        val values = args.zip(shape.fields).traverse: (arg, f) =>
+          p.expressions.get(f.name) match
+            case None => atom(arg, f.kind, env)
+            case Some(Source.Expression.Select(condition, yes, no)) =>
+              val source = previous.fold(this)(new Resolver(_))
+              (source.test(condition, env), atom(yes, f.kind, env), atom(no, f.kind, env)).mapN(
+                Atom.Select.apply
+              )
+            case Some(Source.Expression.Calculate(a, op, b)) =>
+              layout.domains(f.kind) match
+                case Domain.Range(low, high, scale) if scale == 0 || op.text != "*" =>
+                  (atom(a, f.kind, env), atom(b, f.kind, env)).mapN(Atom.Calculate(
+                    f.kind,
+                    _,
+                    op.text,
+                    _,
+                    low,
+                    high
+                  ))
+                case _ => op.error(
+                    "V136",
+                    "Use + or - on an integer or decimal, or * on an integer."
+                  ).invalidNec
+        values.map(Construct(shape, _))
 
     private def action(a: Source.Action, env: Environment): Checked[Action] =
       a match
@@ -206,9 +251,11 @@ object Resolve:
             if compare == Comparison.Eq || compare == Comparison.Ne then compare.validNec[Problem]
             else
               layout.domains(kind) match
-                case Domain.Instant | Domain.Range(_, _) => compare.validNec[Problem]
+                case Domain.Instant | Domain.Range(_, _, _) => compare.validNec[Problem]
                 case Domain.Key =>
                   t.op.error("V108", s"Key $kind supports only == and !=.").invalidNec
+                case Domain.Series(_, _, _) =>
+                  t.op.error("V108", s"$kind supports only == and !=.").invalidNec
                 case Domain.Choice(_) =>
                   t.op.error("V108", s"Choice $kind supports only == and !=.").invalidNec
           (atom(t.left, kind, env), allowed, atom(t.right, kind, env)).mapN(Test.apply)
@@ -226,6 +273,7 @@ object Resolve:
             Atom.Slot(index),
             n.error("V110", s"Expected $expected, found $actual in '${n.text}'.")
           )
+        case None if n.text.startsWith("[") => items(n, expected).map(Atom.Items(expected, _))
         case None if n.text.headOption.exists(_.isDigit) && n.text.endsWith("ms") =>
           n.error(
             "V129",
@@ -259,6 +307,17 @@ object Resolve:
         "Choose " + members.init.mkString(", ") + " or " + members.last + "."
       )
 
+    private[vow] def items(n: Name, expected: String): Checked[Vector[String]] =
+      val data   = n.text.drop(1).dropRight(1)
+      val values = if data.isEmpty then Vector.empty else data.split(',').toVector
+      layout.domains(expected) match
+        case Domain.Series(names, limit, _)
+            if values.length <= limit && values.forall(names.contains) => values.validNec
+        case domain => n.error(
+            "V135",
+            s"Invalid value ${n.text} for $expected. Expected ${domain.describe}."
+          ).invalidNec
+
     private[vow] def literal(n: Name, expected: String): Checked[Int] =
       layout.domains(expected) match
         case Domain.Choice(members) => unknownMember(n, expected, members).invalidNec
@@ -267,11 +326,18 @@ object Resolve:
             s"Expected an instant of type $expected, found a number.",
             "Supply a typed field, or use a timestamp such as 1700000000000ms in a history."
           ).invalidNec
-        case Domain.Key => n.error("V112", s"A number cannot provide a $expected key.").invalidNec
-        case Domain.Range(lo, hi) =>
-          number(n).andThen: value =>
+        case Domain.Key             => n.error("V112", s"A number cannot provide a $expected key.").invalidNec
+        case Domain.Series(_, _, _) => n.error("V135", s"Use brackets for $expected.").invalidNec
+        case Domain.Range(lo, hi, scale) =>
+          Numbers.parse(n.text, scale).toValidNec(n.error(
+            "V102",
+            s"Expected $expected with $scale decimal places and at most 2147483647 minor units."
+          )).andThen: value =>
             Validated.condNec(
               lo <= value && value <= hi,
               value,
-              n.error("V111", s"$value is outside $expected ($lo..$hi).")
+              n.error(
+                "V111",
+                s"${n.text} is outside $expected (${Numbers.render(lo, scale)}..${Numbers.render(hi, scale)})."
+              )
             )

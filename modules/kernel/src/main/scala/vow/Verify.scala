@@ -21,6 +21,7 @@ object Verify:
 
   def apply(plan: Plan, budget: Int = DefaultBudget): Either[List[Problem], Checked] =
     val pivots = Examples.pivots(plan)
+    val exact  = Examples.calculated(plan)
     val seen   = plan.rules.filterNot(_.expectation).map(_.route.input.name).toSet
     val unused = plan.schema.inputs.filterNot(s => seen.contains(s.name)).map: shape =>
       plan.sources(shape.name).error(
@@ -30,7 +31,7 @@ object Verify:
       )
     val groups = plan.activeRoutes.toList.sortBy(_.label).map(r => r -> plan.rulesFor(r))
     val report = groups.foldLeft(Progress(errors = unused)) { case (acc, (route, rules)) =>
-      val space = new Examples.Space(route, plan.schema, pivots)
+      val space = new Examples.Space(route, plan.schema, pivots, exact)
       if space.size > budget - acc.count then
         val at = rules.headOption.fold(plan.module.at)(_.at)
         val issue = Problem(
@@ -39,7 +40,11 @@ object Verify:
           s"Unresolved: ${route.label} needs ${space.size} representative inputs.",
           s"Increase --budget above $budget or simplify the fields."
         )
-        if rules.count(!_.expectation) > 1 then
+        if route.fields.exists(f => exact(f.kind)) then
+          acc.copy(errors =
+            issue.copy(hint = "Cannot prove arithmetic bounds. " + issue.hint) :: acc.errors
+          )
+        else if rules.count(!_.expectation) > 1 then
           acc.copy(
             errors = issue.copy(hint =
               "Cannot establish that handlers are disjoint. " + issue.hint
@@ -62,6 +67,25 @@ object Verify:
     space.cells.foreach: cell =>
       rules.foreach: r =>
         val _ = reached.add(r.at -> cell.matches(r))
+      rules.foreach: r =>
+        cell.choose(r).foreach:
+          case Action.Move(state, effects) =>
+            (state :: effects).foreach: output =>
+              output.args.foreach:
+                case calc: Atom.Calculate => calc.read(cell.values) match
+                    case Scalar.Invalid(reason) =>
+                      val _ = failures.getOrElseUpdate(
+                        r.at,
+                        Problem(
+                          "V211",
+                          r.at,
+                          s"Unsafe calculation on ${cell.render(plan.schema)}.",
+                          reason
+                        )
+                      )
+                    case _ => ()
+                case _ => ()
+          case _ => ()
       val selected = handlers.flatMap(r => cell.choose(r).map(r -> _))
       selected match
         case (first, _) :: (second, _) :: _ =>

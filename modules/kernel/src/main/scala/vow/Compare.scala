@@ -74,7 +74,10 @@ object Compare:
       else
         val current = migration.fold(next.rules.map(_.route))(_.priorRoutes)
         (old.rules.map(_.route) ++ current).distinct
-    new Examples.Inputs(old.schema, routes.toSet, pivots)
+    val exact = Examples.calculated(old) ++ Examples.calculated(next) ++ migration.toList.flatMap(
+      _.calculated
+    )
+    new Examples.Inputs(old.schema, routes.toSet, pivots, exact)
 
   private def compare(
       previous: Verify.Checked,

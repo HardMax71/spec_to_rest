@@ -6,9 +6,11 @@ final private[vow] case class Record(shape: Shape, values: Vector[Scalar]) deriv
       val text = v match
         case Scalar.Key(index) =>
           keys.lift(index).getOrElse(schema.sampleKey(f.kind, index))
-        case Scalar.Moment(ms)    => s"${ms}ms"
-        case Scalar.Number(value) => value.toString
-        case Scalar.Member(name)  => name
+        case Scalar.Moment(ms)      => s"${ms}ms"
+        case Scalar.Number(value)   => Numbers.show(schema.domains(f.kind), value)
+        case Scalar.Items(items)    => items.mkString("[", ",", "]")
+        case Scalar.Invalid(reason) => reason
+        case Scalar.Member(name)    => name
       s"${f.name}=$text"
     if fields.isEmpty then shape.name else shape.name + fields.mkString("(", ", ", ")")
 
@@ -47,7 +49,7 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
       case Action.Reject(code)        => Outcome.Reject(code)
 
   def matches(rule: Rule): Boolean =
-    rule.tests.forall(t => t.op.holds(t.left.read(values), t.right.read(values)))
+    rule.tests.forall(_.matches(values))
 
   def choose(rule: Rule): Option[Action] =
     if matches(rule) then Some(rule.result) else rule.alternative
@@ -67,19 +69,19 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
         s"$branch line ${rule.at.line}"
 
 private[vow] object Examples:
-  private def constants(action: Action): List[Int] =
-    action match
-      case Action.Reject(_) => Nil
-      case Action.Move(next, requests) =>
-        (next :: requests).flatMap(_.args.collect { case Atom.Number(n) => n })
+  private def atoms(rule: Rule): List[Atom] =
+    def results(action: Action): List[Atom] =
+      action match
+        case Action.Reject(_)            => Nil
+        case Action.Move(next, requests) => (next :: requests).flatMap(_.args)
+    (rule.tests.flatMap(t => List(t.left, t.right)) ++ results(rule.result) ++
+      rule.alternative.toList.flatMap(results)).flatMap(_.parts)
 
   def pivots(plan: Plan): List[Int] =
-    plan.rules.flatMap { rule =>
-      val tests = rule.tests.flatMap(t => List(t.left, t.right)).collect { case Atom.Number(n) =>
-        n
-      }
-      tests ++ constants(rule.result) ++ rule.alternative.toList.flatMap(constants)
-    }.distinct.sorted
+    plan.rules.flatMap(atoms).collect { case Atom.Number(n) => n }.distinct.sorted
+
+  def calculated(plan: Plan): Set[String] =
+    plan.rules.flatMap(atoms).collect { case Atom.Calculate(kind, _, _, _, _, _) => kind }.toSet
 
   // Within an open interval, at most width distinct values can be observed at once.
   private def range(lo: Int, hi: Int, width: Int, pivots: List[Int]): Vector[Int] =
@@ -89,30 +91,59 @@ private[vow] object Examples:
       ((left + 1) until right.min(left + 1 + width)).map(_.toInt)
     }.concat(cuts.map(_.toInt)).sorted.toVector
 
-  final class Inputs(schema: Schema, active: Set[Route], pivots: List[Int]):
+  final class Inputs(schema: Schema, active: Set[Route], pivots: List[Int], exact: Set[String]):
     val defaults: Long = (schema.states.size.toLong + 1) * schema.inputs.size - active.size
 
     def spaces: List[Space] =
-      active.toList.sortBy(_.label).map(new Space(_, schema, pivots))
+      active.toList.sortBy(_.label).map(new Space(_, schema, pivots, exact))
 
     def testCases: Iterator[Cell] =
       schema.routes.iterator.flatMap: route =>
-        val rows = new Space(route, schema, pivots).cells
+        val rows = new Space(route, schema, pivots, exact).cells
         if active(route) then rows else rows.take(1)
 
-  final class Space(route: Route, schema: Schema, pivots: List[Int]):
-    private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map: (name, count) =>
-      val values = schema.domains(name) match
-        case Domain.Instant          => Vector.tabulate(count)(i => Scalar.Moment(i.toLong))
-        case Domain.Key              => Vector.tabulate(count)(Scalar.Key.apply)
-        case Domain.Choice(members)  => members.map(Scalar.Member.apply)
-        case Domain.Range(low, high) => range(low, high, count, pivots).map(Scalar.Number.apply)
-      name -> values
+  final private case class Axis(size: BigInt, elements: () => Iterator[Scalar])
 
+  final class Space(
+      route: Route,
+      schema: Schema,
+      pivots: List[Int],
+      exact: Set[String] = Set.empty
+  ):
+    private def axis(name: String, count: Int): Axis =
+      def axisOf(values: Vector[Scalar]): Axis =
+        Axis(values.size, () => values.iterator)
+      schema.domains(name) match
+        case Domain.Instant         => axisOf(Vector.tabulate(count)(i => Scalar.Moment(i.toLong)))
+        case Domain.Key             => axisOf(Vector.tabulate(count)(Scalar.Key.apply))
+        case Domain.Choice(members) => axisOf(members.map(Scalar.Member.apply))
+        case Domain.Series(items, max, _) =>
+          def rows(length: Int): Iterator[Vector[String]] =
+            if length == 0 then Iterator.single(Vector.empty)
+            else rows(length - 1).flatMap(prefix => items.iterator.map(prefix :+ _))
+          val lengths = 0 to max
+          Axis(
+            lengths.map(n => BigInt(items.length).pow(n)).sum,
+            () => lengths.iterator.flatMap(rows).map(Scalar.Items.apply)
+          )
+        case Domain.Range(low, high, _) if exact(name) =>
+          Axis(
+            BigInt(high) - low + 1,
+            () =>
+              Iterator.iterate(low.toLong)(_ + 1).takeWhile(_ <= high).map(n =>
+                Scalar.Number(n.toInt)
+              )
+          )
+        case Domain.Range(low, high, _) =>
+          axisOf(range(low, high, count, pivots).map(Scalar.Number.apply))
+
+    private val choices = route.fields.groupMapReduce(_.kind)(_ => 1)(_ + _).map((name, count) =>
+      name -> axis(name, count)
+    )
     private val axes = route.fields.map(f => choices(f.kind))
     val size: BigInt = axes.foldLeft(BigInt(1))((n, a) => n * a.size)
 
     def cells: Iterator[Cell] =
       axes.foldLeft(Iterator.single(Vector.empty[Scalar])) { (rows, axis) =>
-        rows.flatMap(row => axis.iterator.map(row :+ _))
+        rows.flatMap(row => axis.elements().map(row :+ _))
       }.map(new Cell(route, _))

@@ -34,11 +34,20 @@ object Source:
     case Key
     case Instant
     case Range(low: Name, high: Name)
+    case Fixed(low: Name, high: Name)
+    case Series(members: List[Name], length: Option[Name])
     case Choice(members: List[Name])
   final case class Domain(name: Name, definition: Definition)
   final case class Variant(name: Name, fields: List[(Name, Name)])
   final case class Port(name: Name, input: Boolean, variants: List[Variant])
-  final case class Pattern(name: Name, entries: List[(Name, Name)])
+  enum Expression:
+    case Calculate(left: Name, operator: Name, right: Name)
+    case Select(test: Test, yes: Name, no: Name)
+  final case class Pattern(
+      name: Name,
+      entries: List[(Name, Name)],
+      expressions: Map[String, Expression] = Map.empty
+  )
   final case class Test(left: Name, op: Name, right: Name)
   enum Action:
     case Reject(reason: Name)

@@ -142,8 +142,8 @@ private[vow] object Lifecycle:
     val partial = source.partial.traverse: part =>
       val domain = schema.domains(required.last.kind)
       val positive = domain match
-        case Domain.Range(low, high) => low > 0 && low < high
-        case _                       => false
+        case Domain.Range(low, high, 0) => low > 0 && low < high
+        case _                          => false
       validate(positive, part.total, "Use a positive integer range with at least two balances.")
         .andThen(_ => event(part.report))
     val release = source.cancellation.traverse: rule =>

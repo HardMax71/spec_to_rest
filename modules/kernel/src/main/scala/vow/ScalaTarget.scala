@@ -77,6 +77,32 @@ object ScalaTarget:
         "Int"
       )).toList.flatten
 
+    def itemName(kind: String): String =
+      "Item_" + typeName(kind)
+
+    def items(kind: String, names: Vector[String], prefix: String): String =
+      val item   = prefix + itemName(kind)
+      val values = names.map(name => item + "." + name)
+      schema.domains(kind) match
+        case Domain.Series(_, _, true) => values.headOption.fold("None")(name => s"Some($name)")
+        case _                         => values.mkString(s"List[$item](", ", ", ")")
+
+    def expression(a: Atom, slots: Vector[String], prefix: String = ""): String =
+      def read(arg: Atom): String =
+        expression(arg, slots, prefix)
+      a match
+        case Atom.Slot(i)              => slots(i)
+        case Atom.Number(n)            => n.toString
+        case Atom.Member(kind, member) => s"$prefix${typeName(kind)}.$member"
+        case Atom.Items(kind, values)  => items(kind, values, prefix)
+        case Atom.Calculate(_, left, op, right, _, _) =>
+          s"(${read(left)}.toLong $op ${read(right)}).toInt"
+        case Atom.Select(test, yes, no) =>
+          s"(if ${condition(test, slots, prefix)} then ${read(yes)} else ${read(no)})"
+
+    def condition(test: Test, slots: Vector[String], prefix: String): String =
+      s"${expression(test.left, slots, prefix)} ${test.op.symbol} ${expression(test.right, slots, prefix)}"
+
     def typeName(kind: String): String =
       val local = schema.aliases.getOrElse(
         kind,
@@ -151,14 +177,24 @@ object ScalaTarget:
             s"  val $t: $base => Option[$t] = $constructor"
           )
         shape match
-          case Domain.Instant          => opaque("scala.Long", "value => Option.when(value >= 0L)(value)")
-          case Domain.Key              => opaque("String", "value => Option(value).filter(_.nonEmpty)")
-          case Domain.Range(low, high) => opaque("Int", s"bounded($low, $high)")
+          case Domain.Instant             => opaque("scala.Long", "value => Option.when(value >= 0L)(value)")
+          case Domain.Key                 => opaque("String", "value => Option(value).filter(_.nonEmpty)")
+          case Domain.Range(low, high, _) => opaque("Int", s"bounded($low, $high)")
+          case Domain.Series(members, limit, opt) =>
+            val item = names.itemName(kind)
+            val base = if opt then s"Option[$item]" else s"List[$item]"
+            val create = if opt then "value => Some(value)"
+            else s"value => Option.when(value.size <= $limit)(value)"
+            List(
+              "",
+              s"  enum $item derives CanEqual:",
+              "    case " + members.mkString(", ")
+            ) ++ opaque(base, create)
           case Domain.Choice(members) =>
             List("", s"  enum $t derives CanEqual:", "    case " + members.mkString(", "))
       val needsBounds = schema.domains.values.exists:
-        case Domain.Range(_, _) => true
-        case _                  => false
+        case Domain.Range(_, _, _) => true
+        case _                     => false
       if !needsBounds then declarations
       else
         declarations ++ List(
@@ -192,14 +228,8 @@ object ScalaTarget:
       val event   = select("event", "Event", route.input)
       val pattern = s"      case ($before, $event)"
 
-      def expression(a: Atom): String =
-        a match
-          case Atom.Slot(i)              => slots(i)
-          case Atom.Number(n)            => n.toString
-          case Atom.Member(kind, member) => s"${names.typeName(kind)}.$member"
-
       def make(c: Construct): String =
-        call(c.shape, c.args.map(expression))
+        call(c.shape, c.args.map(names.expression(_, slots)))
 
       def answer(a: Action): String =
         a match
@@ -210,7 +240,7 @@ object ScalaTarget:
             s"Decision.Commit(State.${make(state)}, $effects)"
 
       val guard =
-        rule.tests.map(t => s"${expression(t.left)} ${t.op.symbol} ${expression(t.right)}").mkString(
+        rule.tests.map(t => names.condition(t, slots, "")).mkString(
           " &&\n             "
         )
       val condition = if guard.isEmpty then "" else "\n          if " + guard

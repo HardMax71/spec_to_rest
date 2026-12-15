@@ -16,7 +16,7 @@ Expectations constrain the actual result even when a handler is missing and the 
 
 ## Why the input space is finite
 
-Edition 1 handler guards compare fields with one another or with constants of the same type. A move can copy a field or supply a constant. These restrictions make it possible to reason about all local comparisons with a finite set of representatives.
+Edition 1 handler guards compare fields with one another or with constants of the same type. A move can copy a field, supply a constant, select a value or calculate a bounded result. Comparisons admit a finite set of representatives. Arithmetic requires additional checks.
 
 Suppose two fields have the same type, an amount between 1 and 50000. The only constant in the program is 100. Keep 100. From each interval on either side take the first two available values. Now 1 and 2 can stand for any two distinct amounts below 100 in either order. The pair (1, 1) represents equality below 100. Values 101 and 102 do the same above 100. A representative is a witness for an input pattern. It is not a frequency estimate.
 
@@ -24,13 +24,19 @@ Suppose two fields have the same type, an amount between 1 and 50000. The only c
 
 1. Collect integer constants from tests and outputs. A comparison uses constants from both versions and any migration rules.
 2. For each bounded integer type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
-3. For an instant type with `n` fields, take millisecond values from zero through `n - 1`. Rank the distinct timestamps in any input from earliest to latest. Equal timestamps receive the same rank. Every comparison and field copy respects these ranks because rules and migrations cannot use fixed timestamps or arithmetic. Concrete examples run separately with their exact values.
+3. For an instant type with `n` fields, take millisecond values from zero through `n - 1`. Rank the distinct timestamps in any input from earliest to latest. Equal timestamps receive the same rank. Every comparison and field copy respects these ranks because rules and migrations cannot use fixed timestamps or calculate with instants. Concrete examples run separately with their exact values.
 4. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
 5. For a named choice, use all declared members. A state with three possible channels and two possible formats paired with an event carrying one of three channels has 18 combinations. The checker includes mismatches between the two channels.
 6. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
 7. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
 
-Arithmetic, string operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
+String operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
+
+### When ordering alone is insufficient
+
+Two values can lie in the same interval yet give different results under addition. For a type used in arithmetic, the checker enumerates **every value** of that type on active routes. The comparison includes calculated types from both versions and the mapping. Integer calculations use 64-bit intermediates before checking the destination bounds. The largest product of two nonnegative signed 32-bit operands fits in a signed 64-bit integer. Decimal addition and subtraction operate on exact minor units. For migration calculations, the validator also checks the corners of the operand intervals, including for records no handler emits.
+
+Each conditional contributes its comparison and both result constants to the partition. For an optional choice or bounded sequence, the checker enumerates all lists from length zero through the limit. It computes the product size before expanding the lists. [Arithmetic tests](modules/driver/src/test/scala/vow/driver/MathTest.scala) cover overflow, a single-value migration change and refusal to expand an excessive domain.
 
 ## Why a commitment survives a sequence
 

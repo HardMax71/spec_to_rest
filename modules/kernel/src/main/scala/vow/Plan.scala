@@ -3,17 +3,24 @@ package vow
 enum Domain derives CanEqual:
   case Key
   case Instant
-  case Range(low: Int, high: Int)
+  case Range(low: Int, high: Int, scale: Int = 0)
+  case Series(members: Vector[String], max: Int, optional: Boolean)
   case Choice(members: Vector[String])
 
   def describe: String =
     this match
-      case Instant          => "instant"
-      case Key              => "key"
-      case Range(low, high) => s"Int[$low..$high]"
-      case Choice(members)  => members.mkString(" | ")
+      case Instant             => "instant"
+      case Key                 => "key"
+      case Range(low, high, 0) => s"Int[$low..$high]"
+      case Range(low, high, scale) =>
+        s"decimal[${Numbers.render(low, scale)}..${Numbers.render(high, scale)}]"
+      case Series(items, _, true)  => items.mkString("optional[", " | ", "]")
+      case Series(items, n, false) => items.mkString("sequence[", " | ", s", $n]")
+      case Choice(members)         => members.mkString(" | ")
 
 enum Scalar derives CanEqual:
+  case Items(names: Vector[String])
+  case Invalid(reason: String)
   case Moment(millis: Long)
   case Number(value: Int)
   case Key(index: Int)
@@ -30,12 +37,31 @@ final case class Route(state: Option[Shape], input: Shape) derives CanEqual:
     state.fold("start")(_.name) + " / " + input.name
 
 enum Atom derives CanEqual:
+  case Items(kind: String, names: Vector[String])
+  case Select(test: Test, yes: Atom, no: Atom)
+  case Calculate(kind: String, left: Atom, op: String, right: Atom, low: Int, high: Int)
   case Slot(index: Int)
   case Number(value: Int)
   case Member(kind: String, name: String)
 
+  private[vow] def parts: List[Atom] =
+    this match
+      case Select(t, yes, no)          => List(t.left, t.right, yes, no)
+      case Calculate(_, a, _, b, _, _) => List(this, a, b)
+      case _                           => List(this)
+
   private[vow] def read(values: Vector[Scalar]): Scalar =
     this match
+      case Items(_, names)    => Scalar.Items(names)
+      case Select(t, yes, no) => if t.matches(values) then yes.read(values) else no.read(values)
+      case Calculate(kind, left, op, right, lo, hi) =>
+        (left.read(values), right.read(values)) match
+          case (Scalar.Number(a), Scalar.Number(b)) =>
+            val result = Numbers.eval(a, op, b)
+            if result >= lo && result <= hi then Scalar.Number(result.toInt)
+            else
+              Scalar.Invalid(s"$a $op $b gives $result outside $kind ($lo..$hi) in storage units.")
+          case _ => Scalar.Invalid(s"Expected numeric operands of type $kind.")
       case Slot(i)         => values(i)
       case Number(n)       => Scalar.Number(n)
       case Member(_, name) => Scalar.Member(name)
@@ -62,7 +88,9 @@ enum Comparison(val symbol: String) derives CanEqual:
       case (Scalar.Number(a), Scalar.Number(b)) => compare(a, b)
       case _                                    => (this == Eq && left == right) || (this == Ne && left != right)
 
-final case class Test(left: Atom, op: Comparison, right: Atom)
+final case class Test(left: Atom, op: Comparison, right: Atom) derives CanEqual:
+  def matches(values: Vector[Scalar]): Boolean =
+    op.holds(left.read(values), right.read(values))
 final case class Construct(shape: Shape, args: Vector[Atom])
 enum Action:
   case Reject(code: String)

@@ -86,16 +86,18 @@ object Scenario:
               "V129",
               "Expected milliseconds between 0 and 9223372036854775807."
             ))
+      else if arg.text.startsWith("[") then resolver.items(arg, kind).map(Scalar.Items.apply)
       else if arg.text.headOption.exists(_.isDigit) then
         resolver.literal(arg, kind).map(Scalar.Number.apply)
       else if arg.text.headOption.exists(_.isUpper) then
         resolver.member(arg, kind).map(Scalar.Member.apply)
       else
         val example = schema.domains(kind) match
-          case Domain.Instant         => "1700000000000ms"
-          case Domain.Key             => "@A12"
-          case Domain.Range(low, _)   => low.toString
-          case Domain.Choice(members) => members.head
+          case Domain.Instant              => "1700000000000ms"
+          case Domain.Key                  => "@A12"
+          case Domain.Range(low, _, scale) => Numbers.render(low, scale)
+          case Domain.Series(_, _, _)      => "[]"
+          case Domain.Choice(members)      => members.head
         arg.error(
           "V114",
           s"Expected a concrete $kind value for '${field.name}'.",
@@ -103,8 +105,11 @@ object Scenario:
         ).invalidNec
 
     def record(pattern: Source.Pattern, options: List[Shape], group: String): Checked[Record] =
-      resolver.matchFields(pattern, options, group).andThen: (shape, args) =>
-        args.zip(shape.fields).traverse(value).map(Record(shape, _))
+      if pattern.expressions.nonEmpty then
+        pattern.name.error("V114", "Use concrete values in traces and offers.").invalidNec
+      else
+        resolver.matchFields(pattern, options, group).andThen: (shape, args) =>
+          args.zip(shape.fields).traverse(value).map(Record(shape, _))
 
     def result(action: Source.Action): Checked[Outcome] =
       action match

@@ -53,11 +53,13 @@ path: NAME ('.' NAME)*;
 declaration: 'key' NAME
            | instant='instant' NAME
            | 'type' NAME '=' 'Int' '[' low=NAT '..' high=NAT ']'
+           | 'type' NAME '=' 'decimal' '[' lower=FIXED '..' upper=FIXED ']'
+           | 'type' NAME '=' (maybe='optional' '[' choice ']' | 'sequence' '[' choice ',' size=NAT ']')
            | 'type' NAME '=' choice
            | direction=('source'|'sink') NAME '=' variant ('|' variant)*;
 choice: NAME ('|' NAME)+;
 variant: NAME ('(' field (',' field)* ')')?;
-local: LOCAL | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
+local: LOCAL | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
      | 'overdue' | 'receipt' | 'timely' | 'late'
      | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
@@ -72,7 +74,7 @@ block: 'in' pattern '{' handler+ '}';
 handler: kind=('on'|'expect') incoming ('when' condition ('and' condition)*)?
          '->' main=result ('else' '->' other=result)?;
 condition: left=atom OP right=atom;
-atom: local | NAT | NAME | MILLIS;
+atom: local | NAT | FIXED | NAME | MILLIS | '[' (NAME (',' NAME)*)? ']';
 incoming: NAME '.' pattern;
 pattern: NAME ('(' binding (',' binding)* ')')?;
 binding: fieldName=local ('as' alias=local)?;
@@ -80,7 +82,9 @@ result: 'reject' NAME | move;
 move: value ('emit' effect)*;
 effect: NAME '.' value;
 value: NAME ('(' argument (',' argument)* ')')?;
-argument: local ('=' (atom | SYMBOL))?;
+argument: local ('=' (atom (operator=('+' | '-' | '*') rhs=atom)? | SYMBOL
+        | 'if' condition 'then' yes=atom 'else' no=atom))?;
+FIXED: ('0' | [1-9][0-9]*) '.' [0-9]+;
 
 MILLIS: ('0' | [1-9][0-9]*) 'ms';
 SYMBOL: '@' [A-Za-z0-9]+;

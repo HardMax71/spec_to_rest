@@ -147,7 +147,12 @@ object Parser:
     val types = domains.map: d =>
       val definition = Option(d.choice()) match
         case Some(options) =>
-          Source.Definition.Choice(options.NAME().asScala.toList.map(t => name(t.getSymbol)))
+          val members = options.NAME().asScala.toList.map(t => name(t.getSymbol))
+          if Option(d.size).nonEmpty || Option(d.maybe).isDefined then
+            Source.Definition.Series(members, Option(d.size).map(name))
+          else Source.Definition.Choice(members)
+        case None if Option(d.lower).isDefined =>
+          Source.Definition.Fixed(name(d.lower), name(d.upper))
         case None if Option(d.instant).isDefined => Source.Definition.Instant
         case None =>
           Option(d.low).fold[Source.Definition](Source.Definition.Key)(lo =>
@@ -260,8 +265,7 @@ object Parser:
     qualified(i.getStart, pattern(i.pattern()))
 
   private def handler(h: VowParser.HandlerContext): Source.Handler =
-    val tests = h.condition().asScala.toList.map: c =>
-      Source.Test(name(c.left.getStart), name(c.OP().getSymbol), name(c.right.getStart))
+    val tests = h.condition().asScala.toList.map(test)
     Source.Handler(
       incoming(h.incoming()),
       tests,
@@ -279,8 +283,25 @@ object Parser:
   private def move(m: VowParser.MoveContext): Source.Action =
     Source.Action.Move(value(m.value()), m.effect().asScala.toList.map(effect))
 
+  private def literal(a: VowParser.AtomContext): Name =
+    name(a.getStart).copy(text = a.getText)
+
+  private def test(c: VowParser.ConditionContext): Source.Test =
+    Source.Test(literal(c.left), name(c.OP().getSymbol), literal(c.right))
+
   private def value(v: VowParser.ValueContext): Source.Pattern =
-    val entries = v.argument().asScala.toList.map: a =>
-      val selected = Option(a.SYMBOL()).map(_.getSymbol).orElse(Option(a.atom()).map(_.getStart))
-      name(a.getStart) -> name(selected.getOrElse(a.getStart))
-    Source.Pattern(name(v.getStart), entries)
+    val args = v.argument().asScala.toList
+    val entries = args.map: a =>
+      val key = name(a.getStart)
+      val item =
+        Option(a.SYMBOL()).map(t => name(t.getSymbol)).orElse(Option(a.atom(0)).map(literal))
+      key -> item.getOrElse(key)
+    val formulas = args.flatMap: a =>
+      val expr = Option(a.operator).map(op =>
+        Source.Expression.Calculate(literal(a.atom(0)), name(op), literal(a.rhs))
+      )
+        .orElse(Option(a.condition()).map(c =>
+          Source.Expression.Select(test(c), literal(a.yes), literal(a.no))
+        ))
+      expr.map(a.getStart.getText -> _)
+    Source.Pattern(name(v.getStart), entries, formulas.toMap)

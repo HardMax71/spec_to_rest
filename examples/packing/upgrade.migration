@@ -1,0 +1,4 @@
+edition 1 module Warehouse.Packing version 1 -> 2
+process Pack {
+  state Ready(units) -> Ready(units, route = if units > 3 then Line else Desk)
+}

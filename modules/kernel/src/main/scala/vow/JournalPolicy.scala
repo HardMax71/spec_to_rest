@@ -73,8 +73,8 @@ private[vow] object JournalPolicy:
       val shared = duties.filterNot(_.name.text == duty.name.text).exists: other =>
         other.terms.fields.exists(f => f == total || f == left)
       val positive = schema.domains(total.kind) match
-        case Domain.Range(1, _) => true
-        case _                  => false
+        case Domain.Range(1, _, 0) => true
+        case _                     => false
       if shared then
         source.duty.error("V132", "Use separate quantity fields for other commitments.").invalidNec
       else if !positive then
