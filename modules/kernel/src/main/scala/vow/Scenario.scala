@@ -61,9 +61,11 @@ object Scenario:
         s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties"
       (label :: lines).mkString("\n")
 
-  final private[vow] class Reader(schema: Schema):
-    val resolver     = new Resolve.Resolver(schema)
-    private val keys = mutable.LinkedHashMap.empty[String, Int]
+  final private[vow] class Reader(
+      schema: Schema,
+      keys: mutable.LinkedHashMap[String, Int] = mutable.LinkedHashMap.empty[String, Int]
+  ):
+    val resolver = new Resolve.Resolver(schema)
 
     def key(id: String): Int =
       keys.getOrElseUpdate(id, keys.size)

@@ -1,5 +1,13 @@
 grammar Vow;
 
+network: 'edition' edition=NAT 'flow' name=NAME '{' participant+ connection* constraint* inlet* sample+ '}' EOF;
+participant: 'use' actor=NAME 'finish' states+=NAME ('|' states+=NAME)*;
+connection: 'link' sender=NAME '.' output=eventName '->' receiver=NAME '.' input=eventName;
+constraint: 'avoid' eventName ('and' eventName)*;
+inlet: 'accept' actor=NAME '.' eventName;
+sample: 'offer' injection;
+injection: actor=NAME '.' effect;
+delivery: injection EOF;
 unit: header declaration* process commitment* journal? example* EOF;
 library: header declaration+ EOF;
 header: 'edition' edition=NAT 'module' path 'version' revision=NAT inclusion*;
@@ -53,6 +61,7 @@ local: LOCAL | 'import' | 'commitment' | 'issue' | 'keep' | 'pending' | 'settle'
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
      | 'overdue' | 'receipt' | 'timely' | 'late'
      | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
+     | 'accept' | 'flow' | 'use' | 'finish' | 'link' | 'avoid' | 'offer'
      | 'journal' | 'history' | 'amend' | 'correct' | 'reverse' | 'to';
 field: local ':' NAME;
 process: 'process' name=NAME 'by' key=NAME '{'

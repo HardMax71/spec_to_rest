@@ -37,6 +37,10 @@ object Main extends IOApp:
       val check = Opts.subcommand("check", "Check a process and its expectations.") {
         (source, budget).mapN(Driver.check)
       }
+      val explore =
+        Opts.subcommand("explore", "Check completion, blocked cases and cycles for a flow.") {
+          (Opts.argument[String]("file.flow"), budget).mapN(FlowFile.explore)
+        }
       val old     = Opts.argument[String]("old.vow")
       val current = Opts.argument[String]("new.vow")
       val mapping =
@@ -57,7 +61,9 @@ object Main extends IOApp:
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
-      lock.orElse(inspect).orElse(check).orElse(replay).orElse(diff).orElse(build).orElse(tests)
+      Commands.cases(budget).orElse(explore).orElse(lock).orElse(inspect).orElse(check).orElse(
+        replay
+      ).orElse(diff).orElse(build).orElse(tests)
         .orElse(migrate)
     }
 

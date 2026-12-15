@@ -1,0 +1,23 @@
+edition 1
+module Checkout.Stock version 1
+import Shop.Types version 1 { Order }
+source Warehouse = Reserve(order: Order)
+source Depot = Held(order: Order)
+sink Work = Hold(order: Order)
+sink Proof = Held(order: Order)
+
+process Stock by Order {
+  state Waiting(order: Order) | Done(order: Order)
+  start Warehouse.Reserve(order) -> Waiting(order) emit Work.Hold(order)
+  in Waiting(order) {
+    on Depot.Held(order as ref) when ref == order -> Done(order) emit Proof.Held(order)
+  }
+  otherwise reject NotApplicable
+}
+
+commitment Stock {
+  issue on Warehouse.Reserve
+  keep order
+  pending Waiting
+  settle on Depot.Held into Done
+}

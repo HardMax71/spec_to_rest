@@ -7,6 +7,18 @@ final case class Name(text: String, at: Position):
     Problem(code, at, message, hint)
 
 object Source:
+  final case class Participant(actor: Name, finish: List[Name])
+  final case class Link(sender: Name, output: Name, receiver: Name, input: Name)
+  final case class Injection(actor: Name, event: Pattern)
+  final case class Network(
+      edition: Name,
+      name: Name,
+      actors: List[Participant],
+      links: List[Link],
+      forbidden: List[List[Name]],
+      inlets: List[(Name, Name)],
+      offers: List[Injection]
+  )
   final case class Selection(member: Name, local: Name)
   final case class Import(module: Name, version: Name, selections: List[Selection])
   final case class Library(

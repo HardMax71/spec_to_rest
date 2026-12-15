@@ -58,6 +58,24 @@ object Parser:
         Source.Post(name(step.id), name(step.revision), command, Option(step.result()).map(result))
       Source.Trace(None, Nil, entries)
 
+  private def injection(e: VowParser.InjectionContext): Source.Injection =
+    Source.Injection(name(e.actor), effect(e.effect()))
+
+  def delivery(text: String): Either[List[Problem], Source.Injection] =
+    decode(text)(_.delivery())(tree => injection(tree.injection()))
+
+  def network(text: String): Either[List[Problem], Source.Network] =
+    decode(text)(_.network()): tree =>
+      val actors = tree.participant().asScala.toList.map: p =>
+        Source.Participant(name(p.actor), p.states.asScala.toList.map(name))
+      val links = tree.connection().asScala.toList.map: c =>
+        Source.Link(name(c.sender), event(c.output), name(c.receiver), event(c.input))
+      val forbidden = tree.constraint().asScala.toList.map: c =>
+        c.eventName().asScala.toList.map(event)
+      val inlets = tree.inlet().asScala.toList.map(i => name(i.actor) -> event(i.eventName()))
+      val offers = tree.sample().asScala.toList.map(s => injection(s.injection()))
+      Source.Network(name(tree.edition), name(tree.name), actors, links, forbidden, inlets, offers)
+
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>
       val mappings = tree.mapping().asScala.toList.map: rule =>
@@ -186,9 +204,10 @@ object Parser:
       )
     )
 
+  private def event(ref: VowParser.EventNameContext): Name =
+    name(ref.getStart).copy(text = ref.getText)
+
   private def commitment(c: VowParser.CommitmentContext): Source.Commitment =
-    def event(ref: VowParser.EventNameContext): Name =
-      name(ref.getStart).copy(text = ref.getText)
     Source.Commitment(
       name(c.name),
       Option(c.origin).map(name),

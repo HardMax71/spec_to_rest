@@ -3,3 +3,4 @@
 *.vow.lock text eol=lf
 *.migration text eol=lf
 *.trace text eol=lf
+*.flow text eol=lf

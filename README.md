@@ -4,7 +4,7 @@ When a policy changes, what happens to cases already in progress? Describe the s
 
 Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module with matching tests.
 
-**Edition 1 is a working preview.** The compiler runs locally and checks one decision at a time. Your application stores each case, accepts events and delivers the requests a decision returns. [What the checks cover](VERIFICATION.md)
+**Edition 1 is a working preview.** The compiler checks individual decisions and explores connected processes. You can run a case locally or embed a decision in your application. Your integration delivers requests to outside systems. [What the checks cover](VERIFICATION.md)
 
 ## Try a policy change
 
@@ -107,6 +107,16 @@ A customer orders 12 units and receives four. The shop asks the depot to stop. T
 ```
 
 In [the order process](examples/orders/v2.vow), the depot reports the quantity left to ship. Watch `Ship` fall from 12 to 8 to 5. The old confirmation for 8 fails. Confirmation for 5 replaces `Ship` with `Restore`, and only a matching ledger receipt clears it. The second example shows what happens when the final shipment beats cancellation. [How partial fulfillment works](LANGUAGE.md#partial-fulfillment-and-cancellation)
+
+## Coordinate payment and stock
+
+Can a sale finish if stock is reserved before payment arrives? Check both orders of arrival in the [checkout flow](examples/checkout/shop.flow).
+
+```sh
+./vow explore examples/checkout/shop.flow
+```
+
+[Run a case across restarts](FLOWS.md) to submit events, inspect queued work and acknowledge delivery.
 
 ## Correct a receipt
 

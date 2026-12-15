@@ -138,6 +138,14 @@ The search includes old inputs newly handled by the candidate, even if they prev
 
 The handler guarantee applies to sequences of old events starting in any translated old state. For journal commands, verification covers the adjustment rules described above, named histories and the checks during conversion of a specific book. New events, newly admitted values and cases reached through those operations require their own expectations. The compiler does not inspect stored bytes, change a database or check how a downstream service interprets a request. The [migration tests](modules/driver/src/test/scala/vow/driver/MigrationTest.scala) exercise these checks. [LoanDemo](examples/loans/LoanDemo.scala) tests the generated converter on concrete records.
 
+## Flows
+
+[Flow](modules/kernel/src/main/scala/vow/Flow.scala) routes internal messages in order. [Explore](modules/kernel/src/main/scala/vow/Explore.scala) visits the reachable combinations of participant states from a fresh case. It retains a predecessor for each discovery. Rejected external events do not change the configuration. The search stops on an internal failure or forbidden result. Every unfinished configuration needs an accepted successor.
+
+Completed configurations get rank zero. A predecessor gets one plus the maximum successor rank once all its successors have ranks. If a configuration still lacks a rank, following unranked successors eventually repeats a configuration in the finite graph. The report shows a path and a repeatable cycle.
+
+[Flow.thy](proofs/Flow.thy) proves that a decreasing natural rank bounds every path and precludes an infinite execution. Together with progress, it implies maximal runs end in a finish state. A separate lemma describes rollback when a suffix of a batch fails. These results assume the stated transition relation and rank conditions. They do not prove the graph construction, filesystem or adapter implementation. [Flow scope and runtime assumptions](FLOWS.md#reading-exploration-results)
+
 ## Evidence and limits
 
 - [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. The lemmas `choice_rows_exact`, `choice_rows_size` and `choice_widening` establish that the product contains exactly the well-typed rows, its size is the product of the lengths, and extending each set of names retains all old rows. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.

@@ -260,6 +260,10 @@ Manager.Approve -> reject OutOfOrder
 
 The output shows the prior state, event, result and handler line. `else` points to the handler whose guard failed. `otherwise` means no handler selected an answer. The compiler never delivers the requests or persists state. External histories only affect that run. Use the same process revision as the saved data.
 
+## Connected processes
+
+A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.flow` to check a closed set of offers for deadlocks and cycles. The same file drives `post`, `pending`, `ack`, `defer`, `schedule` and `tick`. See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
+
 ## Running the compiler
 
 | Command | Behavior |
