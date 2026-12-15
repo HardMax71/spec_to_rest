@@ -18,7 +18,9 @@ The [test](cluster.test.mjs) creates temporary certificates, ports and directori
 
 For three independent failure domains, use three hosts with persistent local disks. Choose stable, distinct IP addresses and the same odd number of voters on every host. The server requires at least three. Restrict access to the peer port to group members and the HTTPS port to trusted workers.
 
-Use separate certificate authorities for the group and its workers. Give each member its own certificate and private key. The member certificate needs its IP address as a subject alternative name and usage for both TLS servers and clients. Workers need client certificates. Every worker accepted by this group has read and replace access to the whole pool. Keep different trust domains in separate groups. Protect the keys, database and snapshots, including at rest.
+Use separate certificate authorities for the group and its workers. Supply PEM files containing only CA certificates. You can include both old and new authorities during rotation. At startup the store rejects any CA public key listed in both files. Keep the two certificate hierarchies independent, including their intermediate authorities.
+
+Give each member its own certificate and private key. The member certificate needs its IP address as a subject alternative name and usage for both TLS servers and clients. Workers need client certificates. Every worker accepted by this group has read and replace access to the whole pool. Keep different trust domains in separate groups. Protect the keys, database and snapshots, including at rest.
 
 Set `MEMBER_IP` on each host to its own address. Replace these documentation addresses with the same real membership on all three hosts. Use a new directory on each persistent volume. Run this command once on each host for a **new cluster**.
 

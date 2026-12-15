@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { once } from "node:events"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -22,6 +22,7 @@ async function credentials(folder, name, ca) {
     "-x509", "-days", "1", "-subj", "/CN=" + name, "-out", file(".crt"), "-keyout", file(".key")]
   if (ca) args.push("-CA", join(folder, ca + ".crt"), "-CAkey", join(folder, ca + ".key"),
     "-addext", "subjectAltName=IP:127.0.0.1", "-addext", "basicConstraints=critical,CA:FALSE")
+  else args.push("-addext", "basicConstraints=critical,CA:TRUE")
   execFileSync("openssl", args, { stdio: "pipe" })
   return { cert: await readFile(file(".crt")), key: await readFile(file(".key")) }
 }
@@ -59,18 +60,34 @@ test("replicated pool survives a leader crash and refuses to serve an isolated r
       await rm(dir, { recursive: true, force: true })
     })
     const ca = (await credentials(dir, "cluster")).cert
-    await credentials(dir, "workers")
+    const workers = await credentials(dir, "workers")
+    const rotation = await credentials(dir, "rotation")
     const member = await credentials(dir, "node", "cluster")
     const worker = await credentials(dir, "worker", "workers")
     const ports = await addresses()
     const peers = ports.slice(0, 3)
     const urls = ports.slice(3).map(p => "https://" + p)
-    function start(id, fresh = false) {
-      const child = spawn(server, [
+    function settings(id, workerCA = "rotation-bundle.crt") {
+      return [
         "-peer", peers[id], "-members", peers.join(","), "-listen", ports[id+3],
-        "-cert", "node.crt", "-key", "node.key", "-peer-ca", "cluster.crt", "-worker-ca", "workers.crt",
-        "-data", "data" + id, ...(fresh ? ["-init"] : []),
-      ], { cwd: dir, stdio: ["ignore", "ignore", "pipe"] })
+        "-cert", "node.crt", "-key", "node.key", "-peer-ca", "cluster.crt", "-worker-ca", workerCA,
+        "-data", "data" + id,
+      ]
+    }
+    await writeFile(join(dir, "rotation-bundle.crt"), Buffer.concat([rotation.cert, workers.cert]))
+    await writeFile(join(dir, "mixed.crt"), Buffer.concat([workers.cert, ca]))
+    for (const [roots, message] of [
+      ["cluster.crt", /separate trust roots/],
+      ["mixed.crt", /separate trust roots/],
+      ["worker.crt", /invalid CA certificate/],
+      ["worker.key", /expected PEM certificates/],
+    ]) {
+      assert.throws(() => execFileSync(server, settings(0, roots), { cwd: dir, stdio: "pipe" }),
+        message)
+    }
+    function start(id, fresh = false) {
+      const child = spawn(server, [...settings(id), ...(fresh ? ["-init"] : [])],
+        { cwd: dir, stdio: ["ignore", "ignore", "pipe"] })
       child.stderr.on("data", chunk => logs.push(chunk.toString()))
       nodes.set(id, child)
     }
@@ -121,4 +138,9 @@ test("replicated pool survives a leader crash and refuses to serve an isolated r
     await leader()
     assert.deepEqual(await store.read(), before)
     assert.equal(await store.compareAndSwap(old.version, old.bytes), false)
+    await Promise.all([...nodes.values()].map(async child => {
+      const exit = once(child, "exit", { signal: AbortSignal.timeout(20000) })
+      assert.ok(child.kill("SIGTERM"))
+      assert.deepEqual(await exit, [0, null])
+    }))
   })

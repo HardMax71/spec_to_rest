@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -38,13 +40,31 @@ func (s streams) Dial(address raft.ServerAddress, timeout time.Duration) (net.Co
 	return tls.DialWithDialer(&net.Dialer{Timeout: timeout}, "tcp", string(address), s.config)
 }
 
-func authorities(path string) (*x509.CertPool, error) {
+type authorities struct {
+	pool *x509.CertPool
+	keys map[string]bool
+}
+
+func loadAuthorities(path string) (*authorities, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	roots := x509.NewCertPool()
-	if !roots.AppendCertsFromPEM(data) {
+	roots := &authorities{x509.NewCertPool(), make(map[string]bool)}
+	for len(bytes.TrimSpace(data)) > 0 {
+		block, rest := pem.Decode(data)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("expected PEM certificates in %s", path)
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil || !cert.IsCA {
+			return nil, fmt.Errorf("invalid CA certificate in %s", path)
+		}
+		roots.pool.AddCert(cert)
+		roots.keys[string(cert.RawSubjectPublicKeyInfo)] = true
+		data = rest
+	}
+	if len(roots.keys) == 0 {
 		return nil, fmt.Errorf("no trusted certificates in %s", path)
 	}
 	return roots, nil
@@ -66,21 +86,23 @@ func (s settings) security() (*tls.Config, *tls.Config, error) {
 	if err := leaf.VerifyHostname(host); err != nil {
 		return nil, nil, err
 	}
-	peers, err := authorities(s.peers)
+	peers, err := loadAuthorities(s.peers)
 	if err != nil {
 		return nil, nil, err
 	}
-	clients, err := authorities(s.clients)
+	clients, err := loadAuthorities(s.clients)
 	if err != nil {
 		return nil, nil, err
 	}
-	if peers.Equal(clients) {
-		return nil, nil, errors.New("use separate trust roots for workers and peers")
+	for key := range peers.keys {
+		if clients.keys[key] {
+			return nil, nil, errors.New("use separate trust roots for workers and peers")
+		}
 	}
 	peer := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{identity},
-		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: peers, RootCAs: peers}
+		ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: peers.pool, RootCAs: peers.pool}
 	public := peer.Clone()
-	public.ClientCAs = clients
+	public.ClientCAs = clients.pool
 	return peer, public, nil
 }
 
