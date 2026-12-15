@@ -13,7 +13,7 @@ private[vow] object Explore:
       all: Boolean
   ): Report =
     InputDomain.analyze(flow, all, budget)((graph, groups) =>
-      if cases == Some(1) && (graph.deadlock.isDefined || !ranks(graph).contains(0))
+      if cases == Some(1) && (graph.deadlock.isDefined || !graph.ranks.contains(0))
       then Some(analyze(graph, None, false))
       else Countdown.check(graph, groups, cases, false, proof)
     ): closed =>
@@ -38,7 +38,7 @@ private[vow] object Explore:
     graph.deadlock match
       case Some(report) => report.copy(text = report.text + unused)
       case None =>
-        val solved = ranks(graph)
+        val solved = graph.ranks
         solved.get(0) match
           case Some(bound) if any =>
             Population.check(
@@ -109,20 +109,3 @@ private[vow] object Explore:
       |  using graph_completion[OF certified assms] by (simp add: reachable_def)
       |
       |end""".stripMargin
-
-  private def ranks(graph: Reachable): Map[Int, Int] =
-    val count = graph.edges.map(_.size).toArray
-    val rank  = mutable.Map.empty[Int, Int]
-    val ready = mutable.Queue.empty[Int]
-    graph.edges.indices.foreach: state =>
-      if count(state) == 0 then
-        rank.update(state, 0)
-        ready.enqueue(state)
-    while ready.nonEmpty do
-      val done = ready.dequeue()
-      graph.parents(done).foreach: parent =>
-        count(parent) -= 1
-        if count(parent) == 0 then
-          rank.update(parent, 1 + graph.edges(parent).map(step => rank(step.dest)).max)
-          ready.enqueue(parent)
-    rank.toMap

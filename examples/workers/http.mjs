@@ -1,5 +1,5 @@
 function version(tag) {
-  if (typeof tag !== "string" || !/^"[!#-~]*"$/.test(tag)) {
+  if (typeof tag !== "string" || !/^"[!#-~\x80-\xff]*"$/.test(tag)) {
     throw new Error("Expected one strong ETag for the pool")
   }
   return tag

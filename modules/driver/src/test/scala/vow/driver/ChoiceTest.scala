@@ -57,12 +57,6 @@ class ChoiceTest extends CatsEffectSuite:
     ("ordering", "mode == Fast", "mode < Fast", "V108"),
     ("two constants", "mode == Fast", "Slow == Fast", "V109"),
     ("nominal mismatch", "-> Ready(mode)", "-> Ready(mode = kind)", "V110"),
-    ("numeric choice", "mode == Fast", "mode == 0", "V116"),
-    ("unknown guard", "mode == Fast", "mode == Late", "V116"),
-    ("invalid result", "-> Ready(mode)", "-> Ready(mode = Late)", "V116"),
-    ("invalid request", "Log.Entry(mode)", "Log.Entry(mode = Late)", "V116"),
-    ("choice as integer", "Ready(mode: Mode)", "Ready(mode: Count)", "V116"),
-    ("bad trace", "kind = Hold", "kind = Unknown", "V116"),
     ("missing trace value", "kind = Hold", "kind", "V114"),
     ("ambiguous", "Hold == mode", "Fast == mode", "V203"),
     ("unmet expectation", "mode == Slow", "mode == Hold", "V204"),
@@ -74,6 +68,35 @@ class ChoiceTest extends CatsEffectSuite:
         val source = input.replace(before, after)
         val errors = Samples.check(source).swap.getOrElse(fail(s"Accepted $name"))
         assert(errors.exists(p => p.code == code && p.at.column > 0 && p.at.line > 0), errors)
+
+  List(
+    ("numeric choice", "mode == Fast", "mode == 0", "'0' is not a member of Mode"),
+    ("unknown guard", "mode == Fast", "mode == Late", "'Late' is not a member of Mode"),
+    ("invalid result", "-> Ready(mode)", "-> Ready(mode = Late)", "'Late' is not a member of Mode"),
+    (
+      "invalid request",
+      "Log.Entry(mode)",
+      "Log.Entry(mode = Late)",
+      "'Late' is not a member of Mode"
+    ),
+    (
+      "choice as integer",
+      "Ready(mode: Mode)",
+      "Ready(mode: Count)",
+      "Expected Count, found choice 'Fast'"
+    ),
+    ("bad trace", "kind = Hold", "kind = Unknown", "'Unknown' is not a member of Kind")
+  ).foreach: (name, before, after, detail) =>
+    test(name):
+      IO:
+        val errors =
+          Samples.check(input.replace(before, after)).swap.getOrElse(fail(s"Accepted $name"))
+        assert(
+          errors.exists(p =>
+            p.code == "V116" && p.at.column > 0 && p.at.line > 0 && p.message.contains(detail)
+          ),
+          errors
+        )
 
   test("inspection and unknown choices print the available members"):
     IO:

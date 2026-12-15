@@ -51,19 +51,20 @@ private[vow] object Requirements:
       plan.schema.requests.map(_.name)
     )
 
-  def flow(model: Flow): String =
-    val actors = model.actors.toList
-    val obligations = (actors ++ model.journals).flatMap((id, a) =>
+  private def obligations(model: Flow): List[String] =
+    (model.actors.toList ++ model.journals).flatMap((id, a) =>
       duties(a.plan).map(id + " " + _)
     ) ++
       model.journals.keys.toList.map(id =>
         s"$id commit the accepted journal entry, downstream state, reservations and outgoing work together."
       )
-    val external = actors.flatMap: (id, actor) =>
+
+  def flow(model: Flow): String =
+    val external = model.actors.toList.flatMap: (id, actor) =>
       actor.plan.schema.requests.filterNot(s => model.links.contains(id -> s)).map(s =>
         s"$id.${s.name}"
       )
-    (render(model.name.text, capacities(model), obligations, external) :: model.assertions.map(
+    (render(model.name.text, capacities(model), obligations(model), external) :: model.assertions.map(
       _.text
     )).mkString("\n")
 
@@ -87,11 +88,10 @@ private[vow] object Requirements:
 
   def upgrade(old: Flow, fresh: Flow): Option[String] =
     def responsibilities(flow: Flow): List[String] =
-      flow.contracts.filter(_.startsWith("request ")).toList ++
-        flow.actors.toList.flatMap((id, a) => duties(a.plan).map(id + " " + _))
-    change(old, fresh).orElse:
-      val delta = changes(responsibilities(old), responsibilities(fresh))
-      Option.when(delta.nonEmpty):
-        ("External requests or evidence requirements changed." :: delta ::: List(
-          "Reconcile pending obligations and delivery identities before switching models."
-        )).mkString("\n")
+      flow.contracts.filter(_.startsWith("request ")).toList ++ obligations(flow)
+    val delta = changes(responsibilities(old), responsibilities(fresh))
+    val evidence = Option.when(delta.nonEmpty):
+      ("External requests or evidence requirements changed." :: delta ::: List(
+        "Reconcile pending obligations and delivery identities before switching models."
+      )).mkString("\n")
+    List(change(old, fresh), evidence).flatten.reduceOption(_ + "\n" + _)

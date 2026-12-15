@@ -38,7 +38,7 @@ object Verify:
           "V202",
           at,
           s"Unresolved: ${route.label} needs ${space.size} representative inputs.",
-          s"Increase --budget above $budget or simplify the fields."
+          s"Set --budget to at least ${acc.count + space.size} for this route or simplify the fields."
         )
         if route.fields.exists(f => exact(f.kind)) then
           acc.copy(errors =

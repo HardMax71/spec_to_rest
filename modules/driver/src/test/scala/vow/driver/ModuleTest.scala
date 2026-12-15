@@ -38,6 +38,16 @@ class ModuleTest extends CatsEffectSuite:
       assertEquals(response.status, status, response.ascii)
       response.ascii
 
+  test("a standalone library must match its declared module and version before resolving imports"):
+    Samples.scratch.use: folder =>
+      for
+        misplaced <- setup(folder, inputs)
+        rejected  <- command(1, "check", misplaced)
+        accepted  <- command(0, "inspect", folder.resolve("Shared/Events.v1.vow").toString)
+      yield
+        assert(rejected.contains("V121") && rejected.contains("Shared/Events.v1.vow"), rejected)
+        assert(accepted.contains("LIBRARY Shared.Events version 1"), accepted)
+
   List(
     ("missing library", process.replace("Shared.Events", "Shared.Missing"), "V121"),
     ("zero version", process.replace("Events version 1", "Events version 0"), "V003"),

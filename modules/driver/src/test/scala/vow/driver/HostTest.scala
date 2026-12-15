@@ -105,12 +105,43 @@ class HostTest extends CatsEffectSuite:
   test("flow build refuses process-only experimental flag"):
     Main.execute(List("build", batch, "--experimental")).map(_.status).assertEquals(2)
 
-  test("flow proof uses all inputs and every finite pool"):
+  test("flow proof binds closed inputs and the press limit to completion for arbitrary pool size"):
     Samples.scratch.use: dir =>
       Main.execute(List("build", batch, "--proof", "--out", dir.toString)).flatMap: result =>
         assertEquals(result.status, 0, result)
         Samples.read(dir.resolve("Vow_Population.thy").toString).map: proof =>
-          assert(proof.contains("theory Vow_Population"), proof.take(200))
+          List(
+            "input_scope = ''closed inputs''",
+            "limits = [1]",
+            "theorem completion:",
+            "pool_step reachable limits usage) (replicate k 0)",
+            "pool_completion[OF certified resources"
+          ).foreach(part => assert(proof.contains(part), proof))
+
+  List("First | Last", "optional[First | Last]", "sequence[First | Last, 2]").foreach: domain =>
+    test(s"no ordinal converter can be generated after inserting a member into $domain"):
+      Samples.scratch.use: folder =>
+        def revision(name: String, kind: String): IO[String] =
+          IO.blocking:
+            val dir = Files.createDirectory(folder.resolve(name))
+            val code = task.replace("key Job", s"key Job type Item = $kind")
+              .replace("Start | End", "Start(item: Item) | End")
+              .replace("Desk.Start ->", "Desk.Start(item) ->")
+            val _ = Files.writeString(dir.resolve("Task.vow"), code)
+            Files.writeString(
+              dir.resolve("work.vow"),
+              spec("").replace("offer Task.Desk.Start", "accept Task.Desk.Start")
+            ).toString
+        for
+          old   <- revision("before", domain)
+          fresh <- revision("after", domain.replace("First", "Added | First"))
+          result <-
+            Main.execute(List("emit-migration", old, fresh, "-o", folder.toString))
+          emitted <- IO.blocking(Files.exists(folder.resolve("WorkFlowMigration.scala")))
+        yield
+          assertEquals(result.status, 1, result)
+          assert(result.text.contains("V409") && result.text.contains("Added | First"), result)
+          assert(!emitted)
 
   test("require explicit reconciliation when a converter changes capacity"):
     Samples.scratch.use: folder =>

@@ -67,11 +67,18 @@ private[driver] object Workspace:
     val file = Path.of(input.path).toAbsolutePath.normalize()
     val result =
       for
-        source <- Parser.library(input.text).leftMap(input.failure)
-        parts   = source.module.text.split('.').toList.dropRight(1)
-        root = parts.reverse.foldLeft(file.getParent): (parent, name) =>
-                 if Option(parent.getFileName).exists(_.toString == name) then parent.getParent
-                 else parent
+        source  <- Parser.library(input.text).leftMap(input.failure)
+        relative = libraryPath(source.module.text, source.version.text)
+        _ <- Either.cond(
+               file.endsWith(relative),
+               (),
+               input.failure(List(source.module.error(
+                 "V121",
+                 s"Library path does not match ${source.module.text} version ${source.version.text}.",
+                 s"Save the library as $relative under the project root."
+               )))
+             )
+        root    = (1 to relative.getNameCount).foldLeft(file)((dir, _) => dir.getParent)
         loaded <- dependencies(root.toRealPath(), input, source.module, source.imports)
         linked <-
           Modules.library(source, loaded, Parser.fingerprint(input.text)).leftMap(input.failure)
@@ -81,6 +88,9 @@ private[driver] object Workspace:
           .ports.map(p => (if p.input then "source " else "sink ") + p.name.text))).mkString("\n")
       )
     result.merge
+
+  private def libraryPath(module: String, version: String): Path =
+    Path.of(module.replace('.', '/') + s".v$version.vow")
 
   private def dependencies(
       root: Path,
@@ -118,7 +128,7 @@ private[driver] object Workspace:
       ref: Source.Import
   ): Either[Response, (Input, Source.Library)] =
     val version  = ref.version.text
-    val relative = ref.module.text.replace('.', '/') + s".v$version.vow"
+    val relative = libraryPath(ref.module.text, version)
     val path     = root.resolve(relative)
     if !version.toIntOption.exists(_ > 0) then
       Left(parent.failure(List(ref.version.error("V003", "Expected a positive module version."))))

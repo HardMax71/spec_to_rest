@@ -66,6 +66,7 @@ class SourceQualityTest extends CatsEffectSuite:
 
   test("small bodies are excluded and a body never matches itself or a nested part"):
     IO:
+      // Seventeen bindings give 72 tokens, just below the 75-token minimum.
       val small  = method("first", 0, 17)
       val nested = s"def outer: Int = {\n${method("inner", 0)}  inner\n}\n"
       (inspect(small + small.replace("first", "second")).size, inspect(nested).size)

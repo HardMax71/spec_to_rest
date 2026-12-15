@@ -310,9 +310,9 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate the decision or flow tests. A regular build already includes them. |
 
-`fmt`, `check` and `inspect` accept `--stdin`. Supply the original path as well. The path determines the syntax and where to find local libraries and locks. The [editor](editor/README.md) uses this interface for unsaved changes.
+`fmt`, `check` and `inspect` accept `--stdin`. Supply the original path as well. The compiler reads the declarations to determine the source kind. The path locates local libraries and locks. The [editor](editor/README.md) uses this interface for unsaved changes.
 
-`fmt` also accepts `.vow`, `.vow`, `.vow` and `.vow`. It preserves comments, including non-ASCII text, and checks that the tokens still match. Run it before locking a library or starting a durable case. Even a whitespace change affects a pinned hash.
+`fmt` accepts processes, libraries, flows, migrations and event histories. It preserves comments, including non-ASCII text, and checks that the tokens still match. Run it before locking a library or starting a durable case. Even a whitespace change affects a pinned hash.
 
 Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples and journal histories share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 

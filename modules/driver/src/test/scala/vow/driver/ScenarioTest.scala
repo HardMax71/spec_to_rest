@@ -83,14 +83,14 @@ class ScenarioTest extends CatsEffectSuite:
         assertEquals(tests.linesIterator.count(_.contains("Retry step")), 4)
         assert(tests.contains("\"@B\""))
 
-  test("deleting an example cannot silently break an old case outside the representative samples"):
+  test("compare replays a removed example after a version bump and detects a narrower guard"):
     IO:
       val before    = check(base + claim)
       val candidate = base.replace("version 1", "version 2")
-      val renamed   = check(candidate)
+      val bumped    = check(candidate)
       val narrowed  = check(candidate.replace("seen == id", "seen == id and count > 40"))
       val review =
-        Compare(before, renamed, Verify.DefaultBudget).fold(p => fail(p.message), identity)
+        Compare(before, bumped, Verify.DefaultBudget).fold(p => fail(p.message), identity)
       assert(!review.broken)
       assert(review.render.contains("Retry"))
       val report =

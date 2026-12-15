@@ -24,6 +24,7 @@ process Notice by NoticeId {
 
 expect NoSwitch {
   Desk.Open(channel = Letter) -> Pending(channel = Letter, format = Full)
+  Desk.Shorten -> reject FullTextRequired
   Desk.Confirm(channel = Email) -> reject WrongChannel
   Desk.Confirm(channel = Letter) -> Queued emit Outbox.Send(channel = Letter, format = Full)
 }

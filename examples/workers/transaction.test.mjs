@@ -71,6 +71,18 @@ test("independent workers must win the storage transaction before delivery", { t
   assert.equal(version(), 4)
 })
 
+test("a strong ETag preserves opaque bytes when passed back to the store", async () => {
+  const tag = '"\x80\xff"'
+  const store = httpStore("pool", async (_, options) => {
+    if (options.method === "GET") return new Response("snapshot", { headers: { ETag: tag } })
+    assert.equal(options.headers["If-Match"], tag)
+    return new Response(null, { status: 204 })
+  })
+  const snapshot = await store.read()
+  assert.equal(snapshot.version, tag)
+  assert.equal(await store.compareAndSwap(snapshot.version, Buffer.of(0)), true)
+})
+
 test("a missing or weak version cannot authorize a conditional write", async () => {
   for (const tag of [null, 'W/"weak"', "*", '"a", "b"', ""]) {
     const store = httpStore("pool", async () => new Response("snapshot", {

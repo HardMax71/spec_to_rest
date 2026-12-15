@@ -1,8 +1,10 @@
 package vow.driver
 
+import cats.effect.IO
 import munit.CatsEffectSuite
 import vow.Compare
 import vow.Inspect
+import vow.JournalRules
 import vow.Migration
 import vow.Problem
 import vow.ScalaTarget
@@ -102,15 +104,41 @@ class JournalTest extends CatsEffectSuite:
       assert(result.contains("reject NotPending | revision 0 | pending none"), result)
       assert(result.endsWith("revision 3 | pending Produce(job=@Book, left=5, planned=12)"), result)
 
+  test("a correction cannot impersonate a reversal even with raw integer amounts"):
+    IO:
+      val journal = new JournalRules[Int, Int, Nothing, Int, Int, String]("A", "B", "C"):
+        protected def receive(
+            previous: Option[Int],
+            event: Int
+        ): Either[String, (Int, List[Nothing])] =
+          Right((event, Nil))
+        protected def balance(state: Int): Option[(Int, Int)] =
+          Some(10 -> state)
+        protected def revise(state: Int, total: Int, left: Int): Option[Int] =
+          Some(left)
+      val book = journal.restore(List(
+        journal.event(1, 0, 10),
+        journal.event(2, 1, 8),
+        journal.event(3, 2, 4)
+      )).fold(fail(_), identity)
+      List(-1, 0).foreach: n =>
+        val result = book.append(journal.correct(4, 3, "B", 2, n))
+        assert(result.left.exists(_ == "InvalidBalance"))
+      assertEquals(book.append(journal.reverse(4, 3, "C", 2)).toOption.flatMap(_.state), Some(6))
+
   test("the checker and emitted suites both charge journal steps against their budgets"):
     printing.map: input =>
       val checked = accept(Samples.check(input))
       val history = accept(Parser.events(s"history { $two }"))
       val over    = Scenario.run(checked, Some(history), 2)
       assert(over.left.exists(_.exists(_.code == "V207")), over)
-      val limit  = checked.examined + checked.plan.schema.routes.size
-      val output = ScalaTarget.build(checked, limit)
-      assert(output.left.exists(_.exists(_.code == "V206")))
+      val defaults = checked.plan.schema.routes.count(r => !checked.plan.activeRoutes(r))
+      val total    = checked.examined + defaults + checked.journals.map(_.readings.size).sum
+      val output   = ScalaTarget.build(checked, total - 1)
+      assert(output.left.exists(_.exists(p =>
+        p.code == "V206" && p.message.contains(s"$total inputs")
+      )))
+      assert(ScalaTarget.build(checked, total).isRight)
       assert(Inspect(checked.plan).contains("history Recount | 14 steps"))
 
   test("journal declarations and histories cannot be silently removed"):

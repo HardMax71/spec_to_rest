@@ -41,7 +41,9 @@ class RepresentativeTest extends CatsEffectSuite:
           all.map(profile(_, points)).toSet
         )
 
-  test("instant representatives cover every ordering and tie across the full millisecond range"):
+  test(
+    "instant representatives preserve orderings and ties for sample timestamps through Long.MaxValue"
+  ):
     IO:
       val samples = space(Domain.Instant, 3, List(1, 8))
       val values  = List(0L, 1L, 1700000000000L, Long.MaxValue - 1, Long.MaxValue)

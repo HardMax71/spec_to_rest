@@ -115,6 +115,7 @@ lazy val driver = (project in file("modules/driver"))
 
 lazy val arch = (project in file("modules/arch"))
   .dependsOn(driver, kernel, syntax)
+  .settings(publish / skip := true)
   .settings(common)
   .settings(
     libraryDependencies ++= Seq(

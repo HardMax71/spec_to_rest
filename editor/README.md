@@ -1,6 +1,6 @@
 # Editing a process
 
-The language server sends your unsaved buffer to the local compiler over standard input. It never writes a file or refreshes a lock. Install Node.js 20 or later for editor support. The compiler runs independently.
+The optional language server uses Node.js 20 or later and the `vscode-languageserver` library to speak the Language Server Protocol (LSP). It sends your unsaved buffer to the local `vow` executable over standard input. It never writes a file or refreshes a lock. If you only use the `vow` CLI, you can skip this setup.
 
 From the extracted bundle or the repository root, run the following command.
 
@@ -8,7 +8,7 @@ From the extracted bundle or the repository root, run the following command.
 npm ci --prefix editor --ignore-scripts
 ```
 
-Configure an LSP client to launch `node /absolute/path/to/editor/server.mjs` over standard input and output. Put `vow` on the editor's `PATH` or set `VOW_BIN` to the absolute path of the executable. In a source checkout, use `target/vow`.
+Configure an LSP client to launch `node /absolute/path/to/editor/server.mjs` over standard input and output. Put `vow` on the editor's `PATH` or set `VOW_BIN` to the absolute path of the executable. From the root of a source checkout, run `export VOW_BIN="$PWD/target/vow"` before starting your editor.
 
 ## Neovim
 

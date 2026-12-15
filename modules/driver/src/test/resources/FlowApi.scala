@@ -8,14 +8,20 @@ import scala.util.Try
 object FlowApi:
   final private class Fixture(ignoreCapacity: Boolean) extends C.Probe:
     private val cases    = mutable.Map.empty[String, C.View]
-    private val accepted = mutable.Map.empty[(String, String), C.Post]
+    private val accepted = mutable.LinkedHashMap.empty[(String, String), C.Post]
     private val used     = mutable.Map.empty[String, Int]
 
     def read(key: String): C.View =
       cases.getOrElse(key, C.View(0L, F.State(), Nil))
 
     def restart(): Unit =
-      ()
+      val history = accepted.values.toList
+      val saved   = cases.toMap
+      cases.clear()
+      accepted.clear()
+      used.clear()
+      history.foreach(post => assert(submit(post) == C.Result.Accepted))
+      assert(cases.toMap == saved)
 
     def close(): Unit =
       ()

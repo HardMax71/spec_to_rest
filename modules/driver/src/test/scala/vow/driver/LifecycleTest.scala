@@ -53,87 +53,139 @@ class LifecycleTest extends CatsEffectSuite:
         assert(errors.exists(_.code == expected), errors)
 
   List(
-    ("wrong opening balance", "units = total", "units = 1", "Must open"),
-    ("a duplicate report", "left < units", "left <= units", "strictly smaller"),
+    (
+      "wrong opening balance",
+      "units = total",
+      "units = 1",
+      "Must open",
+      "start / Shop.Accept(order=@Order0, total=2)"
+    ),
+    (
+      "a duplicate report",
+      "left < units",
+      "left <= units",
+      "strictly smaller",
+      "units=1) / Depot.Progress(order=@Order0, units=1)"
+    ),
     (
       "a report for a different order",
       "ref == order and left < units",
       "left < units",
-      "strictly smaller"
+      "strictly smaller",
+      "units=2) / Depot.Progress(order=@Order1, units=1)"
     ),
-    ("a dropped update", "units = left", "units = units", "Keep this state"),
-    ("rewriting the total", "total, units = left", "total = left, units = left", "Keep this state"),
+    (
+      "a dropped update",
+      "units = left",
+      "units = units",
+      "Keep this state",
+      "units=2) / Depot.Progress(order=@Order0, units=1)"
+    ),
+    (
+      "rewriting the total",
+      "total, units = left",
+      "total = left, units = left",
+      "Keep this state",
+      "units=3) / Depot.Progress(order=@Order0, units=2)"
+    ),
     (
       "reopening a cancelled request",
       "-> Stopping(order, total, units = left)",
       "-> Open(order, total, units = left)",
-      "Keep this state"
+      "Keep this state",
+      "Stopping(order=@Order0, total=1, units=2) / Depot.Progress"
     ),
-    ("premature completion", "sent == units", "sent <= units", "Reject this receipt"),
+    (
+      "premature completion",
+      "sent == units",
+      "sent <= units",
+      "Reject this receipt",
+      "units=2) / Depot.Completed(order=@Order0, units=1)"
+    ),
     (
       "closing without evidence",
       "-> Delivered(order, total, units)",
       "-> Restored(order, total, units)",
-      "Enter Delivered"
+      "Enter Delivered",
+      "units=1) / Depot.Completed(order=@Order0, units=1)"
     ),
-    ("accepting stale cancellation", "left == units", "left >= units", "Reject a cancellation"),
+    (
+      "accepting stale cancellation",
+      "left == units",
+      "left >= units",
+      "Reject a cancellation",
+      "units=1) / Depot.Stopped(order=@Order0, units=2)"
+    ),
     (
       "cancelling before confirmation",
       "-> Stopping(order, total, units) emit",
       "-> Returning(order, total, units) emit",
-      "unchanged"
+      "unchanged",
+      "Open(order=@Order0, total=1, units=1) / Shop.Stop"
     ),
     (
       "faking fulfillment on cancellation",
       "-> Returning(order, total, units)",
       "-> Delivered(order, total, units)",
-      "Enter Returning"
+      "Enter Returning",
+      "units=1) / Depot.Stopped(order=@Order0, units=1)"
     ),
     (
       "opening the original amount as credit",
       "-> Returning(order, total, units)",
       "-> Returning(order, total, units = total)",
-      "Enter Returning"
+      "Enter Returning",
+      "units=2) / Depot.Stopped(order=@Order0, units=2)"
     ),
-    ("a mismatched credit", "restored == units", "restored >= units", "Reject compensation"),
+    (
+      "a mismatched credit",
+      "restored == units",
+      "restored >= units",
+      "Reject compensation",
+      "units=1) / Ledger.Credited(order=@Order0, units=2)"
+    ),
     (
       "ignoring credit evidence",
       "-> Restored(order, total, units)",
       "-> reject Never",
-      "Enter Restored"
+      "Enter Restored",
+      "units=1) / Ledger.Credited(order=@Order0, units=1)"
     ),
     (
       "rewriting the credit record",
       "-> Restored(order, total, units)",
       "-> Restored(order, total, units = total)",
-      "Enter Restored"
+      "Enter Restored",
+      "units=2) / Ledger.Credited(order=@Order0, units=2)"
     ),
     (
       "erasing a settled credit",
       "otherwise reject",
       "in Restored(order, total, units) { on Shop.Stop -> Delivered(order, total, units) } otherwise reject",
-      "evidence"
+      "evidence",
+      "Restored(order=@Order0, total=1, units=1) / Shop.Stop"
     ),
     (
       "rewriting the settled quantity",
       "otherwise reject",
       "in Restored(order, total, units) { on Shop.Stop -> Restored(order, total, units = total) } otherwise reject",
-      "Preserve the terms"
+      "Preserve the terms",
+      "Restored(order=@Order0, total=1, units=2) / Shop.Stop"
     ),
     (
       "accepting duplicate credit",
       "otherwise reject",
       "in Restored(order, total, units) { on Ledger.Credited(order as ref, units as restored) -> Restored(order, total, units) } otherwise reject",
-      "without outstanding"
+      "without outstanding",
+      "Restored(order=@Order0, total=1, units=1) / Ledger.Credited"
     )
-  ).foreach: (label, original, replacement, message) =>
+  ).foreach: (label, original, replacement, message, witness) =>
     test(s"give a concrete counterexample for $label"):
       supply.map: input =>
         val errors = Samples.check(input.replace(original, replacement)).swap.getOrElse(fail(label))
         assert(
           errors.exists(p =>
-            p.code == "V210" && p.hint.contains(message) && p.message
-              .contains("order=@Order") && (p.hint + p.message).contains("units=")
+            p.code == "V210" && p.hint.contains(message) && p.message.contains(witness)
           ),
           errors
         )
@@ -161,7 +213,7 @@ class LifecycleTest extends CatsEffectSuite:
       assertEquals(owed.count(_ == "none"), 4)
       assertEquals(steps.count(_.contains("emit Accounts.Restore")), 1)
 
-  test("cancellation with no remedy records release separately from timely or late delivery"):
+  test("cancellation without a remedy enters Released and clears the pending commitment"):
     Samples.read("examples/deliveries/v1.vow").map: code =>
       val spec =
         code.replace("source Desk =", "source Owner = Release(parcel: Parcel) source Desk =")

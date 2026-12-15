@@ -20,7 +20,17 @@ shasum -a 256 -c vow-linux-x86_64.tar.gz.sha256 &&
   ./vow --help
 ```
 
-The executable runs without Java. To install it for your account, run `mkdir -p "$HOME/.local/bin"` and `install -m 755 ./vow "$HOME/.local/bin/vow"`. Keep the extracted directory for the examples, proofs and optional [editor support](editor/README.md).
+To install it for your account, run `mkdir -p "$HOME/.local/bin"` and `install -m 755 ./vow "$HOME/.local/bin/vow"`. Keep the extracted directory for the examples and proofs.
+
+### What needs to be installed?
+
+The compiler and verifier are written in Scala. The native `vow` executable runs on its own. You can check, compare and build processes without installing Java, Scala or Node.js.
+
+| What you want to do | What you need |
+| --- | --- |
+| Compile the generated Scala into a native application | [Scala CLI, a JDK and Clang](#run-a-test-application) on the build machine. The resulting executable runs without a JVM or Node.js. |
+| Get diagnostics and completions while editing | [The optional language server](editor/README.md) uses Node.js and npm for editor protocol support. It sends unsaved text to your local `vow` executable. |
+| Try the [HTTP worker example](FLOWS.md#run-workers-on-separate-machines) | Node.js and `vow`. The example uses built-in Node.js libraries. You can integrate the generated Scala directly into your application without this worker. |
 
 ## Try a policy change
 
@@ -35,7 +45,7 @@ Run the following in the extracted directory. From a source checkout, [build the
 ./vow build examples/freight/v2.vow --out out
 ```
 
-`inspect` shows field types, the events each state handles and the source lines to review. It resolves names and types without running the full verification. `check` then checks the rules and expectations.
+`inspect` shows field types, the events each state handles and the source lines to review. It resolves names and types without running the full verification. In this example, `Booking.Reserve` asks the carrier for a reservation. Only `Carrier.Accepted` confirms it. A decline leaves no places on hold. `check` then checks the rules and expectations.
 
 [Version 1](examples/freight/v1.vow) lets a clerk approve two places. [Version 2](examples/freight/v2.vow) changes one guard. The comparison supplies an example a developer can replay.
 

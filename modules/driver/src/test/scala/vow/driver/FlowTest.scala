@@ -2,6 +2,7 @@ package vow.driver
 
 import cats.effect.IO
 import munit.CatsEffectSuite
+import vow.Requirements
 import vow.Verify
 
 import java.nio.file.Files
@@ -218,7 +219,7 @@ class FlowTest extends CatsEffectSuite:
       "Post through the journal"
     )
   ).foreach: (before, after, reason) =>
-    test(s"journal composition rejects $after"):
+    test(s"journal composition rejects changes because $reason"):
       rejectsChange(receiving, before, after, reason)
 
   test("journal scope is visible in the verification result and host obligations"):
@@ -231,6 +232,26 @@ class FlowTest extends CatsEffectSuite:
       assert(host.text.contains("Inbound journal Unload"))
       assert(host.text.contains("commit the accepted journal entry"))
       assert(!host.text.contains("Inbound.Inventory.Release"))
+
+  test("upgrade reports removed journal duties together with a changed capacity"):
+    val direct = """edition 1 flow Receiving {
+      |  use One finish Closed
+      |  capacity Bin 2 when One.Open
+      |  accept One.Desk.Start
+      |  accept One.Desk.Done
+      |}""".stripMargin
+    Samples.scratch.use: dir =>
+      for
+        _   <- IO.blocking(Files.writeString(dir.resolve("One.vow"), worker))
+        old <- FlowFile.open(receiving, Verify.DefaultBudget)
+        fresh <-
+          FlowFile.open(dir.resolve("direct.vow").toString, Verify.DefaultBudget, Some(direct))
+      yield
+        val before = old.fold(e => fail(e.text), _.flow)
+        val after  = fresh.fold(e => fail(e.text), _.flow)
+        val delta  = Requirements.upgrade(before, after).getOrElse(fail("Expected host changes"))
+        assert(delta.contains("Removed: Inbound journal Unload"), delta)
+        assert(delta.contains("Added: capacity Bin 2"), delta)
 
   private lazy val instalments = "examples/checkout/instalments.vow"
 

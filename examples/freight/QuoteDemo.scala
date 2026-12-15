@@ -11,10 +11,10 @@ object QuoteDemo:
   def main(args: Array[String]): Unit =
     val decisions =
       for
-        places   <- Places(2)
-        price    <- Cents(12500)
-        revision <- Revision(1)
-        stale    <- Revision(2)
+        places     <- Places(2)
+        price      <- Cents(12500)
+        revision   <- Revision(1)
+        mismatched <- Revision(2)
       yield
         val pending  = State.Waiting(places, price, revision)
         val review   = State.Review(places, price, revision)
@@ -28,7 +28,7 @@ object QuoteDemo:
         assert(decide(None, Event.Desk_Open(places, price)) == Decision.Commit(review, Nil))
         assert(decide(Some(review), Event.Desk_Approve(revision)) == refusal)
         assert(timeout == Decision.Commit(checking, List(Request.Booking_Trace(revision))))
-        assert(decide(Some(checking), Event.Carrier_Accepted(stale)) == refusal)
+        assert(decide(Some(checking), Event.Carrier_Accepted(mismatched)) == refusal)
         assert(late == sent)
         late
 

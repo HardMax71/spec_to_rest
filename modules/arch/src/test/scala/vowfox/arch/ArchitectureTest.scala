@@ -12,7 +12,9 @@ class ArchitectureTest extends CatsEffectSuite:
       .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
       .importPackages("vow")
 
-  test("the decision kernel does not depend on parsing, effects or external systems"):
+  test(
+    "the kernel excludes parsing, the driver, Cats Effect, filesystem paths, networking, SQL and clocks"
+  ):
     IO.blocking:
       noClasses().that().resideInAPackage("vow")
         .should().dependOnClassesThat().resideInAnyPackage(

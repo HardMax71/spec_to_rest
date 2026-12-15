@@ -92,7 +92,7 @@ final private[vow] case class Reachable(
   def finished(i: Int): Boolean =
     nodes(i).cases.forall(flow.finished)
 
-  def deadlock: Option[Explore.Report] =
+  lazy val deadlock: Option[Explore.Report] =
     edges.indices.find(i => edges(i).isEmpty && !finished(i)).map: stuck =>
       Explore.Report(1, s"V406 DEADLOCK | $summary\n${witness(stuck)}")
 
@@ -112,3 +112,20 @@ final private[vow] case class Reachable(
       edges(i).foreach: edge =>
         val _ = incoming(edge.dest) += i
     incoming.map(_.result())
+
+  lazy val ranks: Map[Int, Int] =
+    val remainingEdges = edges.map(_.size).toArray
+    val rank           = mutable.Map.empty[Int, Int]
+    val ready          = mutable.Queue.empty[Int]
+    edges.indices.foreach: state =>
+      if remainingEdges(state) == 0 then
+        rank.update(state, 0)
+        ready.enqueue(state)
+    while ready.nonEmpty do
+      val done = ready.dequeue()
+      parents(done).foreach: parent =>
+        remainingEdges(parent) -= 1
+        if remainingEdges(parent) == 0 then
+          rank.update(parent, 1 + edges(parent).map(step => rank(step.dest)).max)
+          ready.enqueue(parent)
+    rank.toMap

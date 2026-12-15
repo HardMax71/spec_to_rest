@@ -46,7 +46,7 @@ object Compare:
   private def incompatible(a: Schema, b: Schema): Option[String] =
     def publicShapes(s: Schema): Map[String, Shape] =
       List("state" -> s.states, "input" -> s.inputs, "request" -> s.requests)
-        .flatMap((category, shapes) => shapes.map(s => (category + " " + s.name) -> s)).toMap
+        .flatMap((category, shapes) => shapes.map(shape => (category + " " + shape.name) -> shape)).toMap
     def changed[A](left: Map[String, A], right: Map[String, A]): Option[String] =
       (left.keySet ++ right.keySet).toList.sorted.find(k => !left.get(k).equals(right.get(k)))
     if a.key != b.key then Some(s"Identity changed from ${a.key} to ${b.key}.")

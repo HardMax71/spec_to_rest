@@ -33,7 +33,7 @@ class EditorTest extends CatsEffectSuite:
       assert(result.text.contains("skipped | event.fee == 0.10 = false"), result)
       assert(result.text.contains("matched | event.fee < 0.10 = true"), result)
       val input  = text.replace("units: Units", "units:Units") + "// Keep these  words.\n"
-      val output = Format(input).getOrElse(fail("format"))
+      val output = Format(input).fold(errors => fail(errors.mkString(", ")), identity)
       assert(output.endsWith("// Keep these  words."))
       assert(output.contains("units: Units"))
       assert(Format("edition").isLeft)

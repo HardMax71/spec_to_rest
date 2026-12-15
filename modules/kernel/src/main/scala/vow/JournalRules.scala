@@ -105,7 +105,9 @@ abstract class JournalRules[S, E, R, I, Q <: scala.Int, A](
                 if replacement == total then Left("Unchanged")
                 else Right((replacement, left.toLong + replacement - total, credits))
             case Command.Correct(by, receipt, amount) =>
-              adjust(by, corrector)((total, left) => change(receipt, amount, total, left))
+              adjust(by, corrector): (total, left) =>
+                if amount <= 0 then Left("InvalidBalance")
+                else change(receipt, amount, total, left)
             case Command.Reverse(by, receipt) =>
               adjust(by, reverser)((total, left) => change(receipt, 0, total, left))
 

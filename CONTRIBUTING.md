@@ -31,18 +31,23 @@ isabelle build -j 1 -o threads=2 -D proofs
 
 The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle. When editing decision generation, [check the emitted method against its source snapshot](VERIFICATION.md#check-the-emitted-decision). For population changes, run both [resource proofs](VERIFICATION.md#completion-for-every-finite-pool). The appointment example exercises the second proof and compares timestamps across events.
 
-## Editor and releases
+## Optional Node.js tools
 
-After building `target/vow`, test [the language server](editor/README.md) with Node.js 20 or later.
+JavaScript is confined to the editor and an example worker, including their tests. The compiler, verifier and generated application code are Scala. Neither optional tool is linked into the native executable.
+
+After building `target/vow`, use Node.js 20 or later to test both tools. Only the [language server](editor/README.md) needs npm packages. The [worker test](examples/workers/transaction.test.mjs) starts a temporary HTTP server on the loopback interface.
 
 ```sh
 npm ci --prefix editor --ignore-scripts
 npm --prefix editor test
+node --test examples/workers/*.test.mjs
 ```
 
-Pull requests and pushes to `main` run on Linux x86-64. The compiler branch `feat/vow-compiler`, manual validation and tags matching `v[0-9]*` add Linux ARM64 and macOS on Intel and Apple Silicon using [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Every runner builds a native executable, tests generated applications, runs the editor test and checks the unpacked examples. On Linux x86-64, CI also checks [decision methods](VERIFICATION.md#check-the-emitted-decision), [assembled selectors](VERIFICATION.md#check-native-branch-selection) for both architectures and the [flow certificates](VERIFICATION.md#check-a-specific-flow). Bundled flows should finish under `--all-inputs --any-cases` with an exportable proof. Put failing examples in the driver tests.
+## Releases
 
-The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. Only a matching tag push can publish a release. The [manual workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) becomes available when the workflow reaches the default branch. The worker integration test uses `node --test examples/workers/*.test.mjs` and a temporary loopback HTTP server.
+Pull requests and pushes to `main` run on Linux x86-64. The compiler branch `feat/vow-compiler`, manual validation and tags matching `v[0-9]*` add Linux ARM64 and macOS on Intel and Apple Silicon using [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Every runner builds a native executable, tests generated applications, tests the editor and worker and checks the unpacked examples. On Linux x86-64, CI also checks [decision methods](VERIFICATION.md#check-the-emitted-decision), [assembled selectors](VERIFICATION.md#check-native-branch-selection) for both architectures and the [flow certificates](VERIFICATION.md#check-a-specific-flow). Bundled flows should finish under `--all-inputs --any-cases` with an exportable proof. Put failing examples in the driver tests.
+
+The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. Only a matching tag push can publish a release. The [manual workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) becomes available when the workflow reaches the default branch.
 
 ## Where a change belongs
 
