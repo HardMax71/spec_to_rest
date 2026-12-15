@@ -40,17 +40,6 @@ npm ci --prefix editor --ignore-scripts
 npm --prefix editor test
 ```
 
-The optional [replicated store](storage/README.md) builds separately using the Go toolchain selected in `storage/go.mod`. After building `target/vow`, run these checks on Linux with Node.js 20 or later and OpenSSL 3.
-
-```sh
-cd storage
-go mod verify
-go vet ./...
-go test -race ./...
-CGO_ENABLED=0 go build -trimpath -o ../target/vow-store .
-node --test cluster.test.mjs
-```
-
 Pull requests and pushes to `main` run on Linux x86-64. The compiler branch `feat/vow-compiler`, manual validation and tags matching `v[0-9]*` add Linux ARM64 and macOS on Intel and Apple Silicon using [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Every runner builds a native executable, tests generated applications, runs the editor test and checks the unpacked examples. On Linux x86-64, CI also checks [decision methods](VERIFICATION.md#check-the-emitted-decision), [assembled selectors](VERIFICATION.md#check-native-branch-selection) for both architectures and the [flow certificates](VERIFICATION.md#check-a-specific-flow). Bundled flows should finish under `--all-inputs --any-cases` with an exportable proof. Put failing examples in the driver tests.
 
 The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. Only a matching tag push can publish a release. The [manual workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) becomes available when the workflow reaches the default branch. The worker integration test uses `node --test examples/workers/*.test.mjs` and a temporary loopback HTTP server.

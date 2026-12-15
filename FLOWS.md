@@ -208,8 +208,6 @@ Use a consistent clock. Claim tokens increase within a case and identify deliver
 
 ### Run workers on separate machines
 
-The optional [replicated store](storage/README.md) runs one pool on a fixed group of machines. With three members it requires two to confirm a read or a write. Use its `poolStore` client with the worker below. Each snapshot can hold at most 524,256 bytes, including history. For a larger pool, use your own implementation of the same contract.
-
 Keep the authoritative bytes in a store that supports conditional writes. The [example worker](examples/workers/transaction.mjs) accepts a host-provided `read` and `compareAndSwap`. Its [network test](examples/workers/transaction.test.mjs) races two isolated workers against a temporary store.
 
 1. Read the current bytes and their version together. Copy them unchanged to a private local file. For a new pool, leave the input path absent.

@@ -56,9 +56,9 @@ jobs:
             for asm in *Decision.S; do
               name=${asm%.S}
               clang -target x86_64-linux-gnu -c "$asm" -o "$name.o"
-              objcopy -I elf64-little -O binary --only-section=.text "$name.o" "$name.AMD64.bin"
+              llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AMD64.bin"
               clang -target aarch64-linux-gnu -c "$asm" -o "$name.o"
-              objcopy -I elf64-little -O binary --only-section=.text "$name.o" "$name.AArch64.bin"
+              llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AArch64.bin"
               echo "  Vow_${name}_Native" >> ROOT
             done
           )
@@ -76,16 +76,6 @@ jobs:
           npm ci --prefix editor --ignore-scripts
           npm --prefix editor test
           node --test examples/workers/*.test.mjs
-      - name: Build the optional replicated store
-        working-directory: storage
-        run: |
-          go mod verify
-          go vet ./...
-          go test ./...
-          CGO_ENABLED=0 go build -trimpath -o ../target/vow-store .
-      - name: Check losing and recovering a quorum
-        if: matrix.runner == 'ubuntu-24.04'
-        run: node --test storage/cluster.test.mjs
       - name: Package native compiler, sources and guides
         id: package
         shell: bash
@@ -97,16 +87,15 @@ jobs:
           name="vow-$platform-$arch"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           tar -czf "target/$name.tar.gz" README.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
-            CONTRIBUTING.md LICENSE examples proofs storage/{README.md,*.go,go.mod,go.sum,*.mjs} editor/{README.md,*.mjs,package*.json} \
+            CONTRIBUTING.md LICENSE examples proofs editor/{README.md,*.mjs,package*.json} \
             modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt} \
-            .jvmopts .scalafmt.conf .scalafix.conf -C target vow vow-store
+            .jvmopts .scalafmt.conf .scalafix.conf -C target vow
           cd target
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           mkdir extracted
           tar -xzf "$name.tar.gz" -C extracted
           cd extracted
           env -i PATH=/nonexistent ./vow --help
-          env -i PATH=/nonexistent ./vow-store -help
           for flow in examples/*/*.flow; do
             env -i PATH=/nonexistent ./vow explore "$flow" --all-inputs --any-cases
           done

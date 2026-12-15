@@ -6,8 +6,6 @@ Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow dif
 
 **Edition 1 is a working preview.** The compiler checks individual decisions and explores connected processes. You can run a case locally or embed a decision in your application. Your integration delivers requests to outside systems. [What the checks cover](VERIFICATION.md)
 
-For workers sharing a pool across machines, the bundle includes [`vow-store`](storage/README.md), a separate replicated store. The compiler and local case commands work on their own.
-
 ## Install the compiler
 
 Use a native bundle for your operating system and processor. The release workflow targets `linux-x86_64`, `linux-arm64`, `darwin-x86_64` and `darwin-arm64`. Choose a [release](https://github.com/HardMax71/vowfox/releases) that contains both the archive and its checksum. If there is no bundle for the version you need, [build from source](CONTRIBUTING.md).
