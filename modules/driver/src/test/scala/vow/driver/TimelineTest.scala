@@ -103,6 +103,39 @@ class TimelineTest extends CatsEffectSuite:
           assertEquals(eventual.status, inevitable, eventual)
           assertEquals(recovery.status, possible, recovery)
 
+  List(("Done", 0), ("Earlier(at)", 1)).foreach: (exit, status) =>
+    test(s"opposite timestamp directions with a return to $exit"):
+      Samples.scratch.use: folder =>
+        val source = s"""edition 1 module Task version 1
+          |key Job
+          |instant Time
+          |source Desk = Start(at: Time) | End(now: Time)
+          |process Job by Job {
+          |  state Earlier(at: Time) | Later(at: Time) | Done
+          |  start Desk.Start(at) -> Earlier(at)
+          |  in Earlier(at) {
+          |    on Desk.End(now) when now < at -> Earlier(at = now) else -> Later(at)
+          |  }
+          |  in Later(at) {
+          |    on Desk.End(now) when now > at -> Later(at = now) else -> $exit
+          |  }
+          |  otherwise reject No
+          |}""".stripMargin
+        for
+          file <- IO.blocking:
+                    val _ = Files.writeString(folder.resolve("Task.vow"), source)
+                    Files.writeString(folder.resolve("demo.flow"), flow).toString
+          args    = List(file, "--all-inputs", "--budget", "1000")
+          result <- Main.execute("explore" :: args)
+          proof  <- Main.execute("explore" :: "--proof" :: args)
+        yield
+          assertEquals(result.status, status, result)
+          assertEquals(proof.status, status, proof)
+          if status == 0 then
+            assert(result.text.contains("18446744073709551617"), result)
+            assert(proof.text.contains("remaining to earliest"), proof)
+          else assert(proof.text.contains("V407"), proof)
+
   test("a changing clock must refine across multiple events before certifying progress"):
     Samples.scratch.use: folder =>
       for

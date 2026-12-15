@@ -238,6 +238,8 @@ In the [archive search](examples/archive/Lookup.vow), each accepted page moves a
 
 In the simplest case, a strict decrease costs zero, a nonincrease costs one, and an arbitrary change costs `2^63`. The old offset must cover the new offset plus the cost.
 
+A search can scan backward to find an entry, then scan forward to collect its history. No single clock direction explains both loops. The checker groups profiles that can reach each other and picks a clock for each group, starting with groups that have no exits. The first loop can use the cursor itself and the second can use its distance to the largest timestamp. Crossing to a different clock costs the full `2^63` when the destination holds a time. If the search can switch back, the two loops must pass together with a single clock. The exported proof lists the chosen clock for every row.
+
 Some processes alternate a decrease with a review that leaves the cursor alone. For these the checker also tries a larger weight `w` equal to the number of profiles. The rank becomes `offset + w * tick`. For an edge of cost `c`, the old offset must cover the new offset plus `1 + (c - 1) * w`. A single decrease can then account for several review steps. The checker propagates bounds backward and accepts only a fixed point. Progress also requires a move from every unfinished representative. For independent cases, add their ranks.
 
 ```sh
