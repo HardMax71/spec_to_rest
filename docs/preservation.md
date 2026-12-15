@@ -35,7 +35,7 @@ For a journal, the comparison also checks the ID type, duty, source identities a
 
 ### Read the result
 
-`PRESERVED` requires equal results on both paths and preservation of the commitments. A discrepancy blocks generation and shows the old example, translated input, expected result and actual result. `BROKEN EXPECTATION` identifies examples that also violate a prior promise. `REVIEW` flags a difference in the resolved expectation declarations, which can include a renamed state.
+A successful migration preserves the decisions on both paths and every existing commitment. `PASS` means the checker found no additional changes to review. `REVIEW` asks you to check changes such as a renamed request or a revised expectation. A broken guarantee produces `ERROR` and blocks generation. For a changed decision, the report shows the original input, its translation, and the expected and actual decisions.
 
 For choices, each old member must still exist by name. The generated converter matches each old Scala case explicitly. The [choice tests](../modules/driver/src/test/scala/vow/driver/ChoiceTest.scala) cover reordering, widening, removed members, invalid defaults and old decisions that change after widening.
 

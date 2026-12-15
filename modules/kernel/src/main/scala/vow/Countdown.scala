@@ -115,16 +115,17 @@ private[vow] object Countdown:
     then None
     else
       rank(graph, groups).map { case Rank(base, stride, names, moves) =>
-        val measure = names.filterNot(_ == "zero").distinct.mkString(", ")
-        val bound   = base(groups.head)
-        val scope =
-          cases.fold("any finite number of cases")(n => if n == 1 then "1 case" else s"$n cases")
-        val result = if temporal then "HOLDS" else "TERMINATES"
+        val bound = base(groups.head)
         val limit = cases.fold(s"$bound accepted external events per case")(n =>
           s"${bound * n} accepted external events"
         )
-        val summary = s"$result | ${graph.flow.name.text} | $scope | ${graph.flow.scope}"
-        val text = proof.fold(s"$summary | at most $limit | timestamp rank: $measure"): digest =>
+        val conclusion = if temporal then "The property holds. " else ""
+        val scope = cases.fold("For any finite number of cases")(n =>
+          if n == 1 then "For one case" else s"For $n cases"
+        )
+        val text = proof.fold(
+          s"PASS  ${graph.flow.name.text}\n\n$conclusion$scope, completion takes at most $limit.\n${graph.flow.inputScope}"
+        ): digest =>
           val name = if temporal then "Temporal"
           else if cases.isEmpty then "Population" else "Certificate"
           val rows = moves.indices.map: i =>

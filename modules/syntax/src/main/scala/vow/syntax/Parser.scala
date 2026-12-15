@@ -192,6 +192,32 @@ object Parser:
         digest(text)
       )
 
+  private def expected(parser: VowParser): String =
+    def readable(token: Int): String =
+      token match
+        case Token.EOF        => "the end of the file"
+        case VowParser.NAME   => "a name starting with an uppercase letter"
+        case VowParser.LOCAL  => "a lowercase name"
+        case VowParser.NAT    => "a whole number"
+        case VowParser.FIXED  => "a decimal number"
+        case VowParser.MILLIS => "a time such as 500ms"
+        case VowParser.SYMBOL => "an identifier such as @Blue"
+        case VowParser.OP     => "a comparison such as == or <"
+        case _                => parser.getVocabulary.getDisplayName(token)
+    val tokens = parser.getExpectedTokens.toArray
+    if tokens.length > 5 then
+      if tokens.contains(VowParser.LOCAL) && tokens.contains(VowParser.NAT) then
+        "Expected a field name or a value here."
+      else if tokens.contains(VowParser.LOCAL) then "Expected a lowercase name here."
+      else "Unexpected input here."
+    else
+      val options = tokens.toList.map(readable)
+      val choices = options match
+        case Nil         => "more input"
+        case only :: Nil => only
+        case _           => options.init.mkString(", ") + " or " + options.last
+      s"Expected $choices here."
+
   private def decode[A, B](
       text: String,
       eventsOnly: Boolean = false,
@@ -214,7 +240,10 @@ object Parser:
           else if msg.contains("otherwise") then "Declare an explicit 'otherwise reject Reason'."
           else if line == 1 then "Start with 'edition 1' and a versioned module."
           else "Check the spelling and delimiters around this token."
-        val _ = errors += Problem("V001", Position(line, column + 1), msg, hint)
+        val message = recognizer match
+          case parser: VowParser => expected(parser)
+          case _                 => "Unexpected character."
+        val _ = errors += Problem("V001", Position(line, column + 1), message, hint)
 
     val lexer  = new VowLexer(CharStreams.fromString(text))
     val parser = new VowParser(new CommonTokenStream(lexer))

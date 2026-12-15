@@ -87,7 +87,11 @@ new=examples/checkout/record.vow
 ```
 
 ```text
-PRESERVED | Checkout | 5 reachable pairs | 3 offers | closed inputs
+PASS  Checkout
+
+The two flows give the same observable results.
+Compared 5 reachable pairs of states across 3 inputs.
+Checked all listed inputs.
 ```
 
 The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. Changing the admitted inputs, the public contract or the tokens of a protected participant stops the comparison.

@@ -4,7 +4,7 @@ A process answers one question at a time. Given the saved state of one case and 
 
 ## A complete process
 
-Here is the whole [refund process](examples/refunds.vow) from the [first walkthrough](README.md). Run `./vow inspect examples/refunds.vow` to see its types and handlers without running the full check.
+Here is the whole [refund process](../examples/refunds.vow) from the [first walkthrough](../README.md). Run `./vow inspect examples/refunds.vow` to see its types and handlers without running the full check.
 
 ```text
 edition 1
@@ -74,7 +74,7 @@ Example names must be unique within the file. Start from a fresh case by omittin
 - Give every event an answer after `->`. A move states the complete next state and all requested work in order. A rejection names the reason, keeps the state and requests nothing.
 - `vow check` replays each named example. Error `V208` identifies the first failing step in each example and shows both answers. `vow build` includes the examples in the generated tests. `vow diff` replays the prior examples against a candidate and reports added, edited or removed examples for review.
 
-For exploration, pass a separate [event history](examples/refund-events.vow) to `vow run`. Use the same body without the `expect Name` header and braces. Answers are optional in a history. Leave one out to see what the current decision would do.
+For exploration, pass a separate [event history](../examples/refund-events.vow) to `vow run`. Use the same body without the `expect Name` header and braces. Answers are optional in a history. Leave one out to see what the current decision would do.
 
 ```text
 in Pending(amount = 5000, limit = 5000)
@@ -85,7 +85,7 @@ Manager.Approve -> reject OutOfOrder
 
 The output shows the prior state, event, result and handler line. `else` points to the handler whose guard failed. `otherwise` means no handler selected an answer. `vow run` keeps the replay in memory and never delivers requests. Add `--explain` to an ordinary event replay to see each tested guard and the source line for the result. Journal histories show their recorded outcomes. Use the same process revision as the saved data.
 
-Try it with the [refund history](examples/refund-events.vow).
+Try it with the [refund history](../examples/refund-events.vow).
 
 ```sh
 ./vow run examples/refunds.vow examples/refund-events.vow --explain
@@ -93,7 +93,7 @@ Try it with the [refund history](examples/refund-events.vow).
 
 ## Types and names
 
-Write one process per `.vow` file. Names start with an ASCII letter and contain only ASCII letters and digits. Capitalize types, ports and alternatives. Start fields and local bindings with lowercase letters. Use `//` for a comment. Whitespace between tokens has no effect on a decision. See the [grammar](modules/syntax/src/main/antlr4/Vow.g4).
+Write one process per `.vow` file. Names start with an ASCII letter and contain only ASCII letters and digits. Capitalize types, ports and alternatives. Start fields and local bindings with lowercase letters. Use `//` for a comment. Whitespace between tokens has no effect on a decision. See the [grammar](../modules/syntax/src/main/antlr4/Vow.g4).
 
 - `edition 1` selects the grammar. Module versions are positive integers. A dotted module name and the process name identify the decision across releases.
 - `key Claim` introduces a distinct identity type. Its constructor accepts nonempty strings. Keys of the same type support equality and inequality. The host chooses which case an event concerns and supplies its saved state.
@@ -104,14 +104,14 @@ Write one process per `.vow` file. Names start with an ASCII letter and contain 
 
 ## Named choices
 
-A desk can send notices by email, letter or app. Only app notices can use a short preview. The [delivery library](examples/notices/Notice/Delivery.v2.vow) defines the available channels and formats.
+A desk can send notices by email, letter or app. Only app notices can use a short preview. The [delivery library](../examples/notices/Notice/Delivery.v2.vow) defines the available channels and formats.
 
 ```text
 type Channel = App | Email | Letter
 type Format = Brief | Full
 ```
 
-Declare at least two distinct capitalized names separated by `|`. Each field carries one member of its declared type. In the [notice process](examples/notices/v2.vow), the guard gets the type of `App` from `channel`. The assignment gets the type of `Brief` from the destination field.
+Declare at least two distinct capitalized names separated by `|`. Each field carries one member of its declared type. In the [notice process](../examples/notices/v2.vow), the guard gets the type of `App` from `channel`. The assignment gets the type of `Brief` from the destination field.
 
 ```text
 on Desk.Shorten when channel == App -> Pending(channel, format = Brief)
@@ -124,7 +124,7 @@ The checker considers every member, including those absent from the guards. A lo
 
 ## Calculations and structured values
 
-The [packing process](examples/packing/v2.vow) sets the work route from the unit count. A worker can record a fee up to ten cents. A reading of nine cents incurs a one-cent charge. A reading of ten cents must take the rejection branch.
+The [packing process](../examples/packing/v2.vow) sets the work route from the unit count. A worker can record a fee up to ten cents. A reading of nine cents incurs a one-cent charge. A reading of ten cents must take the rejection branch.
 
 ```text
 type Fee = decimal[0.00..0.10]
@@ -149,7 +149,7 @@ Both branches must have the destination type. The condition uses one ordinary co
 
 ## Local libraries
 
-The [returns process](examples/store/return.vow) starts with these imports.
+The [returns process](../examples/store/return.vow) starts with these imports.
 
 ```text
 edition 1
@@ -160,7 +160,7 @@ import Store.Counter version 1 { Counter as Desk }
 import Store.Books version 1 { Ledger }
 ```
 
-The compiler looks for [`Store/Types.v1.vow`](examples/store/Store/Types.v1.vow) next to the process file. Each dot starts a directory or file name. The last name takes the suffix `.v1.vow`. The module and version inside the file must match.
+The compiler looks for [`Store/Types.v1.vow`](../examples/store/Store/Types.v1.vow) next to the process file. Each dot starts a directory or file name. The last name takes the suffix `.v1.vow`. The module and version inside the file must match.
 
 ```text
 edition 1
@@ -175,7 +175,7 @@ A library may import another library. All paths start at the directory containin
 
 Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports the types, sources and sinks it declares. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
 
-For example, [`Store.Counter`](examples/store/Store/Counter.v1.vow) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
+For example, [`Store.Counter`](../examples/store/Store/Counter.v1.vow) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
 
 ### Reviewing changes
 
@@ -195,4 +195,4 @@ Keep released library files available for old processes. To introduce version 2 
 
 ## When the next event is not enough
 
-Use a [commitment](guides/commitments.md) to keep track of an unpaid amount across several events. Use a [flow](FLOWS.md) when another process must answer a request. To call a single decision from your application, see [generated Scala](guides/scala.md).
+Use a [commitment](commitments.md) to keep track of an unpaid amount across several events. Use a [flow](flows.md) when another process must answer a request. To call a single decision from your application, see [generated Scala](scala.md).

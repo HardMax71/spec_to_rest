@@ -27,29 +27,49 @@ theme:
       toggle:
         icon: material/weather-sunny
         name: Light mode
+plugins:
+  - search
+  - redirects:
+      redirect_maps:
+        guides/code-checks.md: docs/code-checks.md
+        guides/commands.md: docs/commands.md
+        guides/commitments.md: docs/commitments.md
+        guides/decision-checks.md: docs/decision-checks.md
+        guides/flow-checks.md: docs/flow-checks.md
+        guides/host.md: docs/host.md
+        guides/inputs.md: docs/inputs.md
+        guides/migrations.md: docs/migrations.md
+        guides/preservation.md: docs/preservation.md
+        guides/scala.md: docs/scala.md
+        guides/workers.md: docs/workers.md
+        FLOWS.md: docs/flows.md
+        JOURNAL.md: docs/journal.md
+        LANGUAGE.md: docs/language.md
+        VERIFICATION.md: docs/verification.md
+        CONTRIBUTING.md: docs/CONTRIBUTING.md
 nav:
   - Getting started: README.md
-  - Command reference: guides/commands.md
+  - Command reference: docs/commands.md
   - Write rules:
-      - A first process: LANGUAGE.md
-      - Commitments and deadlines: guides/commitments.md
-      - Receipt corrections: JOURNAL.md
+      - A first process: docs/language.md
+      - Commitments and deadlines: docs/commitments.md
+      - Receipt corrections: docs/journal.md
       - Editor setup: editor/README.md
   - Connect processes:
-      - Flows and shared resources: FLOWS.md
-      - Case files and workers: guides/workers.md
+      - Flows and shared resources: docs/flows.md
+      - Case files and workers: docs/workers.md
   - Build an application:
-      - Generated Scala: guides/scala.md
-      - Embed a flow: guides/host.md
-      - Compare and migrate: guides/migrations.md
+      - Generated Scala: docs/scala.md
+      - Embed a flow: docs/host.md
+      - Compare and migrate: docs/migrations.md
   - Verification:
-      - What a result means: VERIFICATION.md
-      - Process checks: guides/decision-checks.md
-      - Generated code: guides/code-checks.md
-      - Flow completion: guides/flow-checks.md
-      - Inputs and time: guides/inputs.md
-      - Upgrades and commits: guides/preservation.md
-  - Build from source: CONTRIBUTING.md
+      - What a result means: docs/verification.md
+      - Process checks: docs/decision-checks.md
+      - Generated code: docs/code-checks.md
+      - Flow completion: docs/flow-checks.md
+      - Inputs and time: docs/inputs.md
+      - Upgrades and commits: docs/preservation.md
+  - Build from source: docs/CONTRIBUTING.md
 markdown_extensions:
   - pymdownx.superfences
   - pymdownx.highlight

@@ -149,7 +149,7 @@ class CommitmentTest extends CatsEffectSuite:
       val errors = Samples.check(input).swap.getOrElse(fail("Accepted a stranded duty"))
       assert(
         errors.exists(p =>
-          p.code == "V210" && p.message.contains("Later(") &&
+          p.code == "V210" && p.hint.contains("Later(") &&
             p.hint.contains("must settle")
         ),
         errors
@@ -182,7 +182,7 @@ class CommitmentTest extends CatsEffectSuite:
       val next = updated.replace(declaration, "")
       val report = Compare(checked(original), checked(next), Verify.DefaultBudget)
         .fold(p => fail(p.message), identity)
-      assert(report.broken && report.render.contains("BROKEN COMMITMENT | Complete"), report)
+      assert(report.broken && report.render.contains("Commitment 'Complete' failed."), report)
       val migration = migrate(next)
       assert(migration.report.broken && migration.converter.isEmpty)
 
@@ -200,7 +200,7 @@ class CommitmentTest extends CatsEffectSuite:
           s"$constructor(left, right) -> $dest(left = right, right = left)"
       val migration = migrate(updated, swaps.mkString(" "))
       assert(migration.report.broken && migration.converter.isEmpty)
-      assert(migration.report.render.contains("BROKEN COMMITMENT"), migration.report)
+      assert(migration.report.render.contains("Commitment 'Complete' failed."), migration.report)
 
   test("the previous receipt cannot be silently replaced by a different source"):
     IO:

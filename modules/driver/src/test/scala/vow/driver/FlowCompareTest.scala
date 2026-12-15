@@ -15,21 +15,23 @@ class FlowCompareTest extends CatsEffectSuite:
         assertEquals(result.status, 0)
         assertEquals(
           result.text,
-          "PRESERVED | Checkout | 5 reachable pairs | 3 offers | closed inputs"
+          "PASS  Checkout\n\nThe two flows give the same observable results.\nCompared 5 reachable pairs of states across 3 inputs.\nChecked all listed inputs."
         )
 
   test("two independently scheduled instances share one resource"):
     Main.execute(List("explore", "examples/studio/batch.vow")).map: result =>
       assertEquals(result.status, 0, result)
       assert(
-        result.text.contains("7 configurations | 5 offers | closed inputs | at most 4"),
+        result.text.contains("7 reachable states and 5 inputs") && result.text.contains(
+          "within 4 accepted external events"
+        ) && result.text.contains("Checked all listed inputs."),
         result
       )
 
   test("a prefix of the reachable pairs cannot establish agreement"):
     Main.execute(List("diff", base, revised, "--budget", "6")).map: result =>
       assertEquals(result.status, 3, result)
-      assert(!result.text.contains("PRESERVED"), result)
+      assert(result.text.startsWith("INCONCLUSIVE V202"), result)
 
   test("flow comparisons have no migration parameter"):
     Main.execute(List("diff", base, revised, "--migration", "x")).map(_.status).assertEquals(2)
@@ -105,7 +107,7 @@ class FlowCompareTest extends CatsEffectSuite:
         )
     yield
       assertEquals(same.status, 0, same)
-      assert(same.text.contains("7 offers"), same)
+      assert(same.text.contains("7 inputs"), same)
       assertEquals(changed.status, 1, changed)
       assert(changed.text.contains("Release(job=@Fresh1)"), changed)
       assertEquals(narrowed.status, 1, narrowed)
@@ -118,7 +120,7 @@ class FlowCompareTest extends CatsEffectSuite:
       steps,
       offers.replace("Blue", "X").replace("Pink", "Blue").replace("@X", "@Pink"),
       0,
-      "PRESERVED"
+      "PASS  Service"
     ),
     (
       "open inputs",
@@ -139,7 +141,7 @@ class FlowCompareTest extends CatsEffectSuite:
       steps.replace(" emit Work.Release(job)", ""),
       offers,
       1,
-      "Path: Task.Desk.Start(job=@Blue) -> Task.Desk.Close"
+      "1. Task.Desk.Start(job=@Blue)\n  2. Task.Desk.Close"
     ),
     (
       "new rejection",
@@ -149,7 +151,7 @@ class FlowCompareTest extends CatsEffectSuite:
       "Again"
     ),
     ("different request name", steps.replace("Release", "Deliver"), offers, 1, "Public contract"),
-    ("change finish", steps, offers.replace("finish Final", "finish Open"), 1, "FINISHED"),
+    ("change finish", steps, offers.replace("finish Final", "finish Open"), 1, "Finished"),
     (
       "forbidden state",
       steps,

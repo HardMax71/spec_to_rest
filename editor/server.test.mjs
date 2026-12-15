@@ -38,9 +38,21 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   const [problem] = await first
   assert.equal(problem.code, "V104", problem.message)
   assert.equal(problem.range.start.line, 4)
-  const second = next(2)
+  assert.equal(problem.range.start.character, source.split("\n")[4].indexOf("Order"))
+  assert.match(problem.message, /Unknown type 'Unknown'/)
+  assert.doesNotMatch(problem.message, /\^+/)
+  const multiple = next(2)
   await client.sendNotification("textDocument/didChange", {
     textDocument: { uri, version: 2 },
+    contentChanges: [{ text: source.replaceAll("order: Order", "order: Unknown") }]
+  })
+  const errors = await multiple
+  assert(errors.length > 1)
+  assert(errors.every(item => item.code === "V104"))
+  assert(errors.some(item => item.range.start.line > 4))
+  const second = next(3)
+  await client.sendNotification("textDocument/didChange", {
+    textDocument: { uri, version: 3 },
     contentChanges: [{ text: source.replace("order: Order", "order:Order") }]
   })
   assert.deepEqual(await second, [])
@@ -54,7 +66,7 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   assert(edits[0].newText.includes("Submit(order: Order)"))
   const incomplete = source.replace("start Desk.Submit", "start Desk.")
   await client.sendNotification("textDocument/didChange", {
-    textDocument: { uri, version: 3 }, contentChanges: [{ text: incomplete }]
+    textDocument: { uri, version: 4 }, contentChanges: [{ text: incomplete }]
   })
   const partial = { textDocument, position: { line: 12, character: "  start Desk.".length } }
   const matches = await client.sendRequest("textDocument/completion", partial)
@@ -64,14 +76,14 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   assert.equal(await readFile(file, "utf8"), source)
   const flow = new URL("../examples/checkout/shop.vow", import.meta.url)
   const wiring = await readFile(flow, "utf8")
-  const linked = next(4)
+  const linked = next(5)
   await client.sendNotification("textDocument/didOpen", {
-    textDocument: { uri: flow.href, version: 4, languageId: "vow", text: wiring.replace("use Sale", "use Missing") }
+    textDocument: { uri: flow.href, version: 5, languageId: "vow", text: wiring.replace("use Sale", "use Missing") }
   })
   assert.equal((await linked)[0].code, "V401")
-  const restored = next(5)
+  const restored = next(6)
   await client.sendNotification("textDocument/didChange", {
-    textDocument: { uri: flow.href, version: 5 }, contentChanges: [{ text: wiring }]
+    textDocument: { uri: flow.href, version: 6 }, contentChanges: [{ text: wiring }]
   })
   assert.deepEqual(await restored, [])
   const linkedPosition = { line: wiring.split("\n").findIndex(line => line.includes("Sale.Desk.Submit")), character: 15 }

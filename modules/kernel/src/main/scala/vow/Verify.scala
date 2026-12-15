@@ -15,6 +15,7 @@ object Verify:
 
   final private case class Progress(
       count: Int = 0,
+      skipped: BigInt = BigInt(0),
       errors: List[Problem] = Nil,
       pending: List[Problem] = Nil
   )
@@ -33,32 +34,43 @@ object Verify:
     val report = groups.foldLeft(Progress(errors = unused)) { case (acc, (route, rules)) =>
       val space = new Examples.Space(route, plan.schema, pivots, exact)
       if space.size > budget - acc.count then
-        val at = rules.headOption.fold(plan.module.at)(_.at)
+        val blocked = acc.copy(skipped = acc.skipped + space.size)
+        val at      = rules.headOption.fold(plan.module.at)(_.at)
+        val inputs = if space.size == BigInt(1) then "1 representative input"
+        else s"${space.size} representative inputs"
+        val where = route.state.fold("at the start")(s => s"in ${s.name}")
         val issue = Problem(
           "V202",
           at,
-          s"Unresolved: ${route.label} needs ${space.size} representative inputs.",
-          s"Set --budget to at least ${acc.count + space.size} for this route or simplify the fields."
+          s"Checking ${route.input.name} $where needs $inputs."
         )
         if route.fields.exists(f => exact(f.kind)) then
-          acc.copy(errors =
-            issue.copy(hint = "Cannot prove arithmetic bounds. " + issue.hint) :: acc.errors
-          )
+          blocked.copy(errors = issue.copy(hint = "Cannot prove arithmetic bounds.") :: acc.errors)
         else if rules.count(!_.expectation) > 1 then
-          acc.copy(
-            errors = issue.copy(hint =
-              "Cannot establish that handlers are disjoint. " + issue.hint
-            ) :: acc.errors
+          blocked.copy(errors =
+            issue.copy(hint = "Cannot rule out overlapping handlers.") :: acc.errors
           )
-        else acc.copy(pending = issue :: acc.pending)
+        else blocked.copy(pending = issue :: acc.pending)
       else
         val failures = inspect(plan, rules, space)
         acc.copy(count = acc.count + space.size.toInt, errors = failures ::: acc.errors)
     }
-    if report.errors.nonEmpty then Left(report.errors.reverse ++ report.pending.reverse)
+    val required = report.skipped + report.count
+    def explain(issues: List[Problem]): List[Problem] =
+      issues.reverse.map: issue =>
+        if issue.code != "V202" then issue
+        else
+          val advice = if !required.isValidInt then
+            "This exceeds the largest possible budget. Narrow the field ranges or simplify the rules."
+          else if required <= DefaultBudget then
+            s"Run again without --budget $budget or use --budget $required to check all rules."
+          else
+            s"Checking all rules needs --budget $required. Narrow the field ranges to reduce the work."
+          issue.copy(hint = List(issue.hint, advice).filter(_.nonEmpty).mkString(" "))
+    if report.errors.nonEmpty then Left(explain(report.errors) ++ explain(report.pending))
     else
       Scenario.verify(plan, plan.scenarios, plan.histories, budget).map: (runs, journals) =>
-        new Checked(plan, report.count, report.pending.reverse, runs, journals)
+        new Checked(plan, report.count, explain(report.pending), runs, journals)
 
   private def inspect(plan: Plan, rules: List[Rule], space: Examples.Space): List[Problem] =
     val (claims, handlers) = rules.partition(_.expectation)
@@ -100,18 +112,18 @@ object Verify:
           )
         case _ =>
           val actual = selected.headOption.fold[Action](Action.Reject(plan.fallback))(_._2)
+          val at     = selected.headOption.fold(plan.fallbackAt)(_._1.at)
           if plan.commitments.nonEmpty then
             val result = cell.outcome(actual)
             plan.commitments.foreach: duty =>
               duty.violation(cell, result, plan.schema).foreach: message =>
-                val at = selected.headOption.fold(plan.fallbackAt)(_._1.at)
                 val _ = failures.getOrElseUpdate(
                   duty.name.at,
                   Problem(
                     "V210",
                     at,
-                    s"Commitment ${duty.name.text} failed for ${cell.render(plan.schema)}.",
-                    s"$message Got ${result.render(plan.schema)}. Declared on line ${duty.name.at.line}."
+                    s"Commitment ${duty.name.text} failed.",
+                    s"${cell.describe(plan.schema)}\n\n$message\n\n  Actual    ${result.describe(plan.schema)}\n\nCheck the commitment on line ${duty.name.at.line}."
                   )
                 )
           claims.foreach: claim =>
@@ -124,8 +136,14 @@ object Verify:
                   Problem(
                     "V204",
                     claim.at,
-                    s"Commitment violated for ${cell.render(plan.schema)}.",
-                    s"Expected ${expected.render(plan.schema)}. Got ${observed.render(plan.schema)}."
+                    s"${plan.process} did not meet this expectation.",
+                    s"""${cell.describe(plan.schema)}
+                       |
+                       |  Expected  ${expected.describe(plan.schema)}
+                       |  Actual    ${observed.describe(plan.schema)}
+                       |
+                       |Check the ${if selected.isEmpty then "fallback" else "rule"} on line ${at
+                        .line}.""".stripMargin
                   )
                 )
 

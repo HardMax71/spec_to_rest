@@ -63,7 +63,7 @@ The generated decision contains every type it uses. You can compile it without t
 
 Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Events and requests join the port and alternative with an underscore.
 
-To reschedule a deadline, read the saved due time. To list open obligations, call `pending` on the committed state. For a journaled case, [append through the journal](../JOURNAL.md#use-the-generated-code) to retain receipt identities.
+To reschedule a deadline, read the saved due time. To list open obligations, call `pending` on the committed state. For a journaled case, [append through the journal](journal.md#use-the-generated-code) to retain receipt identities.
 
 ```scala
 import vow.generated.Billing.Credits.CreditDecision as Credit

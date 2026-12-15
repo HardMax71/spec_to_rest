@@ -72,7 +72,11 @@ private[vow] object FlowCompare:
           val pair = pending.dequeue()
           val rest = inputs.foldLeft(limit): (remaining, input) =>
             def witness: String =
-              (input :: paths(pair)).reverse.mkString("Path: ", " -> ", "")
+              (input :: paths(pair)).reverse.zipWithIndex.map((event, i) => s"  ${i + 1}. $event").mkString(
+                "How to reproduce\n",
+                "\n",
+                ""
+              )
             def advance(flow: Flow, state: State, message: Message, side: String): Answer =
               flow.step(state, message, remaining) match
                 case Left(e) if e.code == "REJECT" => Answer(state, e.detail, e.cost)
@@ -82,16 +86,16 @@ private[vow] object FlowCompare:
                 case Right(step) =>
                   val work   = step.outgoing.map(flow.render(_, flow.keys))
                   val kept   = flow.evidence(step.state, flow.keys, !reconcile)
-                  val status = if flow.finished(step.state) then "FINISHED" else "OPEN"
+                  val status = if flow.finished(step.state) then "Finished" else "Still open"
                   val result =
-                    (status :: (work.map("emit " + _) ++ kept.map("keep " + _))).mkString(" | ")
+                    (status :: (work.map("request " + _) ++ kept.map("keep " + _))).mkString(", ")
                   Answer(step.state, result, step.cost)
             val before = advance(prior, pair._1, left(input), "Before")
             val after  = advance(candidate, pair._2, right(input), "After")
             if before.observed != after.observed then
               stop(Report(
                 1,
-                s"V409 Flow behavior changed.\n$witness\nBefore: ${before.observed}\nAfter:  ${after.observed}"
+                s"V409 Flow behavior changed.\n\n$witness\n\n  Before  ${before.observed}\n  After   ${after.observed}"
               ))
             val next = before.state -> after.state
             if !paths.contains(next) then
@@ -108,7 +112,7 @@ private[vow] object FlowCompare:
         Relation(prior, candidate, rows.toVector, complete)
       val answer = Report(
         0,
-        s"PRESERVED | ${prior.name.text} | ${paths.size} reachable pairs | ${inputs.size} offers | ${prior.scope}"
+        s"PASS  ${prior.name.text}\n\nThe two flows give the same observable results.\nCompared ${paths.size} reachable pairs of states across ${inputs.size} inputs.\n${prior.inputScope}"
       )
       Right(((answer, relation), leftOver, clock.forall(_.coversPairs(paths.keys))))
     domain.refine(budget)(run)

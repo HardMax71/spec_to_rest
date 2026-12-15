@@ -3,7 +3,12 @@ package vow
 import scala.collection.mutable
 
 private[vow] object Explore:
-  final case class Report(status: Int, text: String)
+  final case class Report(status: Int, text: String):
+    def render: String =
+      status match
+        case 1 => s"ERROR $text"
+        case 3 => s"INCONCLUSIVE $text"
+        case _ => text
 
   def apply(
       flow: Flow,
@@ -32,11 +37,16 @@ private[vow] object Explore:
     val unreachable = flow.actors.toList.sortBy(_._1).flatMap: (id, actor) =>
       val seen = graph.nodes.iterator.flatMap(_.cases).flatMap(_.get(id).map(_.shape.name)).toSet
       actor.plan.schema.states.filterNot(s => seen(s.name)).map(s => id + "." + s.name)
-    val unused = Option.when(unreachable.nonEmpty)(
-      "\nUNREACHABLE under offers | " + unreachable.mkString(", ")
-    ).getOrElse("")
+    val result = analyzeGraph(graph, proof, any)
+    if unreachable.isEmpty || (proof.nonEmpty && result.status == 0) || result.status == 3 then
+      result
+    else
+      val names = unreachable.mkString(", ")
+      result.copy(text = result.text + s"\n\nStates never reached with these inputs\n  $names")
+
+  private def analyzeGraph(graph: Reachable, proof: Option[String], any: Boolean): Report =
     graph.deadlock match
-      case Some(report) => report.copy(text = report.text + unused)
+      case Some(report) => report
       case None =>
         val solved = graph.ranks
         solved.get(0) match
@@ -44,15 +54,11 @@ private[vow] object Explore:
             Population.check(
               graph,
               bound,
-              proof.map(digest => table(graph, solved, digest)),
-              unused
+              proof.map(digest => table(graph, solved, digest))
             )
           case Some(bound) =>
-            val text = proof.fold(
-              s"TERMINATES | ${graph.summary} | at most $bound accepted external events$unused"
-            ): digest =>
-              certificate(table(graph, solved, digest), bound)
-            Report(0, text)
+            proof.fold(graph.complete(bound, any = false)): digest =>
+              Report(0, certificate(table(graph, solved, digest), bound))
           case None =>
             val seen = mutable.LinkedHashMap.empty[Int, Reachable.Event]
             @scala.annotation.tailrec
@@ -64,11 +70,14 @@ private[vow] object Explore:
                 cycle(edge.dest)
             val loop   = cycle(0)
             val output = graph.display(loop)
-            val repeat =
-              seen.iterator.dropWhile(_._1 != loop).map(x => output.label(x._2)).mkString(" -> ")
+            val events = seen.iterator.dropWhile(_._1 != loop).map(_._2).toList
             Report(
               1,
-              s"V407 POSSIBLE LIVELOCK | ${graph.summary}\n${graph.witness(loop)}\nRepeat: $repeat$unused"
+              s"V407  ${graph.flow.name.text} can keep running forever.\n\n" +
+                output.trace(graph.nodes(loop).path) + "\n\nRepeat these events\n" + output.steps(
+                  events
+                ) +
+                "\n\n" + graph.coverage
             )
 
   private def table(

@@ -41,12 +41,12 @@ class TimelineTest extends CatsEffectSuite:
       Files.writeString(folder.resolve("demo.vow"), offers).toString
 
   private val ordinary = List(
-    ("now >= at", List("explore"), 0, "at most 2"),
+    ("now >= at", List("explore"), 0, "within 2 accepted external events"),
     ("now >= at", List("explore", "--any-cases", "--proof"), 0, "pool_completion"),
     ("now > at", List("explore"), 1, "at=9223372036854775807ms"),
     ("now < at", List("explore"), 1, "at=0ms"),
     ("now > at", List("verify", "AG(not deadlock)"), 1, "at=9223372036854775807ms"),
-    ("now >= at", List("verify", "AF(finished)", "--cases", "2"), 0, "HOLDS"),
+    ("now >= at", List("verify", "AF(finished)", "--cases", "2"), 0, "The property holds."),
     ("now > at", List("verify", "EF(deadlock)", "--proof"), 0, "theory Vow_Temporal"),
     ("now > at", List("explore", "--budget", "30", "--proof"), 3, "V403")
   ).map(row => (row, "", List.empty[String]))
@@ -56,8 +56,8 @@ class TimelineTest extends CatsEffectSuite:
     ("now <= at", List("explore", "--cases", "2"), 0, "18446744073709551618"),
     ("now >= at", List("explore", "--any-cases", "--proof"), 0, "countdown_completion"),
     ("now <= at", List("verify", "AF(finished)", "--proof"), 0, "theory Vow_Temporal"),
-    ("now >= at", List("verify", "AG(not deadlock)"), 0, "HOLDS"),
-    ("now >= at", List("verify", "EF(Task.Done)"), 0, "HOLDS"),
+    ("now >= at", List("verify", "AG(not deadlock)"), 0, "The property holds."),
+    ("now >= at", List("verify", "EF(Task.Done)"), 0, "The property holds."),
     ("now > at", List("explore", "--proof"), 1, "V407")
   ).map(row => (row, "else -> Waiting(at = now)", List("--budget", "1000")))
 

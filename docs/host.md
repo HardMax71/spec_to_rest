@@ -54,7 +54,7 @@ scala-cli run out/PrintBatchFlow.scala out/PrintBatchFlowChecks.scala \
 
 These tests compare up to 128 interpreter samples with generated Scala. They use fixed offers and up to four representatives per open port, subject to the budget. They compare refusals, next states, obligations, completion, resource use and ordered requests.
 
-The [completion check](../FLOWS.md#choose-the-scope) runs before the compiler writes either file. A reachable deadlock, cycle or inconclusive result blocks generation. A passing build alone cannot test your transaction implementation.
+The [completion check](flows.md#choose-the-scope) runs before the compiler writes either file. A reachable deadlock, cycle or inconclusive result blocks generation. A passing build alone cannot test your transaction implementation.
 
 To test your implementation, call `PrintBatchFlowChecks.checkHost(() => freshProbe())`. Implement the generated `Probe` in your own test suite. Each call to the factory needs an isolated, disposable environment with delivery paused. The tests issue writes.
 
@@ -88,7 +88,7 @@ flow Receiving {
 
 Call `ReceivingFlow.post_Inbound(book, state, post)` with a post constructed by `ReceivingFlow.P_Inbound.Journal`. On success, reserve capacity and commit the returned book, flow state and ordered work in one transaction. Refusal leaves both inputs untouched. The [compiled example](../modules/driver/src/test/resources/FlowApi.scala) exercises a correction and retries. Authenticate the author and route journal traffic through this method. Calling `decide` on a downstream event directly assumes the host already has trustworthy evidence.
 
-The compiler checks the journal process and the downstream flow separately. Its completion bound counts only downstream events. No bound applies to the number of earlier corrections. Keep the journal history with the case and use the [journal converter](../JOURNAL.md) for a changed journal. The local case commands model the downstream side only.
+The compiler checks the journal process and the downstream flow separately. Its completion bound counts only downstream events. No bound applies to the number of earlier corrections. Keep the journal history with the case and use the [journal converter](journal.md) for a changed journal. The local case commands model the downstream side only.
 
 ## Convert cases in your application
 

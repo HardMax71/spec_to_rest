@@ -148,7 +148,7 @@ class DeadlineTest extends CatsEffectSuite:
           Samples.check(source.replace(original, replacement)).swap.getOrElse(fail(label))
         assert(
           errors.exists(p =>
-            p.code == "V210" && p.hint.contains(hint) && p.message.matches(".*[0-9]+ms.*")
+            p.code == "V210" && p.hint.contains(hint) && p.hint.matches("(?s).*[0-9]+ms.*")
           ),
           errors
         )
@@ -160,7 +160,7 @@ class DeadlineTest extends CatsEffectSuite:
       val errors = Samples.check(input).swap.getOrElse(fail("Accepted a stranded deadline"))
       assert(
         errors.exists(p =>
-          p.code == "V210" && p.message.contains("Other(") && p.hint.contains("first check")
+          p.code == "V210" && p.hint.contains("Other(") && p.hint.contains("first check")
         ),
         errors
       )
@@ -194,7 +194,7 @@ class DeadlineTest extends CatsEffectSuite:
       val old    = accept(Samples.check(code))
       val next   = accept(Samples.check(exclusive(code.replace("version 1", "version 2"))))
       val report = Compare(old, next, Verify.DefaultBudget).fold(p => fail(p.message), identity)
-      assert(report.broken && report.render.contains("BROKEN COMMITMENT"), report)
+      assert(report.broken && report.render.contains("Commitment 'Deliver' failed."), report)
       val result = upgrade(old, next, "")
       assert(result.converter.isEmpty && result.report.render.contains("deadline"), result.report)
 
@@ -211,6 +211,6 @@ class DeadlineTest extends CatsEffectSuite:
         val next   = accept(Samples.check(code.replace("version 1", "version 2")))
         val result = upgrade(old, next, rule)
         assert(
-          result.converter.isEmpty && result.report.render.contains("BROKEN COMMITMENT"),
+          result.converter.isEmpty && result.report.render.contains("Commitment 'Deliver' failed."),
           result.report
         )

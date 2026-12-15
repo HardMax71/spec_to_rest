@@ -145,7 +145,12 @@ object Main extends IOApp:
       case Left(help) => IO.pure(Response(if help.errors.isEmpty then 0 else 2, help.toString))
       case Right(task) => task.handleError: error =>
           val details = Option(error.getMessage).getOrElse(error.getClass.getSimpleName)
-          Response(4, s"V004: $details")
+          val message = error match
+            case e: java.nio.file.NoSuchFileException =>
+              s"File not found. Check the path '${e.getFile}'."
+            case e: java.nio.file.AccessDeniedException => s"Permission denied for '${e.getFile}'."
+            case _                                      => details
+          Response(4, s"ERROR V004  $message")
 
   def run(args: List[String]): IO[ExitCode] =
     execute(args).flatMap: response =>

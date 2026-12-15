@@ -112,14 +112,20 @@ class MigrationTest extends CatsEffectSuite:
       val changed = next.replace("otherwise", "in Done { on Timer.Open -> Ready } otherwise")
       val result  = verify(changed)
       assert(result.report.broken)
-      assert(result.report.render.contains("Done / Timer.Open"), result.report.render)
-      assert(result.report.render.contains("Expected: reject Stale"), result.report.render)
+      assert(
+        result.report.render.contains("State     Done\n  Event     Timer.Open"),
+        result.report.render
+      )
+      assert(result.report.render.contains("Expected  Reject with Stale"), result.report.render)
 
   test("changed defaults are compared even on routes without any rule"):
     IO:
       val result = verify(next.replace("Stale", "Busy"))
       assert(result.report.broken)
-      assert(result.report.render.contains("start / Timer.Tick"), result.report.render)
+      assert(
+        result.report.render.contains("State     New case\n  Event     Timer.Tick"),
+        result.report.render
+      )
 
   test("mapping can fail on the order of pending requests alone"):
     Samples.read("modules/driver/src/test/resources/ordered.vow").map: old =>
@@ -134,7 +140,7 @@ class MigrationTest extends CatsEffectSuite:
           .fold(errors => fail(errors.mkString(", ")), identity)
       assert(result.report.broken)
       assert(result.converter.isEmpty)
-      assert(result.report.render.contains("emit Log.Entry"), result.report.render)
+      assert(result.report.render.contains("request Log.Entry"), result.report.render)
 
   test("a removed expectation still blocks publication and shows how to replay the old case"):
     Samples.scratch.use: folder =>
@@ -156,12 +162,12 @@ class MigrationTest extends CatsEffectSuite:
         assertEquals(result.status, 1, result.ascii)
         assertEquals(original, "previous build")
         List(
-          "NOT PRESERVED",
-          "BROKEN EXPECTATION",
-          "Prior history: Desk.Open",
-          "Mapped input: Active",
-          "Expected: reject OutOfOrder",
-          "After:  Closed"
+          "The migration breaks an existing guarantee.",
+          "A previous expectation failed.",
+          "1. Desk.Open",
+          "After translating the input\n  State     Active",
+          "Expected  Reject with OutOfOrder",
+          "After     Move to Closed"
         ).foreach: part =>
           assert(result.ascii.contains(part), result.ascii)
         assert(result.ascii.forall(c => c == '\n' || (c >= ' ' && c <= '~')))
@@ -186,7 +192,7 @@ class MigrationTest extends CatsEffectSuite:
         decision <- IO.blocking(Files.exists(folder.resolve("LoanDecision.scala")))
       yield
         assertEquals(diff.status, 0, diff.ascii)
-        assert(diff.ascii.startsWith("PRESERVED | Library.Loans.Loan v1 -> v2"), diff.ascii)
+        assert(diff.ascii.startsWith("REVIEW  Library.Loans v1 -> v2"), diff.ascii)
         assertEquals(build.status, 0, build.ascii)
         assert(build.ascii.startsWith(diff.ascii + "\nBUILT "), build.ascii)
         assert(file.contains("object LoanMigrationV1ToV2:"))

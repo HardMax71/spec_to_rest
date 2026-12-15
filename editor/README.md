@@ -43,7 +43,7 @@ vim.lsp.enable("vow")
 
 | Symptom | Next step |
 | --- | --- |
-| A dependency still has its old type | Save the library. Imports and locks come from disk. Saving rechecks open processes. Review changes before [updating the lock](../LANGUAGE.md#reviewing-changes). |
+| A dependency still has its old type | Save the library. Imports and locks come from disk. Saving rechecks open processes. Review changes before [updating the lock](../docs/language.md#reviewing-changes). |
 | Only syntax was checked | Pair the history with its process using `run`, or check a migration with `diff --migration`. |
 | A large flow times out | The editor stops each compiler call after 15 seconds. Run `vow check` directly to see the full result. |
 | The server never starts | Test the protocol with `VOW_BIN="$PWD/vow" npm --prefix editor test` in the bundle. In a checkout, build the compiler first and run `npm --prefix editor test`. |

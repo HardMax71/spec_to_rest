@@ -39,16 +39,27 @@ class FlowTest extends CatsEffectSuite:
     Main.execute(List("explore", checkout)).map: result =>
       assertEquals(result.status, 0)
       assert(
-        result.text.contains("5 configurations | 3 offers | closed inputs | at most 3"),
+        result.text.contains("within 3 accepted external events") &&
+          result.text.contains("5 reachable states and 3 inputs") && result.text.contains(
+            "Checked all listed inputs."
+          ),
         result
       )
 
   List(
-    ("offer One.Desk.Start", 1, "V406 DEADLOCK"),
-    ("offer One.Desk.Start offer One.Desk.Wait offer One.Desk.Done", 1, "Repeat: One.Desk.Wait"),
-    ("offer One.Desk.Start offer One.Desk.Done", 0, "UNREACHABLE under offers | One.Unused"),
-    ("accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done", 0, "SAMPLES ONLY"),
-    ("avoid One.Open offer One.Desk.Start", 1, "V404 Forbidden state One.Open"),
+    ("offer One.Desk.Start", 1, "ERROR V406  Test is stuck."),
+    (
+      "offer One.Desk.Start offer One.Desk.Wait offer One.Desk.Done",
+      1,
+      "Repeat these events\n  1. One.Desk.Wait"
+    ),
+    (
+      "offer One.Desk.Start offer One.Desk.Done",
+      0,
+      "States never reached with these inputs\n  One.Unused"
+    ),
+    ("accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done", 0, "LIMITED  Test"),
+    ("avoid One.Open offer One.Desk.Start", 1, "ERROR V404  Test\n\nForbidden state One.Open"),
     ("avoid One.Missing offer One.Desk.Start", 1, "Unknown state One.Missing"),
     ("offer Other.Desk.Start", 1, "Unknown participant"),
     ("offer One.Desk.Missing", 1, "Unknown source event"),
@@ -75,7 +86,7 @@ class FlowTest extends CatsEffectSuite:
     inspect("accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done", proof = true).map:
       result =>
         assertEquals(result.status, 3)
-        assert(result.text.startsWith("V408"))
+        assert(result.text.startsWith("INCONCLUSIVE V408"))
 
   private lazy val sending = worker.replace("process Job", "sink Next = Try\nprocess Job")
     .replace("start Desk.Start -> Open", "start Desk.Start -> Open emit Next.Try")
@@ -83,18 +94,21 @@ class FlowTest extends CatsEffectSuite:
   List(
     ("One.Desk.Wait", "offer One.Desk.Wait", "cannot also arrive"),
     ("One.Desk.Start", "", "V401"),
-    ("One.Desk.Done", "", "TERMINATES")
+    ("One.Desk.Done", "", "PASS  Test")
   ).foreach: (input, extra, result) =>
     test(s"wire $input"):
       inspect(s"link One.Next.Try -> $input offer One.Desk.Start $extra", sending).map: response =>
-        assertEquals(response.status, if result == "TERMINATES" then 0 else 1, response)
+        assertEquals(response.status, if result == "PASS  Test" then 0 else 1, response)
         assert(response.text.contains(result), response)
 
   test("a rejected link aborts the whole delivery"):
     val model = sending.replace("on Desk.Wait -> Open", "on Desk.Wait -> reject NotReady")
     inspect("link One.Next.Try -> One.Desk.Wait offer One.Desk.Start", model).map: response =>
       assertEquals(response.status, 1)
-      assert(response.text.contains("V405 One.Desk.Wait rejected: NotReady"), response)
+      assert(
+        response.text.contains("ERROR V405  Test\n\nOne.Desk.Wait rejected: NotReady"),
+        response
+      )
 
   test("internal cycles stop with an inconclusive answer"):
     val model = sending.replace("on Desk.Wait -> Open", "on Desk.Wait -> Open emit Next.Try")
@@ -106,7 +120,7 @@ class FlowTest extends CatsEffectSuite:
     inspect("offer One.Desk.Start offer One.Desk.Done offer One.Desk.Wait", limit = 4).map:
       response =>
         assertEquals(response.status, 3)
-        assert(!response.text.contains("TERMINATES"))
+        assert(!response.text.contains("PASS  Test"))
 
   test("distinct local types cannot cross a link on spelling alone"):
     Samples.scratch.use: dir =>
@@ -129,7 +143,10 @@ class FlowTest extends CatsEffectSuite:
 
   List(
     ("offer One.Desk.Start", "V406"),
-    ("accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done", "Repeat: One.Desk.Wait")
+    (
+      "accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done",
+      "Repeat these events\n  1. One.Desk.Wait"
+    )
   ).foreach: (ports, expected) =>
     test(s"check and build refuse $expected even outside the example offers"):
       Samples.scratch.use: directory =>
@@ -230,7 +247,7 @@ class FlowTest extends CatsEffectSuite:
       host   <- Main.execute(List("inspect", receiving, "--requirements"))
     yield
       assertEquals(result.status, 0, result)
-      assert(result.text.contains("downstream of journal posts"))
+      assert(result.text.contains("after the application accepts journal entries"))
       assert(host.text.contains("Inbound journal Unload"))
       assert(host.text.contains("commit the accepted journal entry"))
       assert(!host.text.contains("Inbound.Inventory.Release"))

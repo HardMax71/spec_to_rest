@@ -7,17 +7,15 @@ object Compare:
       changes: List[String],
       cases: Int,
       broken: Boolean,
-      migration: Option[String] = None
+      title: String,
+      conclusion: String,
+      scope: String
   ):
     def render: String =
-      val header = migration match
-        case Some(label) =>
-          val status = if broken then "NOT PRESERVED" else "PRESERVED"
-          s"$status | $label | $cases representative inputs | prior states and events only"
-        case None =>
-          val status = if changes.isEmpty then "UNCHANGED" else "CHANGED"
-          s"$status | $cases representative inputs | all compatible states, including unfinished work"
-      (header :: changes).mkString("\n")
+      val verdict = if broken then "ERROR" else if changes.isEmpty then "PASS" else "REVIEW"
+      val inputs  = if cases == 1 then "1 representative input" else s"$cases representative inputs"
+      val header  = s"$verdict  $title\n\n$conclusion"
+      ((header :: changes) :+ s"Checked $inputs $scope.").mkString("\n\n")
 
   def apply(old: Verify.Checked, next: Verify.Checked, budget: Int): Either[Problem, Report] =
     val prior   = old.plan
@@ -111,16 +109,15 @@ object Compare:
       val histories = shortest(edges.result().groupMap(_._1)(_._2))
       val deltas    = differences.result()
       val groups    = deltas.groupBy(d => (d.cell.route.label, d.breaksClaim)).toList.sortBy(_._1)
-      val changes = groups.map: (_, ds) =>
+      val samples = groups.map: (_, ds) =>
         val best = ds.minBy(d => histories.get(d.cell.state).fold(Int.MaxValue)(_.size))
-        render(old.schema, histories.get(best.cell.state), best, migration)
+        (best, histories.get(best.cell.state))
       def expectations(plan: Plan): Set[Rule] =
         plan.rules.filter(_.expectation).map(_.copy(at = Position(0, 0))).toSet
       val review = Option.when(!expectations(old).equals(expectations(next)))(
-        "REVIEW | Expectation declarations differ. Check the owner's approval."
+        "Expectation declarations differ. Check the owner's approval."
       )
-      val label =
-        migration.map(_ => s"${old.module.text}.${old.process} v${old.version} -> v${next.version}")
+      val versions = s"v${old.version} -> v${next.version}"
       val replayChanges = previous.runs.flatMap: run =>
         run.decisions.iterator.zipWithIndex.flatMap { case (step, index) =>
           val mapped   = migration.fold(step.cell)(_.cell(step.cell))
@@ -128,15 +125,15 @@ object Compare:
           val actual   = mapped.decide(next)
           Option.when(actual != expected):
             List(
-              s"BROKEN EXPECTATION | ${run.label} step ${index + 1}",
-              "  Input: " + mapped.render(next.schema, run.keys),
-              "  Expected: " + expected.render(next.schema, run.keys),
-              "  After:  " + actual.render(next.schema, run.keys)
+              s"${run.label} step ${index + 1}",
+              mapped.describe(next.schema, run.keys),
+              "  Expected  " + expected.describe(next.schema, run.keys),
+              "  After     " + actual.describe(next.schema, run.keys)
             ).mkString("\n")
         }.nextOption()
       val historyChanges = old.histories.flatMap: history =>
         val input = migration.fold(history)(history.translate)
-        input.replay(next).left.toOption.map(p => s"BROKEN EXPECTATION | ${p.message} ${p.hint}")
+        input.replay(next).left.toOption.map(p => s"${p.message} ${p.hint}")
       val regressions = replayChanges ++ historyChanges
       val examples    = reviewExamples(old, next)
       val duties =
@@ -148,13 +145,25 @@ object Compare:
                                                                       else
                                                                         deltas.exists(_.breaksClaim)
         )
-      Right(Report(
-        duties.map(_.render) ++ Requirements.review(old, next) ++ review
-          .toList ++ examples ++ regressions ++ changes,
-        total.toInt,
-        broken,
-        label
+      val host = Requirements.review(old, next)
+      val status = if migration.isDefined then
+        if broken then "The migration breaks an existing guarantee."
+        else "Existing decisions and commitments survive the migration."
+      else if broken then "The new version breaks an existing guarantee."
+      else if samples.isEmpty then "Both versions make the same decisions."
+      else "These examples show where the decision changed."
+      val policies = duties.map(_.render)
+      val obligations = Option.when(host.nonEmpty)(host.mkString(
+        "Changes to application requirements\n  ",
+        "\n  ",
+        ""
       ))
+      val reviewNotes = policies ++ obligations.toList ++ review.toList ++ examples
+      val decisions   = samples.map((d, history) => describe(old.schema, history, d, migration))
+      val scope = if migration.isDefined then "for the previous version's states and events"
+      else "including unfinished work"
+      val changes = decisions ++ regressions.map("Previous example failed\n  " + _) ++ reviewNotes
+      Right(Report(changes, total.toInt, broken, s"${old.module.text} $versions", status, scope))
 
   private def reviewExamples(old: Plan, next: Plan): List[String] =
     def examples(plan: Plan) =
@@ -169,9 +178,9 @@ object Compare:
     val after  = examples(next)
     (before.keySet ++ after.keySet).toList.sorted.flatMap: name =>
       (before.get(name), after.get(name)) match
-        case (Some(_), None) => Some(s"REVIEW | Previous example '$name' is no longer declared.")
-        case (None, Some(_)) => Some(s"REVIEW | New example '$name'.")
-        case (a, b)          => Option.unless(a == b)(s"REVIEW | Example '$name' changed.")
+        case (Some(_), None) => Some(s"Previous example '$name' is no longer declared.")
+        case (None, Some(_)) => Some(s"New example '$name'.")
+        case (a, b)          => Option.unless(a == b)(s"Example '$name' changed.")
 
   private type History = List[Record]
   private type Key     = Option[Record]
@@ -191,26 +200,24 @@ object Compare:
           visit(pending, known)
     visit(Queue(None), Map(None -> Nil))
 
-  private def render(
+  private def describe(
       schema: Schema,
       prefix: Option[History],
       diff: Difference,
       migration: Option[Migration]
   ): String =
-    val tag = if diff.breaksClaim then "BROKEN EXPECTATION" else "CHANGE"
-    val history = prefix match
-      case None        => "  Typed state only. No replay found in the prior sample graph."
-      case Some(Nil)   => "  New case"
-      case Some(steps) => "  Prior history: " + steps.reverse.map(_.render(schema)).mkString(" -> ")
-    val before = List(
-      s"$tag | ${diff.cell.render(schema)}",
-      history,
-      "  Before: " + diff.before.render(schema)
-    )
-    val mapped = migration.toList.flatMap: m =>
-      List(
-        "  Mapped input: " + m.cell(diff.cell).render(m.next.schema),
-        "  Expected: " + m.outcome(diff.before).render(m.next.schema)
-      )
-    val after = "  After:  " + diff.after.render(migration.fold(schema)(_.next.schema))
-    (before ++ mapped :+ after).mkString("\n")
+    val prior = prefix match
+      case None      => "No sequence leading to this state was found in the previous version.\n"
+      case Some(Nil) => ""
+      case Some(events) =>
+        events.reverse.zipWithIndex.map((r, i) => s"  ${i + 1}. ${r.render(schema)}").mkString(
+          "How to reach this state in the previous version\n",
+          "\n",
+          "\n\n"
+        )
+    val expected = migration.fold(""): m =>
+      val input = m.cell(diff.cell).describe(m.next.schema)
+      s"\n\nAfter translating the input\n$input\n  Expected  ${m.outcome(diff.before).describe(m.next.schema)}"
+    val reason = if diff.breaksClaim then "A previous expectation failed.\n" else ""
+    val after  = diff.after.describe(migration.fold(schema)(_.next.schema))
+    s"$reason$prior${diff.cell.describe(schema)}\n\n  Before    ${diff.before.describe(schema)}$expected\n  After     $after"

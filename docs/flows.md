@@ -6,28 +6,34 @@ A **flow** connects processes. A **case** holds one order's participant states. 
 
 ## Check both orders of arrival
 
-Run the [checkout flow](examples/checkout/shop.vow) from the unpacked bundle.
+Run the [checkout flow](../examples/checkout/shop.vow) from the unpacked bundle.
 
 ```sh
 ./vow explore examples/checkout/shop.vow
 ```
 
 ```text
-TERMINATES | Checkout | 5 configurations | 3 offers | closed inputs | at most 3 accepted external events
+PASS  Checkout
+
+The case finishes within 3 accepted external events.
+No deadlocks or endless loops found.
+
+Explored 5 reachable states and 3 inputs for 1 case.
+Checked all listed inputs.
 ```
 
-The five configurations are a fresh case, a case waiting for both confirmations, either of the two confirmations alone and the completed case.
+The five states cover a fresh case, a case waiting for both confirmations, either confirmation alone and the completed case. The bound counts accepted events. A real bank could still take hours to reply.
 
-To see why those five configurations are enough, read the [full file](examples/checkout/shop.vow) in declaration order.
+To see why those five configurations are enough, read the [full file](../examples/checkout/shop.vow) in declaration order.
 
 | Declaration | What it means in checkout |
 | --- | --- |
-| `use Payment finish Done` | Load [Payment.vow](examples/checkout/Payment.vow) beside the flow. Payment has its own saved state and stops in `Done`. |
+| `use Payment finish Done` | Load [Payment.vow](../examples/checkout/Payment.vow) beside the flow. Payment has its own saved state and stops in `Done`. |
 | `link Sale.Billing.Collect -> Payment.Billing.Collect` | Deliver the sale's request to Payment internally. Outside callers cannot post to this linked input. |
 | `avoid Sale.Sent and Payment.Waiting` | Abort the whole step if it would end with a shipment awaiting payment. |
 | `offer Payment.Bank.Paid(order = @Blue)` | Try this concrete event in every unfinished configuration, including repeats. |
 
-A `finish` clause may list several states separated by `|`. Finished participants refuse new inputs and cannot hold a commitment or capacity. Linked fields need matching names and types. Import shared types from the [same pinned library](examples/checkout/Shop/Types.v1.vow).
+A `finish` clause may list several states separated by `|`. Finished participants refuse new inputs and cannot hold a commitment or capacity. Linked fields need matching names and types. Import shared types from the [same pinned library](../examples/checkout/Shop/Types.v1.vow).
 
 Try deleting the last `offer` in a copy beside the original. Run `explore` again. The depot can no longer confirm stock, and the checker shows the inputs that lead to a deadlock.
 
@@ -47,7 +53,7 @@ A bound counts **accepted external events**. It assumes someone takes an enabled
 
 An `offer` fixes the input and its values. To admit any well-typed payload, add `accept Sale.Desk.Submit` before the offers. Each flow needs at least one `accept` or `offer`.
 
-In the [payment flow](examples/checkout/payments.vow), both example events use `@Blue`. A mistaken rule that accepted another order's receipt could pass a test that only ever mentions Blue.
+In the [payment flow](../examples/checkout/payments.vow), both example events use `@Blue`. A mistaken rule that accepted another order's receipt could pass a test that only ever mentions Blue.
 
 ```sh
 payments=examples/checkout/payments.vow
@@ -56,13 +62,13 @@ payments=examples/checkout/payments.vow
 ./vow verify "$payments" 'AF(finished)' --all-inputs
 ```
 
-The first run says `SAMPLES ONLY`. It tries the two offers. The second covers every order ID on both `accept` ports, including a receipt for a different order. It reports seven configurations and six representative events. The third checks eventual completion along every path of accepted inputs. An incorrect receipt is rejected and leaves the case unchanged. To check a specific receipt rule, put an `expect` in the [participant](examples/checkout/Payment.vow).
+The first run says `LIMITED` because it tries only the two offers. The second covers every order ID on both `accept` ports, including a receipt for a different order. It reports seven configurations and six representative events. The third checks eventual completion along every path of accepted inputs. An incorrect receipt is rejected and leaves the case unchanged. To check a specific receipt rule, put an `expect` in the [participant](../examples/checkout/Payment.vow).
 
-The checker can reuse names because an ID only matters while a participant remembers it or an offer mentions it. A failure shows concrete values you can replay. If an open flow has no offers, use `--all-inputs` from the start. Read [how the compiler chooses values](guides/inputs.md#covering-open-inputs) for the limits on numbers and timestamps.
+The checker can reuse names because an ID only matters while a participant remembers it or an offer mentions it. A failure shows concrete values you can replay. If an open flow has no offers, use `--all-inputs` from the start. Read [how the compiler chooses values](inputs.md#covering-open-inputs) for the limits on numbers and timestamps.
 
 ### Compare times across events
 
-In the [appointment flow](examples/appointments/room.vow), admission records `at` and a later start reports `now`. The [process](examples/appointments/Visit.vow) accepts a start at or after admission. The two ports admit any valid millisecond value.
+In the [appointment flow](../examples/appointments/room.vow), admission records `at` and a later start reports `now`. The [process](../examples/appointments/Visit.vow) accepts a start at or after admission. The two ports admit any valid millisecond value.
 
 ```sh
 visits=examples/appointments/room.vow
@@ -72,11 +78,11 @@ visits=examples/appointments/room.vow
 
 Each appointment needs at most three accepted events. A waiting patient already occupies a room when they need a nurse. The first command checks whether sharing those resources could leave a group stuck. The second checks every accepted path for one patient. Both include the largest timestamp. Requiring a strictly later start would leave a patient admitted at that instant waiting forever.
 
-Read [how time comparisons work](guides/inputs.md#ordered-timestamps-across-events) for the reduction and its budget limits.
+Read [how time comparisons work](inputs.md#ordered-timestamps-across-events) for the reduction and its budget limits.
 
 ### Follow a history backward
 
-An [archive search](examples/archive/history.vow) starts at a cursor. Each page must move to an earlier instant. An end marker can finish the search at any point.
+An [archive search](../examples/archive/history.vow) starts at a cursor. Each page must move to an earlier instant. An end marker can finish the search at any point.
 
 ```sh
 archive=examples/archive/history.vow
@@ -84,11 +90,11 @@ archive=examples/archive/history.vow
 ./vow verify "$archive" 'AF(finished)' --all-inputs --budget 1000
 ```
 
-The longest search starts at the largest instant, visits every earlier millisecond and ends. Including the opening and end events, the bound is `9223372036854775809` per case. The [timestamp rank](guides/inputs.md#count-long-runs-without-expanding-them) proves this without visiting each instant. If a page may repeat its cursor, the same search can run forever.
+The longest search starts at the largest instant, visits every earlier millisecond and ends. Including the opening and end events, the bound is `9223372036854775809` per case. The [timestamp rank](inputs.md#count-long-runs-without-expanding-them) proves this without visiting each instant. If a page may repeat its cursor, the same search can run forever.
 
 ## Share one resource
 
-A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](examples/studio/batch.vow) uses two instances of [the same job](examples/studio/Job.vow).
+A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](../examples/studio/batch.vow) uses two instances of [the same job](../examples/studio/Job.vow).
 
 ```text
 use Slot finish Complete
@@ -96,7 +102,7 @@ use Job as Cover finish Done
 use Job as Insert finish Done
 ```
 
-`Cover` and `Insert` have independent states. Links address each instance by its local name. [Slot](examples/studio/Slot.vow) decides which job may print. The rule `avoid Cover.Printing and Insert.Printing` checks that they never both hold the press after an accepted input.
+`Cover` and `Insert` have independent states. Links address each instance by its local name. [Slot](../examples/studio/Slot.vow) decides which job may print. The rule `avoid Cover.Printing and Insert.Printing` checks that they never both hold the press after an accepted input.
 
 ```sh
 batch=examples/studio/batch.vow
@@ -132,11 +138,11 @@ A batch that finishes on its own can still block another batch. For instance, tw
 
 Here every job holding the press can advance without taking another slot. A single batch needs at most four accepted events. For any finite number `N` of fresh batches, all finish within `4 * N` accepted events. The result assumes the pool stops admitting new cases and takes an enabled step whenever one exists. It gives no deadline in seconds.
 
-For a more general resource policy, the compiler [checks smaller pools for a blocking group](guides/flow-checks.md#completion-for-every-finite-pool). A failure shows the case numbers and events that led to it. Both methods support [`--proof`](guides/flow-checks.md#completion-for-every-finite-pool). Combine `--any-cases` with `--all-inputs` for open ports. Use a fixed `--cases N` for questions about particular cases or the order of events.
+For a more general resource policy, the compiler [checks smaller pools for a blocking group](flow-checks.md#completion-for-every-finite-pool). A failure shows the case numbers and events that led to it. Both methods support [`--proof`](flow-checks.md#completion-for-every-finite-pool). Combine `--any-cases` with `--all-inputs` for open ports. Use a fixed `--cases N` for questions about particular cases or the order of events.
 
 ## Keep a rule with the flow
 
-A sale has two payments. Both can be waiting at once. If they use the last two terminals, another sale has to wait for a terminal to become free. [The instalments flow](examples/checkout/instalments.vow) names the two obligations and checks both claims.
+A sale has two payments. Both can be waiting at once. If they use the last two terminals, another sale has to wait for a terminal to become free. [The instalments flow](../examples/checkout/instalments.vow) names the two obligations and checks both claims.
 
 ```text
 use Payment as Deposit, Balance finish Done
@@ -172,7 +178,7 @@ batch=examples/studio/batch.vow
 ./vow verify "$batch" 'AG(not (Cover.Printing[1] and Insert.Printing[2]))' --cases 2
 ```
 
-Both properties hold for this model. The first asks whether every path out of every queued state eventually completes the insert. The second asks whether the two jobs ever occupy the press together. Try `EF(Cover.Printing[1] and Insert.Printing[2])`. It asks for an example of that conflict and returns `V413 FALSE`.
+Both properties hold for this model. The first asks whether every path out of every queued state eventually completes the insert. The second asks whether the two jobs ever occupy the press together. Try `EF(Cover.Printing[1] and Insert.Printing[2])`. It asks for an example of that conflict and returns `ERROR V413`.
 
 `--cases 2` covers two fixed cases, including all 33 reachable configurations of this batch model. A completed case stays completed. A third customer arriving later needs a different model. The eight-event bound counts accepted inputs across both cases. It says nothing about minutes spent waiting for the press or how soon a worker retries.
 
@@ -193,7 +199,7 @@ State names take a one-based case index, such as `Cover.Printing[1]`. You can om
 
 A configuration with no accepted successor repeats itself for the purposes of a query. It keeps its finish or deadlock status. The checker makes no fairness assumption. A possible retry forever counts as a path even if some other input could finish the case. Time without an accepted input, deliveries and storage transactions are outside the model.
 
-`V412` indicates a malformed property or unknown reference. `V413` reports a false property. Where a single path explains a result, the report includes inputs or a repeatable cycle. Some answers depend on an entire set of paths. `--proof` exports a [machine-checkable result](guides/flow-checks.md#verify-a-temporal-query) for a true property. Include `--all-inputs` if the flow has any `accept` ports.
+`V412` indicates a malformed property or unknown reference. `V413` reports a false property. Where a single path explains a result, the report includes inputs or a repeatable cycle. Some answers depend on an entire set of paths. `--proof` exports a [machine-checkable result](flow-checks.md#verify-a-temporal-query) for a true property. Include `--all-inputs` if the flow has any `accept` ports.
 
 ## Reading exploration results
 
@@ -207,8 +213,8 @@ A configuration with no accepted successor repeats itself for the purposes of a 
 | `V408` | The command needs complete inputs or has no samples. Use `--all-inputs` for open ports. |
 | `V409` | Two flows differ. Review the external contract and the first differing step. |
 
-An unreachable state is relative to the inputs and completed steps explored. [How flow verification works](guides/flow-checks.md#flows)
+An unreachable state is relative to the inputs and completed steps explored. [How flow verification works](flow-checks.md#flows)
 
 ## Run the flow
 
-[Try a local case](guides/workers.md) to watch pending work survive a restart. To use your own storage and delivery system, [embed the generated flow](guides/host.md). If a count can be corrected after entry, [connect a receipt journal](guides/host.md#connect-a-receipt-journal).
+[Try a local case](workers.md) to watch pending work survive a restart. To use your own storage and delivery system, [embed the generated flow](host.md). If a count can be corrected after entry, [connect a receipt journal](host.md#connect-a-receipt-journal).

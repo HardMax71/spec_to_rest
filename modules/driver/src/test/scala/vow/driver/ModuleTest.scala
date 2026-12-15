@@ -111,7 +111,10 @@ class ModuleTest extends CatsEffectSuite:
                types.replace("Shared.Types", "Other")
              ))
         error <- command(1, "inspect", file)
-      yield assert(error.contains("V110 Expected Other.Count, found Shared.Types.Count"), error)
+      yield assert(
+        error.contains("ERROR V110  Expected Other.Count, found Shared.Types.Count"),
+        error
+      )
 
   test("a symlink cannot import a library outside the process directory"):
     Samples.scratch.use: folder =>
@@ -270,4 +273,4 @@ class ModuleTest extends CatsEffectSuite:
       yield
         assert(diff.contains("V303"), diff)
         assert(missing.contains("V306"), missing)
-        assert(check.contains("PRESERVED"), check)
+        assert(check.contains("survive the migration."), check)
