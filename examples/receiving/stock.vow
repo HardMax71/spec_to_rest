@@ -1,0 +1,8 @@
+edition 1
+flow Receiving {
+  use Inbound journal
+  use Inventory finish Posted
+
+  link Inbound.Inventory.Release -> Inventory.Dock.Release
+  accept Inventory.Dock.Release
+}

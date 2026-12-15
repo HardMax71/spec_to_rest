@@ -347,6 +347,12 @@ The publication lemmas model a single atomic update of state, accepted command i
 
 The [generated tests](modules/kernel/src/main/scala/vow/FlowChecks.scala) compare the Scala flow against sampled interpreter transitions. Neither these tests nor the lemmas prove that an arbitrary application implements the protocol or that generated flow code matches every interpreter execution. Exercise the host with real races and recovery tests.
 
+### Cutover and journal handoff
+
+[Cutover.thy](proofs/Cutover.thy) checks three arguments. Given a relation closed under every offered step, `unique_snapshot` shows that a unique destination agrees with replay. The relation must include all reachable pairs. For each resource, `checked_recount` accepts exactly those streams whose contributions fit the new limit. The caller must supply each active case exactly once. Finally, `handoff_order` relates sequential requests to their ordered concatenation, and `rejected_handoff_no_publication` shows that a refusal in the handoff publishes neither an updated journal nor downstream work.
+
+These lemmas cover the model. The generated converter, port bindings, history supplied by the host and transaction implementation need independent checks.
+
 ### Conditional storage writes
 
 The [worker](examples/workers/transaction.mjs) lets the host choose the store. In [Flow.thy](proofs/Flow.thy), `conditional_writes_serialize` models proposals in the order the store decides them. Each successful write consumes one version and installs a new one. The winners have distinct versions. Replaying their events in order yields the same final state and work list. A stale proposal contributes no work.

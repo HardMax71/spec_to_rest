@@ -193,3 +193,33 @@ class FlowTest extends CatsEffectSuite:
         )
         assertEquals(different.status, 1, different)
         assert(different.text.contains("protected Payment"), different)
+
+  private lazy val receiving = "examples/receiving/stock.vow"
+
+  List(
+    ("use Inbound journal", "use Inbound finish Received", "journal source"),
+    ("use Inventory finish Posted", "use Inventory journal", "Expected a receipt journal"),
+    ("accept Inventory.Dock.Release", "accept Inbound.Dock.Finish", "Unknown source"),
+    ("link Inbound.Inventory.Release -> Inventory.Dock.Release", "", "Link every journal request"),
+    (
+      "accept Inventory.Dock.Release",
+      "accept Inventory.Dock.Release offer Inbound.Dock.Finish",
+      "Post through the journal"
+    )
+  ).foreach: (before, after, reason) =>
+    test(s"journal composition rejects $after"):
+      Samples.read(receiving).flatMap: source =>
+        FlowFile.open(receiving, Verify.DefaultBudget, Some(source.replace(before, after))).map:
+          result =>
+            assert(result.left.exists(r => r.status == 1 && r.text.contains(reason)), result)
+
+  test("journal scope is visible in the verification result and host obligations"):
+    for
+      result <- Main.execute(List("check", receiving))
+      host   <- Main.execute(List("inspect", receiving, "--requirements"))
+    yield
+      assertEquals(result.status, 0, result)
+      assert(result.text.contains("downstream of journal posts"))
+      assert(host.text.contains("Inbound journal Unload"))
+      assert(host.text.contains("commit the accepted journal entry"))
+      assert(!host.text.contains("Inbound.Inventory.Release"))

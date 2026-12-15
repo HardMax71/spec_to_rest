@@ -52,8 +52,13 @@ private[vow] object Requirements:
     )
 
   def flow(model: Flow): String =
-    val actors      = model.actors.toList
-    val obligations = actors.flatMap((id, a) => duties(a.plan).map(id + " " + _))
+    val actors = model.actors.toList
+    val obligations = (actors ++ model.journals).flatMap((id, a) =>
+      duties(a.plan).map(id + " " + _)
+    ) ++
+      model.journals.keys.toList.map(id =>
+        s"$id commit the accepted journal entry, downstream state, reservations and outgoing work together."
+      )
     val external = actors.flatMap: (id, actor) =>
       actor.plan.schema.requests.filterNot(s => model.links.contains(id -> s)).map(s =>
         s"$id.${s.name}"

@@ -30,13 +30,17 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
         case Scalar.Invalid(reason) => reason
     "Event." + call(record.shape, args)
 
+  private def declarations(id: String, actor: Flow.Actor): List[String] =
+    val owner = "P_" + id
+    s"  object $owner:" :: new Renderer(actor.plan, owner).body.flatMap(_.split("\n")).map(line =>
+      if line.isEmpty then "" else "  " + line
+    )
+
   private def participant(id: String, actor: Flow.Actor): String =
     val plan  = actor.plan
     val owner = "P_" + id
     val names = new Names(plan, owner)
-    val body = new Renderer(plan, owner).body.flatMap(_.split("\n")).map(line =>
-      if line.isEmpty then "" else "  " + line
-    )
+    val body  = declarations(id, actor)
     val external = plan.schema.inputs.map: shape =>
       val matching = flow.offers.filter(m => m.actor == id && m.data.shape == shape)
       val allowed = if flow.open(id -> shape) then "true"
@@ -57,7 +61,7 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
                 s"$src.map(x => ${names.itemName(field.kind)}.fromOrdinal(x.ordinal))"
               case _ => src
         s"    def from_${sender}_${tag(request)}(r: P_$sender.Request.${tag(request)}): Event =\n      Event.${call(input, args)}"
-    (List(s"  object $owner:") ++ body ++ List(
+    (body ++ List(
       "",
       "    def allows(input: Event): Boolean =",
       "      input match"
@@ -73,15 +77,42 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
     val tests = actor.finish.toList.sorted.map(stateIs(id, _, "state"))
     if tests.isEmpty then "false" else tests.mkString("(", " || ", ")")
 
+  private def destination(id: String, request: Shape, target: String, event: Shape): String =
+    val linked = if event.fields.isEmpty then "Event." + tag(event)
+    else s"from_${id}_${tag(request)}(r)"
+    s"Event.To_$target(P_$target.$linked)"
+
+  private def publisher(id: String, plan: Plan): String =
+    val journal = s"P_$id.Journal"
+    val routes = plan.schema.requests.map: request =>
+      val (to, event) = flow.links(id -> request)
+      val prefix      = if request.fields.isEmpty then "" else "r: "
+      s"        case ${prefix}P_$id.Request.${tag(request)} => ${destination(id, request, to, event)}"
+    s"""  def post_$id(book: $journal.Book, previous: State, post: $journal.Input): Either[String, ($journal.Book, Transition)] =
+       |    def route(request: P_$id.Request): Event =
+       |      request match
+       |${routes.mkString("\n")}
+       |    def applyAll(requests: List[P_$id.Request]): Either[String, Transition] =
+       |      val start = Transition(previous, usage(previous, previous), Nil)
+       |      requests.foldLeft[Either[String, Transition]](Right(start)): (result, request) =>
+       |        for
+       |          prior <- result
+       |          step <- decide(prior.next, route(request)).left.map(_.toString)
+       |        yield Transition(step.next, usage(previous, step.next), prior.requests ++ step.requests)
+       |    for
+       |      updated <- book.append(post)
+       |      entry <- updated.entries.lastOption.toRight("Missing journal entry")
+       |      transition <- applyAll(entry.requests)
+       |    yield (updated, transition)
+       |""".stripMargin
+
   private def dispatch(id: String, actor: Flow.Actor): String =
     val routes = actor.plan.schema.requests.map: request =>
       val each    = "P_" + id + ".Request." + tag(request)
       val pattern = if request.fields.isEmpty then each else "r: " + each
       val result = flow.links.get(id -> request) match
         case Some((target, event)) =>
-          val linked = if event.fields.isEmpty then "Event." + tag(event)
-          else s"from_${id}_${tag(request)}(r)"
-          s"Left(Event.To_$target(P_$target.$linked))"
+          "Left(" + destination(id, request, target, event) + ")"
         case None =>
           val value = if request.fields.isEmpty then each else "r"
           s"Right(Request.From_$id($value))"
@@ -106,7 +137,9 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
       (s"  enum $group derives CanEqual:" :: rows).mkString("\n")
 
   def definition(objectName: String): String =
-    val parts  = actors.map(participant).mkString("\n\n")
+    val journals = flow.journals.toList.sortBy(_._1).map: (id, actor) =>
+      declarations(id, actor).mkString("\n") + "\n\n" + publisher(id, actor.plan)
+    val parts  = (actors.map(participant) ++ journals).mkString("\n\n")
     val fields = ids.map(id => s"s_$id: Option[P_$id.State] = None").mkString(",\n      ")
     val senders = actors.collect:
       case (id, actor) if actor.plan.schema.requests.exists(r => !flow.links.contains(id -> r)) =>

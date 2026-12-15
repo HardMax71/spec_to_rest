@@ -403,6 +403,7 @@ class TargetTest extends CatsEffectSuite:
     flowUpgrades(folder).flatMap: migrations =>
       List(
         "archive/history",
+        "receiving/stock",
         "appointments/room",
         "checkout/payments",
         "checkout/record",

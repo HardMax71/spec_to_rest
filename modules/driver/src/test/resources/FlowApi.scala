@@ -1,3 +1,4 @@
+import vow.generated.flows.ReceivingFlow as R
 import vow.generated.flows.PrintBatchFlow as F
 import vow.generated.flows.PrintBatchFlowChecks as C
 
@@ -46,7 +47,37 @@ object FlowApi:
                 reservations.foreach(used.addAll)
                 C.Result.Accepted
 
+  private def receiving(): Unit =
+    import R.P_Inbound as I
+    val job = I.Consignment("A").get
+    def units(n: Int): I.Units =
+      I.Units(n).get
+    def id(key: String): I.Receipt =
+      I.Receipt(key).get
+    val journal    = I.Journal
+    val start      = journal.event(id("start"), 0L, I.Event.Desk_Expect(job, units(5)))
+    val count      = journal.event(id("count"), 1L, I.Event.Dock_Unload(job, units(3)))
+    val correction = journal.correct(id("fix"), 2L, I.Authority.Dock, id("count"), units(1))
+    val entries = List(start, count, correction).foldLeft(journal.empty): (book, input) =>
+      val (updated, step) = R.post_Inbound(book, R.State(), input).toOption.get
+      assert(step.requests.isEmpty && step.next == R.State())
+      updated
+    val bad = journal.event(id("old"), 3L, I.Event.Dock_Finish(job, units(3)))
+    assert(R.post_Inbound(entries, R.State(), bad).isLeft)
+    val finish          = journal.event(id("done"), 3L, I.Event.Dock_Finish(job, units(4)))
+    val (updated, step) = R.post_Inbound(entries, R.State(), finish).toOption.get
+    assert(R.finished(step.next) && updated.revision == 4L)
+    val released = R.P_Inventory.Request.Stock_Credit(
+      R.P_Inventory.Consignment("A").get,
+      R.P_Inventory.Units(5).get
+    )
+    assert(step.requests == List(R.Request.From_Inventory(released)))
+    assert(R.post_Inbound(updated, step.next, finish).isLeft)
+    assert(R.post_Inbound(entries, step.next, finish).isLeft && entries.revision == 3L)
+
   def main(args: Array[String]): Unit =
+    receiving()
+    vow.generated.flows.ReceivingFlowChecks.verify()
     vow.generated.flows.CheckoutFlowMigrationChecks.verify()
     vow.generated.flows.PaymentsFlowMigrationChecks.verify()
     vow.generated.flows.PrintBatchFlowMigrationChecks.verify()

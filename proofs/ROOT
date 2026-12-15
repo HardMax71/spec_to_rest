@@ -11,6 +11,7 @@ session Vow = HOL +
     Countdown
     Population
     Host
+    Cutover
     Cutoff
     Arithmetic
     Temporal

@@ -1,0 +1,12 @@
+edition 1
+module Warehouse.Stock version 1
+import Warehouse.Types version 1 { Consignment, Units }
+
+source Dock = Release(units: Units, load: Consignment)
+sink Stock = Credit(load: Consignment, units: Units)
+
+process Restock by Consignment {
+  state Posted
+  start Dock.Release(units, load) -> Posted emit Stock.Credit(load, units)
+  otherwise reject AlreadyPosted
+}

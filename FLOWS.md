@@ -22,7 +22,28 @@ The five configurations are a fresh case, a case waiting for both confirmations,
 - `offer` supplies a concrete external event. The checker tries every offer at every unfinished configuration, including repeats. For a closed flow these are the only external inputs.
 - To allow other payloads, declare an inlet such as `accept Sale.Desk.Submit` before the offers. The runtime checks each new payload against its declared type. Include at least one `accept` or `offer` in each flow.
 
-Use one case per order. A non-journaled process can participate in a flow. For a process using a [receipt journal](JOURNAL.md), use its generated journal API. The flow loader rejects attempts to bypass it.
+Use one case per order. When a participant keeps a [receipt journal](JOURNAL.md), connect its outgoing requests using `journal` in place of `finish`.
+
+### Connect a receipt journal
+
+A warehouse expects five crates. A dock worker counts two, then corrects the entry to one. The final receipt has to cover four crates. A stale receipt for three must leave stock unchanged.
+
+```text
+edition 1
+flow Receiving {
+  use Inbound journal
+  use Inventory finish Posted
+
+  link Inbound.Inventory.Release -> Inventory.Dock.Release
+  accept Inventory.Dock.Release
+}
+```
+
+[Build the warehouse flow](examples/receiving/stock.vow) with `vow build examples/receiving/stock.vow`. The two participants share [the same types](examples/receiving/Warehouse/Types.v1.vow). Connect every request of a journal source to an accepted input. Journal sources take posts from the host. A flow link cannot write directly to their state.
+
+Call `ReceivingFlow.post_Inbound(book, state, post)` with a post constructed by `ReceivingFlow.P_Inbound.Journal`. On success, reserve capacity and commit the returned book, flow state and ordered work in one transaction. Refusal leaves both inputs untouched. The [compiled example](modules/driver/src/test/resources/FlowApi.scala) exercises a correction and retries. Authenticate the author and route journal traffic through this method. Calling `decide` on a downstream event directly assumes the host already has trustworthy evidence.
+
+The compiler checks the journal process and the downstream flow separately. Its completion bound counts only downstream events. No bound applies to the number of earlier corrections. Keep the journal history with the case and use the [journal converter](JOURNAL.md) for a changed journal. The local case commands model the downstream side only.
 
 ## Check every admitted input
 

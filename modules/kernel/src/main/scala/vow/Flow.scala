@@ -28,7 +28,8 @@ private[vow] object Flow:
       modules.get(n.text).map(_.plan).toRight(failure(n, s"Unknown participant '${n.text}'."))
     def channel(n: Name, port: Name, outputs: Boolean): Either[List[Problem], Shape] =
       actor(n).flatMap: plan =>
-        val options = if outputs then plan.schema.requests else plan.schema.inputs
+        val options = if outputs then plan.schema.requests
+        else if plan.journal.isDefined then Nil else plan.schema.inputs
         options.find(_.name == port.text).toRight(failure(
           port,
           s"Unknown ${if outputs then "sink" else "source"} ${n.text}.${port.text}."
@@ -36,7 +37,7 @@ private[vow] object Flow:
     def known(id: Name, state: Name): Either[List[Problem], Unit] =
       actor(id).flatMap: plan =>
         Either.cond(
-          plan.schema.states.exists(_.name == state.text),
+          plan.journal.isEmpty && plan.schema.states.exists(_.name == state.text),
           (),
           failure(state, s"Unknown state ${id.text}.${state.text}.")
         )
@@ -57,21 +58,23 @@ private[vow] object Flow:
                   for
                     plan <- actor(p.actor)
                     _    <- unique(p.finish)
-                    _    <- p.finish.traverse_(known(p.actor, _))
                     _ <- Either.cond(
                            modules(p.actor.text).proved,
                            (),
                            modules(p.actor.text).unresolved
                          )
-                    _ <-
-                      Either.cond(
-                        plan.journal.isEmpty,
-                        (),
-                        failure(
-                          p.actor,
-                          "A flow cannot bypass the receipt journal. Use the generated Journal API."
-                        )
-                      )
+                    _ <- Either.cond(
+                           plan.journal.isDefined == p.finish.isEmpty,
+                           (),
+                           failure(
+                             p.actor,
+                             if plan.journal.isDefined then
+                               "Use 'journal' instead of 'finish' for a journal source."
+                             else
+                               "Expected a receipt journal. Use 'finish' for an ordinary participant."
+                           )
+                         )
+                    _ <- p.finish.traverse_(known(p.actor, _))
                     _ <- Either.cond(
                            !plan.projections.exists(d =>
                              d.pending.keys.exists(s => p.finish.exists(_.text == s.name))
@@ -84,6 +87,13 @@ private[vow] object Flow:
                     p.finish.map(_.text).toSet,
                     fingerprints(p.file.text)
                   )
+      (sources, participants) = actors.partition(_._2.plan.journal.isDefined)
+      journalIds              = sources.map(_._1).toSet
+      _ <- Either.cond(
+             participants.nonEmpty,
+             (),
+             failure(spec.name, "A journal needs a downstream participant.")
+           )
       _ <- unique(spec.links.map(l => l.output.copy(text = l.sender.text + "." + l.output.text)))
       links <- spec.links.traverse: l =>
                  for
@@ -132,6 +142,23 @@ private[vow] object Flow:
                       yield Capacity(c.name.text, size, holders.toSet)
       open <- spec.inlets.traverse: (who, port) =>
                 channel(who, port, false).map(who.text -> _)
+      _ <- spec.actors.filter(p => journalIds(p.actor.text)).traverse_ { p =>
+             val requests = modules(p.actor.text).plan.schema.requests
+             Either.cond(
+               requests.nonEmpty && requests.forall(r =>
+                 links.toMap.get(p.actor.text -> r).exists(open.contains)
+               ),
+               (),
+               failure(p.actor, "Link every journal request to an accepted downstream event.")
+             )
+           }
+      _ <- spec.offers.traverse_(item =>
+             Either.cond(
+               !journalIds(item.actor.text),
+               (),
+               failure(item.actor, "Post through the journal API.")
+             )
+           )
       offers <- spec.offers.traverse: item =>
                   actor(item.actor).flatMap: plan =>
                     val reader = new Scenario.Reader(plan.schema, ids)
@@ -140,7 +167,7 @@ private[vow] object Flow:
                     )
                       .map(Message(item.actor.text, _))
       _ <- Either.cond(
-             !links.exists(l =>
+             !links.filterNot(l => journalIds(l._1._1)).exists(l =>
                open.contains(l._2) || offers.exists(x => (x.actor, x.data.shape) == l._2)
              ),
              (),
@@ -148,7 +175,8 @@ private[vow] object Flow:
            )
     yield new Flow(
       spec.name,
-      actors.toMap,
+      participants.toMap,
+      sources.toMap,
       links.toMap,
       banned,
       capacities.sortBy(_.name),
@@ -160,6 +188,7 @@ private[vow] object Flow:
 final private[vow] class Flow private (
     val name: Name,
     val actors: Map[String, Flow.Actor],
+    val journals: Map[String, Flow.Actor],
     val links: Map[(String, Shape), (String, Shape)],
     val banned: List[List[(String, String)]],
     val capacities: List[Flow.Capacity],
@@ -178,6 +207,7 @@ final private[vow] class Flow private (
     new Flow(
       name,
       actors,
+      journals,
       links,
       banned,
       capacities,
@@ -189,9 +219,10 @@ final private[vow] class Flow private (
     )
 
   def scope: String =
-    if open.nonEmpty then "SAMPLES ONLY | accept permits additional payloads"
+    val domain = if open.nonEmpty then "SAMPLES ONLY | accept permits additional payloads"
     else if expanded then "all typed inputs"
     else "closed inputs"
+    if journals.isEmpty then domain else domain + " | downstream of journal posts"
 
   def read(
       event: Source.Injection,
@@ -241,7 +272,10 @@ final private[vow] class Flow private (
     val protectedActors = actors.collect:
       case (id, actor) if actor.plan.commitments.nonEmpty =>
         "protected " + id + " " + actor.fingerprint
-    inputs ++ outputs ++ protectedActors
+    val origins = links.collect:
+      case ((id, request), (target, event)) if journals.contains(id) =>
+        s"journal $id ${journals(id).fingerprint} ${request.name} -> $target ${event.name}"
+    inputs ++ outputs ++ protectedActors ++ origins
 
   def exceeded(states: Iterable[State]): Option[Flow.Capacity] =
     capacities.find(c => states.iterator.map(s => c.usage(s).toLong).sum > c.size.toLong)

@@ -1,0 +1,34 @@
+edition 1
+module Warehouse.Receiving version 1
+import Warehouse.Types version 1 { Consignment, Units }
+
+key Receipt
+source Desk = Expect(load: Consignment, units: Units)
+source Dock = Unload(load: Consignment, left: Units) | Finish(load: Consignment, left: Units)
+sink Inventory = Release(load: Consignment, units: Units)
+
+process Receive by Consignment {
+  state Open(load: Consignment, units: Units, left: Units) | Received(load: Consignment, units: Units, left: Units)
+  start Desk.Expect(load, units) -> Open(load, units, left = units)
+  in Open(load, units, left) {
+    on Dock.Unload(load as id, left as remaining) when id == load and remaining < left
+      -> Open(load, units, left = remaining)
+    on Dock.Finish(load as id, left as count) when id == load and count == left
+      -> Received(load, units, left) emit Inventory.Release(load, units)
+  }
+  otherwise reject Mismatch
+}
+
+commitment Unload {
+  issue on Desk.Expect
+  keep load
+  pending Open
+  partial on Dock.Unload remaining left from units
+  settle on Dock.Finish into Received
+}
+
+journal Unload by Receipt {
+  amend by Desk
+  correct by Dock
+  reverse by Dock
+}
