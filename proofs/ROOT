@@ -3,9 +3,12 @@ session Vow = HOL +
   theories
     Representatives
     Decision
+    Frontend
     Decision_Coverage
     Journal
     Flow
     Population
+    Cutoff
     Arithmetic
     Temporal
+    Refinement

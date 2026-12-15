@@ -161,14 +161,15 @@ final private[vow] class Flow private (
     val open: Set[(String, Shape)],
     val offers: List[Flow.Message],
     val keys: Vector[String],
-    val expanded: Boolean = false
+    val expanded: Boolean = false,
+    val clock: Option[Timeline] = None
 ):
   import Flow.State
   import Flow.Message
   import Flow.Step
   import Flow.Failure
 
-  def closing(inputs: List[Message], labels: Vector[String]): Flow =
+  def closing(inputs: List[Message], labels: Vector[String], timeline: Option[Timeline]): Flow =
     new Flow(
       name,
       actors,
@@ -178,7 +179,8 @@ final private[vow] class Flow private (
       Set.empty,
       (offers ++ inputs).distinct,
       labels,
-      true
+      true,
+      timeline
     )
 
   def scope: String =

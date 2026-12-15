@@ -252,7 +252,7 @@ OK Shop.Returns.Refund v1 | 34 decision tests passed
 
 The test executable stops at the first discrepancy and shows the previous state, incoming event, expected decision and actual decision. Keep the tests separate from the production application. [What these tests cover](VERIFICATION.md#checking-generated-code)
 
-For an independent check of the match branches in the generated Scala file, add [`--proof`](VERIFICATION.md#check-the-emitted-decision) to `build` and run the resulting theory with Isabelle on the build machine.
+To check that the generated Scala decision matches the process handlers, add [`--proof`](VERIFICATION.md#check-the-emitted-decision) to `build` and run the resulting theory with Isabelle on the build machine.
 
 ## Next steps
 

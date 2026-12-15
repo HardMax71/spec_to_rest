@@ -38,7 +38,7 @@ private[vow] object Explore:
               certificate(table(graph, solved, digest), bound)
             Report(0, text)
           case None =>
-            val seen = mutable.LinkedHashMap.empty[Int, String]
+            val seen = mutable.LinkedHashMap.empty[Int, Reachable.Event]
             @scala.annotation.tailrec
             def cycle(state: Int): Int =
               if seen.contains(state) then state
@@ -47,7 +47,9 @@ private[vow] object Explore:
                 seen.update(state, edge.input)
                 cycle(edge.dest)
             val loop   = cycle(0)
-            val repeat = seen.iterator.dropWhile(_._1 != loop).map(_._2).mkString(" -> ")
+            val output = graph.display(loop)
+            val repeat =
+              seen.iterator.dropWhile(_._1 != loop).map(x => output.label(x._2)).mkString(" -> ")
             Report(
               1,
               s"V407 POSSIBLE LIVELOCK | ${graph.summary}\n${graph.witness(loop)}\nRepeat: $repeat$unused"

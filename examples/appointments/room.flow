@@ -1,0 +1,10 @@
+edition 1
+flow Visits {
+  use Visit finish Complete
+  capacity Room 1 when Visit.Waiting | Visit.WithNurse
+  capacity Nurse 1 when Visit.WithNurse
+
+  accept Visit.Desk.Admit
+  accept Visit.Desk.Start
+  offer Visit.Desk.Finish
+}

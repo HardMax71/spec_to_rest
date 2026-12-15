@@ -117,18 +117,21 @@ A generated test observes specific inputs. You can also check the structure of t
 set -e
 check=$(mktemp -d)
 ./vow build examples/packing/v2.vow --out "$check" --proof
-cp proofs/Decision.thy "$check/"
+cmp examples/packing/v2.vow "$check/Vow_PackDecision.vowsrc"
+cp proofs/Decision.thy proofs/Frontend.thy "$check/"
 printf 'session Check_Pack = HOL +\n  theories Vow_PackDecision\n' > "$check/ROOT"
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
-The build adds `Vow_PackDecision.thy` alongside `PackDecision.scala` and its tests. The theory records the [typed rules](modules/kernel/src/main/scala/vow/DecisionProof.scala) and the source digest. Regenerate it when the source changes. The compiler only writes the check. The last command runs it.
+The build writes a copy of the input and a [proof file](modules/kernel/src/main/scala/vow/DecisionProof.scala) beside the Scala decision and tests. The `cmp` command checks the snapshot against the file you reviewed. Run Isabelle to check the proof. Regenerate the bundle after any edit, including changes to imports.
+
+[Frontend.thy](proofs/Frontend.thy) reads the process from `start` through `otherwise reject` and the closing brace. It compares the tokens with the exported syntax, ignoring whitespace and comments. Using the linked field layouts, it independently binds state and event fields, resolves aliases, puts arguments in declaration order and translates expressions and requests.
 
 [Decision.thy](proofs/Decision.thy) defines two ways to choose a result. The first reads the handlers directly. The second runs a list of pattern matches, turning each `else` into an unguarded branch for the same state and event. Both skip expectations. The `lowering_correct` theorem proves that these give the same symbolic answer for every route and every assignment of truth values to the tests. The answer includes the next state and ordered requests, or the rejection reason.
 
 Isabelle independently renders those matches, including guards, expressions and the default rejection. It reads the actual `decide` method in the adjacent Scala file and checks the lines for equality. Try changing `event.fee < 10` to `event.fee <= 10` in that file and running the last command again. The proof fails. A formatting change within the method can fail this exact comparison too.
 
-The boundary starts at the exported typed handlers. You still trust parsing, name resolution, the export of those handlers, the method reader and Scala's interpretation of the rendered code. The comparison excludes surrounding type declarations, the journal engine and migration code. Keep the executable tests for those parts.
+You can also change `fee < 0.10` to `fee <= 0.10` in the snapshot. The source check fails even if the Scala file is untouched. The proof trusts the readers, linked declarations and type information, and the interpretation of Scala expressions. It does not check the import resolver, surrounding Scala declarations, journal, migration code or native toolchain. Keep the executable tests for those parts.
 
 ## Comparing releases
 
@@ -183,7 +186,20 @@ A linked message can only copy a key it received or already held. A settled step
 
 Choices, optionals and bounded sequences are enumerated. Integer and decimal literals and fixed offers split numeric ranges into gaps. The same count of live and incoming fields bounds the number of representatives needed in each gap when values can only be distinguished by equality or comparisons to constants. Calculations and ordering between fields of a retained numeric domain require its full range. The compiler checks the size of the product before it generates events.
 
-Timestamps compared only for equality use pinned values and fresh representatives. An order comparison confined to a single event can use ranks. If the flow can retain timestamps and compare their order, a fixed sample can run out of values between two times during a later step. The checker conservatively returns `V403` for open timestamps in that situation. Use concrete offers to restrict the claim. An oversized product or incomplete search also returns status 3.
+### Ordered timestamps across events
+
+Suppose an appointment starts after admission. The rule `now >= at` always permits a start. With `now > at`, admitting someone at `9223372036854775807ms` leaves no legal start time. A few small timestamps would give the wrong explanation for this deadlock.
+
+For equality alone, timestamps work like keys. For order within one event, ranks suffice. When a later event can compare a new time with a saved one, [Timeline](modules/kernel/src/main/scala/vow/Timeline.scala) keeps every fixed offer time and divides the range at those points. It shortens long intervals while tracking how many milliseconds are available before, between and after saved times.
+
+1. Choose a precision `d`, starting at zero. Keep the order and equalities of the saved times. Count each gap up to `d`. These data, the participant records and all other field values form the state profile.
+2. An event with at most `m` timestamps can split one gap into at most `m + 1` gaps. Count the original gap up to `k = m + (m + 1) * d` to cover every possible split at precision `d`. The [relocation theorem](proofs/Representatives.thy) shows how to move a split between two intervals that agree up to `k`. Any spare ticks fit in a gap already at its cap.
+3. For at most `s` saved times, keep up to `s + (s + 1) * k` ticks per interval. In a shortened interval at least one gap reaches `k`. If `a` gaps reached `d`, the number of possible refinements there is `(k - d + 1)^a - (k - d)^a`. The checker requires all of them for every reachable profile. A version comparison tracks both records on the same timeline.
+4. For exploration and temporal queries, group states by participant state names. Split groups until members can reach the same set of groups in one step. All representatives of one profile must stay together. If a check fails, try finer gaps while budget remains.
+
+[Refinement.thy](proofs/Refinement.thy) proves that matching observations and successor groups preserve temporal formulas, including strong until. The proof assumes coverage and stability. The Scala implementation that establishes these conditions remains part of the trusted code. A witness places omitted ticks back in a long gap, so its event times can be replayed.
+
+A process that repeatedly stores a strictly smaller time can require a different remaining path length at every millisecond. If the checker cannot finish within `--budget`, it returns `V403` and no certificate. Restricting the ports to fixed offers narrows the claim. These checks say nothing about wall-clock delivery.
 
 ### Completion for every finite pool
 
@@ -202,7 +218,20 @@ isabelle build -j 1 -o threads=2 -D "$check"
 
 If a holder must acquire another resource, the compiler searches larger pools. Consider the end of a stuck run. At least one case holds a resource, since otherwise the one-case progress check would apply. Delete every case holding nothing at the end, including all its earlier steps. Lower usage cannot block a retained step, and the final usage is unchanged. Every retained case is unfinished and still blocked. There can be at most as many such cases as the sum of all capacities.
 
-This gives a finite search limit. The checker tries populations up to that limit with one shared exploration budget and reports a concrete blocking history if it finds one. Exhausting the budget leaves the result unresolved. This second method has no Isabelle export. Requesting `--proof` for a successful search of this kind gives `V408`. Arbitrary temporal queries still require a fixed population.
+The checker tries populations through that limit under one budget. It reports an actual blocking history if it finds one. Exhausting the budget leaves the result unresolved. Arbitrary temporal queries still require a fixed population.
+
+For this second method, `--proof` exports the reachable lists of holders. [Cutoff.thy](proofs/Cutoff.thy) checks that the empty list occurs, every allowed change or insertion preserves the list invariant, and each nonempty list permits progress. It then proves the completion bound for any finite pool. The proof checks closure independently of the size limit used to discover those lists.
+
+Try the [appointment flow](examples/appointments/room.flow). A waiting patient holds a room and needs a nurse before the room can be released.
+
+```sh
+set -e
+check=$(mktemp -d)
+cp proofs/Flow.thy proofs/Population.thy proofs/Cutoff.thy "$check/"
+printf 'session Check_Visits = HOL +\n  theories Vow_Population\n' > "$check/ROOT"
+./vow explore examples/appointments/room.flow --all-inputs --any-cases --proof > "$check/Vow_Population.thy"
+isabelle build -j 1 -o threads=2 -D "$check"
+```
 
 ### Comparing two flows
 
@@ -256,7 +285,7 @@ The theory includes the source digest, case count, successor lists, state labels
 
 The [worker](examples/workers/transaction.mjs) lets the host choose the store. In [Flow.thy](proofs/Flow.thy), `conditional_writes_serialize` models proposals in the order the store decides them. Each successful write consumes one version and installs a new one. The winners have distinct versions. Replaying their events in order yields the same final state and work list. A stale proposal contributes no work.
 
-This argument assumes an atomic comparison against a snapshot, a fresh version at every commit and faithful execution of the transition. A host must provide those properties, including during failover. A lost response can leave the worker unsure of the outcome. The [network and retry tests](examples/workers/transaction.test.mjs) exercise conflicts and recovery. No theorem here guarantees that a remote recipient processes a request only once.
+This argument assumes an atomic comparison against a snapshot, a fresh version at every commit and faithful execution of the transition. A replicated store must retain those properties through failover. For instance, [etcd describes the guarantees of its key-value operations and what a timeout means](https://etcd.io/docs/v3.7/learning/api_guarantees/). A gateway must preserve them when mapping versions to HTTP tags. A lost response can leave the worker unsure of the outcome. The [network and retry tests](examples/workers/transaction.test.mjs) exercise conflicts and recovery. No theorem here guarantees that a remote recipient processes a request only once.
 
 ## Evidence and limits
 

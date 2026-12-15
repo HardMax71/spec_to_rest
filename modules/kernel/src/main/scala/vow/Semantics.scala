@@ -150,12 +150,14 @@ private[vow] object Examples:
 
   final private case class Axis(size: BigInt, elements: () => Iterator[Scalar])
 
+  final case class Support(width: Domain => Int, exact: Set[Domain], moments: Vector[Scalar])
+
   final class Space(
       route: Route,
       schema: Schema,
       pivots: List[Int],
       exact: Set[String] = Set.empty,
-      support: Option[InputDomain] = None
+      support: Option[Support] = None
   ):
     private def axis(name: String, count: Int): Axis =
       def axisOf(values: Vector[Scalar]): Axis =

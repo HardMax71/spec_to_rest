@@ -4,12 +4,14 @@ import { once } from "node:events"
 import { buffer } from "node:stream/consumers"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { checkStore } from "./contract.mjs"
+import { httpStore } from "./http.mjs"
 import { transact } from "./transaction.mjs"
 
 const binary = process.env.VOW_BIN || fileURLToPath(new URL("../../target/vow", import.meta.url))
 const flow = fileURLToPath(new URL("../studio/batch.flow", import.meta.url))
 
-test("independent workers must win the storage transaction before delivery", { timeout: 60000 }, async t => {
+async function testStore(t) {
   let snapshot
   let version = 0
   const server = createServer(async (req, res) => {
@@ -32,20 +34,17 @@ test("independent workers must win the storage transaction before delivery", { t
     server.close()
   })
   const url = `http://127.0.0.1:${server.address().port}/pool`
-  const store = {
-    async read() {
-      const response = await fetch(url)
-      if (response.status === 404) return undefined
-      assert.equal(response.status, 200)
-      return { bytes: Buffer.from(await response.arrayBuffer()), version: response.headers.get("etag") }
-    },
-    async compareAndSwap(tag, body) {
-      const headers = tag ? { "If-Match": tag } : { "If-None-Match": "*" }
-      const result = await fetch(url, { method: "PUT", headers, body })
-      assert([204, 412].includes(result.status))
-      return result.status === 204
-    }
-  }
+  return { store: httpStore(url), version: () => version }
+}
+
+test("a fresh pool supports conflicting writes and never reuses a version", async t => {
+  const { store } = await testStore(t)
+  await checkStore(store)
+  await assert.rejects(checkStore(store), /disposable test key/)
+})
+
+test("independent workers must win the storage transaction before delivery", { timeout: 60000 }, async t => {
+  const { store, version } = await testStore(t)
   for (const id of ["A", "B"]) {
     const opened = await transact(store, binary, flow, id, "post", ["--id", "open", "--at", "0", "Slot.Desk.Open"])
     assert.equal(opened.status, "committed")
@@ -69,7 +68,31 @@ test("independent workers must win the storage transaction before delivery", { t
   assert.equal(duplicate.status, "unchanged")
   assert.match(duplicate.output, /DUPLICATE reserve/)
   await race([key, key], "claim", ["reserve.1", "--for", "60000"])
-  assert.equal(version, 4)
+  assert.equal(version(), 4)
+})
+
+test("a missing or weak version cannot authorize a conditional write", async () => {
+  for (const tag of [null, 'W/"weak"', "*", '"a", "b"', ""]) {
+    const store = httpStore("pool", async () => new Response("snapshot", {
+      headers: tag === null ? {} : { ETag: tag },
+    }))
+    await assert.rejects(store.read(), /strong ETag/)
+    await assert.rejects(store.compareAndSwap(tag, Buffer.of(0)), /strong ETag/)
+  }
+})
+
+test("only a confirmed conditional PUT publishes a result", async () => {
+  for (const status of [200, 201, 202, 204, 307, 412, 503]) {
+    const store = httpStore("pool", async (_, options) => {
+      assert.equal(options.redirect, "error")
+      assert.equal(options.cache, "no-store")
+      assert.equal(options.headers["If-Match"], '"42"')
+      return new Response(null, { status })
+    })
+    const write = store.compareAndSwap('"42"', Buffer.of(0))
+    if ([200, 201, 204, 412].includes(status)) assert.equal(await write, status !== 412)
+    else await assert.rejects(write, /Unconfirmed pool write/)
+  }
 })
 
 const open = ["--id", "open", "--at", "0", "Slot.Desk.Open"]

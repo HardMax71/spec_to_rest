@@ -8,8 +8,9 @@ import scala.util.boundary
 import scala.util.boundary.break
 
 private[vow] object Reachable:
-  final case class Node(cases: Vector[State], path: List[String])
-  final case class Edge(input: String, dest: Int)
+  final case class Event(index: Int, message: Flow.Message)
+  final case class Node(cases: Vector[State], path: List[Event])
+  final case class Edge(input: Event, dest: Int)
 
   def build(flow: Flow, cases: Int, budget: Int): Either[Report, Reachable] = boundary:
     if cases < 1 || cases > budget then
@@ -29,21 +30,19 @@ private[vow] object Reachable:
           val checks = if flow.finished(state) then Nil else flow.offers
           checks.foldLeft(available): (left, input) =>
             val limit = left - (cases - 1)
-            def label: String =
-              val prefix = if cases == 1 then "" else s"[${i + 1}] "
-              prefix + flow.render(input, flow.keys)
+            val event = Event(i, input)
             flow.step(state, input, limit) match
               case Left(e) if e.code == "REJECT" => limit - e.cost
               case Left(e) =>
-                val status = if e.code == "V403" then 3 else 1
+                val display = new Display(flow, node.cases)
+                val status  = if e.code == "V403" then 3 else 1
                 break(Left(Report(
                   status,
-                  s"${e.code} ${e.detail}\n${witness(flow, node)}\nInput: $label"
+                  s"${e.code} ${e.detail}\n${display.witness(node)}\nInput: ${display.label(event)}"
                 )))
               case Right(result) =>
                 val updated = node.cases.updated(i, result.state)
                 if flow.exceeded(updated).isEmpty then
-                  val event = label
                   val dest = ids.getOrElseUpdate(
                     updated, {
                       val id = nodes.size
@@ -58,12 +57,30 @@ private[vow] object Reachable:
     val left = visit(0, budget)
     Right(Reachable(flow, cases, nodes.toVector, edges.result(), left))
 
-  def witness(flow: Flow, node: Node): String =
-    val rows = node.cases.zipWithIndex.map: (state, index) =>
-      val prefix = if node.cases.size == 1 then "" else s"[${index + 1}] "
-      prefix + flow.describe(state, flow.keys)
-    val history = if node.path.isEmpty then "(start)" else node.path.reverse.mkString(" -> ")
-    s"Path: $history\nAt: ${rows.mkString(" | ")}"
+  final class Display(flow: Flow, end: Vector[State]):
+    private val clocks = flow.clock.map(grid => end.map(grid.stretch))
+
+    private def shift(i: Int, row: Record): Record =
+      clocks.fold(row): maps =>
+        row.copy(values = row.values.map:
+          case Scalar.Moment(n) => Scalar.Moment(maps(i)(n))
+          case scalar           => scalar
+        )
+
+    private def prefix(i: Int): String =
+      if end.size == 1 then "" else s"[${i + 1}] "
+
+    def label(event: Event): String =
+      val moved = event.message.copy(data = shift(event.index, event.message.data))
+      prefix(event.index) + flow.render(moved, flow.keys)
+
+    def witness(node: Node): String =
+      val rows = node.cases.zipWithIndex.map: (state, i) =>
+        val data = state.map((actor, row) => actor -> shift(i, row))
+        prefix(i) + flow.describe(data, flow.keys)
+      val history = if node.path.isEmpty then "(start)"
+      else node.path.reverseIterator.map(label).mkString(" -> ")
+      s"Path: $history\nAt: ${rows.mkString(" | ")}"
 
 final private[vow] case class Reachable(
     flow: Flow,
@@ -79,8 +96,11 @@ final private[vow] case class Reachable(
     edges.indices.find(i => edges(i).isEmpty && !finished(i)).map: stuck =>
       Explore.Report(1, s"V406 DEADLOCK | $summary\n${witness(stuck)}")
 
+  def display(i: Int): Reachable.Display =
+    new Reachable.Display(flow, nodes(i).cases)
+
   def witness(i: Int): String =
-    Reachable.witness(flow, nodes(i))
+    display(i).witness(nodes(i))
 
   def summary: String =
     val pool = if count == 1 then "" else s"$count cases | "

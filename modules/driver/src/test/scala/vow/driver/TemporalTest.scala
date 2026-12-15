@@ -118,7 +118,8 @@ class TemporalTest extends CatsEffectSuite:
     (false, 1, Nil, 1, "V406 DEADLOCK"),
     (false, 2, Nil, 1, "3 cases"),
     (true, 1, Nil, 0, "checked every population through 2 cases"),
-    (true, 1, List("--proof"), 3, "V408"),
+    (true, 1, List("--proof"), 0, "cutoff_completion"),
+    (true, 2, List("--proof"), 0, "cutoff_ok"),
     (true, 1, List("--budget", "30"), 3, "V403")
   ).foreach: (ordered, size, flags, status, expected) =>
     test(s"population cutoff ordered=$ordered size=$size $flags"):

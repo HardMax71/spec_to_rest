@@ -207,17 +207,20 @@ private[vow] object Temporal:
         case Both(a, b)         => explain(b, node).orElse(explain(a, node))
         case Next(every, child) if yes != every =>
           graph.edges(node).find(e => evaluate(child)(e.dest) == yes)
-            .map(e => s"${graph.witness(node)}\nNext: ${e.input}")
+            .map: e =>
+              val display = graph.display(e.dest)
+              s"${display.witness(graph.nodes(node))}\nNext: ${display.label(e.input)}"
         case Until(every, before, goal) if yes != every =>
-          val seen = mutable.LinkedHashMap.empty[Int, String]
+          val seen = mutable.LinkedHashMap.empty[Int, Reachable.Event]
           @scala.annotation.tailrec
           def walk(i: Int): String =
             if seen.contains(i) then
-              val actions        = seen.toList
+              val display        = graph.display(i)
+              val actions        = seen.toList.map((id, event) => id -> display.label(event))
               val (prefix, loop) = actions.splitAt(actions.indexWhere(_._1 == i))
               val path =
                 if prefix.isEmpty then "" else prefix.map(_._2).mkString("Prefix: ", " -> ", "\n")
-              s"${path}Repeat: ${loop.map(_._2).mkString(" -> ")}"
+              s"${display.witness(graph.nodes(node))}\n${path}Repeat: ${loop.map(_._2).mkString(" -> ")}"
             else
               val step = if !every then choices.get((term, i))
               else if !evaluate(before)(i) then None
@@ -227,12 +230,14 @@ private[vow] object Temporal:
                   seen.update(i, edge.input)
                   walk(edge.dest)
                 case None =>
+                  val display = graph.display(i)
                   val path =
-                    if seen.isEmpty then "(current state)" else seen.valuesIterator.mkString(" -> ")
+                    if seen.isEmpty then "(current state)"
+                    else seen.valuesIterator.map(display.label).mkString(" -> ")
                   val end = if yes && negated(goal) then "Witness"
                   else if yes then "Goal"
                   else if graph.edges(i).isEmpty then "Stopped" else "Guard failed"
                   val next = if yes then explain(goal, i).getOrElse("") else ""
-                  s"$end: $path\n$next".trim
-          Some(s"${graph.witness(node)}\n${walk(node)}")
+                  s"${display.witness(graph.nodes(node))}\n$end: $path\n$next".trim
+          Some(walk(node))
         case _ => None

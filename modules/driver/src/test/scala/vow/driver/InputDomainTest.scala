@@ -68,7 +68,7 @@ class InputDomainTest extends CatsEffectSuite:
   List(
     ("key Item", "==", "@Fresh0", 1, "input=@Fresh1"),
     ("instant Item", "==", "999ms", 1, "input=0ms"),
-    ("instant Item", "<=", "1ms", 3, "Ordered timestamps"),
+    ("instant Item", "<=", "1ms", 1, "input=2ms"),
     ("type Item = Int[1..2147483647]", "==", "1", 1, "input=2"),
     ("type Item = Int[1..2147483647]", "<=", "1", 3, "4294967294 representative events"),
     ("type Item = decimal[0.00..0.02]", "<=", "0.00", 1, "input=0.01"),

@@ -16,7 +16,7 @@ import java.nio.file.Path
 import scala.annotation.tailrec
 
 private[driver] object Workspace:
-  final case class Linked(plan: Plan, lock: String, pending: Option[String])
+  final case class Linked(plan: Plan, lock: String, pending: Option[String], source: Source.File)
 
   private enum Task:
     case Load(parent: Input, ref: Source.Import)
@@ -35,7 +35,7 @@ private[driver] object Workspace:
         digest =
           if pins.isEmpty then source.digest else Parser.digest(source.digest + "\n" + contents)
         plan <- Resolve.link(source, modules, digest).leftMap(input.failure)
-      yield Linked(plan, contents, review(lock, pins, contents))
+      yield Linked(plan, contents, review(lock, pins, contents), source)
     new Workspace(input, lock, resolved)
 
   private def review(lock: Path, pins: List[Modules.Pin], expected: String): Option[String] =
@@ -119,7 +119,7 @@ private[driver] object Workspace:
       else Right(input -> source)
 
 final private[driver] class Workspace private (
-    input: Input,
+    val input: Input,
     val lock: Path,
     val resolved: Either[Response, Workspace.Linked]
 ):

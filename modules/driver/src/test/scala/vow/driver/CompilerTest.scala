@@ -177,6 +177,8 @@ class CompilerTest extends CatsEffectSuite:
       for
         result  <- Main.execute(args)
         _       <- IO(assertEquals(result.status, 0, result))
+        source  <- Samples.read(Samples.second)
+        _       <- Samples.read(folder.resolve("Vow_QuoteDecision.vowsrc").toString).assertEquals(source)
         proof   <- Samples.read(folder.resolve("Vow_QuoteDecision.thy").toString)
         tests   <- Samples.read(folder.resolve("QuoteDecisionChecks.scala").toString)
         invalid <- Main.execute(args :+ "--experimental")
@@ -184,8 +186,9 @@ class CompilerTest extends CatsEffectSuite:
         assertEquals(invalid.status, 2)
         assert(tests.contains("QuoteDecision"))
         assert(proof.contains("external_file \"QuoteDecision.scala\""))
-        assert(proof.contains("decision_correct"))
-        assert(proof.contains("Expect"))
+        assert(proof.contains("source_correct"))
+        assert(proof.contains("Rule True"))
+        assert(proof.contains("external_file \"Vow_QuoteDecision.vowsrc\""))
         assert(proof.forall(_.toInt <= 127))
 
   test("rebuilding a module and its tests produces identical bytes"):

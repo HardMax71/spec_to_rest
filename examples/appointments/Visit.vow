@@ -1,0 +1,24 @@
+edition 1
+module Clinic.Visit version 1
+
+key Visit
+instant Time
+
+source Desk = Admit(at: Time) | Start(now: Time) | Finish
+
+process Appointment by Visit {
+  state Waiting(at: Time) | WithNurse | Complete
+
+  start Desk.Admit(at) -> Waiting(at)
+
+  in Waiting(at) {
+    on Desk.Start(now) when now >= at -> WithNurse
+    expect Desk.Start(now) when now < at -> reject NotReady
+  }
+
+  in WithNurse {
+    on Desk.Finish -> Complete
+  }
+
+  otherwise reject NotReady
+}

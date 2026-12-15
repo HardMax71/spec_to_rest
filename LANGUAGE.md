@@ -305,7 +305,7 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
 | `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
-| `vow build file.vow [-o directory] [--proof]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. Include `--proof` to generate an [Isabelle check for the decision method](VERIFICATION.md#check-the-emitted-decision). |
+| `vow build file.vow [-o directory] [--proof]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. Include `--proof` to save a `.vowsrc` snapshot and an [Isabelle check of the handlers and generated decision](VERIFICATION.md#check-the-emitted-decision). |
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
 

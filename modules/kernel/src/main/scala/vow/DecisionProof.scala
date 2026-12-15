@@ -10,64 +10,85 @@ private[vow] object DecisionProof:
   private def flag(value: Boolean): String =
     if value then "True" else "False"
 
-  def apply(plan: Plan, module: ScalaTarget.Module): ScalaTarget.Module =
+  private def operand(value: Name): String =
+    val raw = value.text
+    if raw.startsWith("[") then
+      val items = raw.drop(1).dropRight(1).split(',').toList.filter(_.nonEmpty)
+      s"(Sequence ${list(items.map(quote))})"
+    else s"(Word ${quote(raw)})"
+
+  private def test(t: Source.Test): String =
+    s"(${operand(t.left)}, ${quote(t.op.text)}, ${operand(t.right)})"
+
+  private def pattern(p: Source.Pattern, binding: Boolean): String =
+    val fields = p.entries.map: (field, value) =>
+      val body = p.expressions.get(field.text) match
+        case Some(Source.Expression.Calculate(a, op, b)) =>
+          s"Some (Arithmetic ${operand(a)} ${quote(op.text)} ${operand(b)})"
+        case Some(Source.Expression.Select(t, a, b)) =>
+          s"Some (Conditional ${test(t)} ${operand(a)} ${operand(b)})"
+        case None if field.at == value.at => "None"
+        case None if binding              => s"Some ${quote(value.text)}"
+        case None                         => s"Some (Value ${operand(value)})"
+      s"(${quote(field.text)}, $body)"
+    s"(${quote(p.name.text)}, ${list(fields)})"
+
+  private def action(a: Source.Action): String =
+    a match
+      case Source.Action.Reject(reason) => s"(Deny ${quote(reason.text)})"
+      case Source.Action.Move(state, requests) =>
+        s"(Move ${pattern(state, false)} ${list(requests.map(pattern(_, false)))})"
+
+  private def statement(h: Source.Handler): String =
+    val other  = h.alternative.fold("None")(a => s"(Some ${action(a)})")
+    val guards = list(h.tests.map(test))
+    s"Rule ${flag(h.expectation)} ${pattern(h.input, true)} $guards ${action(h.result)} $other"
+
+  def apply(
+      plan: Plan,
+      module: ScalaTarget.Module,
+      input: Source.File,
+      text: String
+  ): List[ScalaTarget.Module] =
     val name  = module.filename.stripSuffix(".scala")
     val names = new ScalaTarget.Names(plan, name)
 
-    def encode(rule: Rule): String =
-      val route = rule.route
-      val saved = route.state.fold(0)(_.fields.size)
-      def variant(shape: Shape): String =
-        s"(${quote(ScalaTarget.tag(shape))}, ${flag(shape.fields.nonEmpty)})"
-      def atom(value: Atom): String =
-        value match
-          case Atom.Slot(i) =>
-            val field = ScalaTarget.fieldName(route.fields(i))
-            s"(Ref ${flag(i < saved)} ${quote(field)})"
-          case Atom.Number(n)       => s"(Numeric ${quote(n.toString)})"
-          case Atom.Member(kind, m) => s"(Member ${quote(names.typeName(kind))} ${quote(m)})"
-          case Atom.Items(kind, entries) =>
-            val optional = plan.schema.domains(kind) match
-              case Domain.Series(_, _, opt) => opt
-              case _                        => false
-            s"(Items ${quote(names.itemName(kind))} ${flag(optional)} ${list(entries.map(quote))})"
-          case Atom.Calculate(_, a, op, b, _, _) =>
-            s"(Calculate ${atom(a)} ${quote(op)} ${atom(b)})"
-          case Atom.Select(t, a, b) =>
-            s"(Choose ${atom(t.left)} ${quote(t.op.symbol)} ${atom(t.right)} ${atom(a)} ${atom(b)})"
+    def layout(shapes: List[Shape]): String =
+      val rows = shapes.map: shape =>
+        val fields = shape.fields.map: f =>
+          val optional = plan.schema.domains(f.kind) match
+            case Domain.Series(_, _, opt) => opt
+            case _                        => false
+          val column = quote(ScalaTarget.fieldName(f))
+          s"(${quote(f.name)}, $column, ${quote(names.typeName(f.kind))}, ${flag(optional)})"
+        s"(${quote(shape.name)}, ${list(fields)})"
+      list(rows)
 
-      def make(c: Construct): String =
-        s"(${quote(ScalaTarget.tag(c.shape))}, ${list(c.args.map(atom))})"
-      def result(action: Action): String =
-        action match
-          case Action.Reject(code) => s"(Reject ${quote(code)})"
-          case Action.Move(s, rs)  => s"(Commit ${make(s)} ${list(rs.map(make))})"
-
-      if rule.expectation then "Expect"
-      else
-        val state   = route.state.fold("None")(s => "Some " + variant(s))
-        val pattern = s"($state, ${variant(route.input)})"
-        val tests =
-          rule.tests.map(t => s"(${atom(t.left)}, ${quote(t.op.symbol)}, ${atom(t.right)})")
-        val alt = rule.alternative.fold("None")(a => "(Some " + result(a) + ")")
-        s"Handle $pattern ${list(tests)} ${result(rule.result)} $alt"
-
-    val rules  = plan.rules.map(encode).mkString("[", ",\n     ", "]")
-    val theory = "Vow_" + name
+    val blocks = input.blocks.map: block =>
+      val rules = block.handlers.map(statement).mkString("[", ",\n        ", "]")
+      s"(${pattern(block.state, true)}, $rules)"
+    val theory   = "Vow_" + name
+    val snapshot = ScalaTarget.Module(theory + ".vowsrc", text)
     val source = raw"""theory $theory
-      |  imports Decision
+      |  imports Frontend
       |begin
       |
       |definition source_sha256 :: string where "source_sha256 = ''${plan.digest}''"
-      |definition handlers :: "handler list" where
-      |  "handlers =
-      |    $rules"
+      |definition states :: shapes where "states = ${layout(plan.schema.states)}"
+      |definition events :: shapes where "events = ${layout(plan.schema.inputs)}"
+      |definition sinks :: shapes where "sinks = ${layout(plan.schema.requests)}"
+      |definition parsed :: source_program where
+      |  "parsed = (${statement(input.start)},
+      |    ${blocks.mkString("[", ",\n     ", "]")}, ${quote(input.fallback.text)})"
+      |
+      |external_file "${snapshot.filename}"
+      |local_setup \<open>read_process "${snapshot.filename}"\<close>
       |external_file "${module.filename}"
       |local_setup \<open>read_decision "${module.filename}"\<close>
       |
-      |theorem certified: "implements emitted handlers ${quote(plan.fallback)}"
-      |  by (rule decision_correct, simp add: handlers_def emitted_def render_decision_def)
+      |theorem certified: "source_correct source_words states events sinks emitted"
+      |  by (rule translation[where p=parsed], unfold source_words_def emitted_def, code_simp, code_simp)
       |
       |end
       |""".stripMargin
-    ScalaTarget.Module(theory + ".thy", source)
+    List(snapshot, ScalaTarget.Module(theory + ".thy", source))

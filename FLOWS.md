@@ -39,6 +39,20 @@ The first run says `SAMPLES ONLY`. It tries the two offers. The second covers ev
 
 The checker can reuse names because an ID only matters while a participant remembers it or an offer mentions it. A failure shows concrete values you can replay. If an open flow has no offers, use `--all-inputs` from the start. Read [how the compiler chooses values](VERIFICATION.md#covering-open-inputs) for the limits on numbers and timestamps.
 
+### Compare times across events
+
+In the [appointment flow](examples/appointments/room.flow), admission records `at` and a later start reports `now`. The [process](examples/appointments/Visit.vow) accepts a start at or after admission. The two ports admit any valid millisecond value.
+
+```sh
+visits=examples/appointments/room.flow
+./vow explore "$visits" --all-inputs --any-cases
+./vow verify "$visits" 'AF(finished)' --all-inputs
+```
+
+Each appointment needs at most three accepted events. A waiting patient already occupies a room when they need a nurse. The first command checks whether sharing those resources could leave a group stuck. The second checks every accepted path for one patient. Both include the largest timestamp. Requiring a strictly later start would leave a patient admitted at that instant waiting forever.
+
+Read [how time comparisons work](VERIFICATION.md#ordered-timestamps-across-events) for the reduction and its budget limits.
+
 ## Share one resource
 
 A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](examples/studio/batch.flow) uses two instances of [the same job](examples/studio/Job.vow).
@@ -83,7 +97,7 @@ A batch that finishes on its own can still block another batch. For instance, tw
 
 Here every job holding the press can advance without taking another slot. A single batch needs at most four accepted events. For any finite number `N` of fresh batches, all finish within `4 * N` accepted events. The result assumes the pool stops admitting new cases and takes an enabled step whenever one exists. It gives no deadline in seconds.
 
-For a more general resource policy, the compiler [checks smaller pools for a blocking group](VERIFICATION.md#completion-for-every-finite-pool). A failure shows the case numbers and events that led to it. Combine `--any-cases` with `--all-inputs` for open ports. Use a fixed `--cases N` for questions about particular cases or the order of events.
+For a more general resource policy, the compiler [checks smaller pools for a blocking group](VERIFICATION.md#completion-for-every-finite-pool). A failure shows the case numbers and events that led to it. Both methods support [`--proof`](VERIFICATION.md#completion-for-every-finite-pool). Combine `--any-cases` with `--all-inputs` for open ports. Use a fixed `--cases N` for questions about particular cases or the order of events.
 
 ## Check a property over time
 
@@ -191,6 +205,21 @@ Keep the authoritative bytes in a store that supports conditional writes. The [e
 
 In the example, `read()` returns `undefined` for an absent pool and `{ bytes, version }` for an existing one. `compareAndSwap(expected, bytes)` returns `true` on success and `false` on conflict. A missing or ambiguous reply leaves the result unconfirmed. Keep version tokens unique even after a restore or deletion. A stale writer must never see its old version become current again.
 
+For an HTTP store, use [httpStore](examples/workers/http.mjs) with an authenticated request function. Give each pool a stable URL. The server must read one current snapshot and apply [`If-Match`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) or [`If-None-Match`](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.2) atomically on the authoritative copy.
+
+```js
+import { httpStore } from "./examples/workers/http.mjs"
+import { transact } from "./examples/workers/transaction.mjs"
+
+const store = httpStore(poolURL, authenticatedFetch)
+const result = await transact(store, "./vow", "examples/studio/batch.flow",
+  "A", "post", ["--id", "open", "--at", "0", "Slot.Desk.Open"])
+```
+
+Return `404` only for an absent pool. An existing pool needs a strong `ETag` on every successful read. Assign a fresh tag for every write, even if the bytes repeat. Return `412` for conflicts and `200`, `201` or `204` only after committing. The client treats other write responses, including `202`, as unconfirmed.
+
+Before connecting workers, run `await checkStore(httpStore(testURL, authenticatedFetch))` from [the contract test](examples/workers/contract.mjs) against a **fresh disposable key**. It writes binary test data and leaves it there. It races creates and updates and checks that old versions stay invalid when earlier bytes return. Test outages and recovery on your own replicas too. A timeout can hide a successful write. After losing quorum, a backend that needs a majority must leave writes unconfirmed until it can establish their outcome.
+
 Keep the storage version distinct from a case revision. Two cases competing for one press may both be at revision 1. Only one can replace the same pool snapshot. Your host supplies authenticated storage, trusted clocks, worker scheduling and delivery. A single shared snapshot serializes updates across its pool. Partition unrelated resources into independent pools.
 
 ## Change the participants in a live case
@@ -230,6 +259,6 @@ Every invocation replays the log and checks the flow and source hashes plus a ch
 
 ## Reading exploration results
 
-`V403` means the analysis ran out of budget or could not safely reduce ordered timestamps. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means the requested guarantee needs complete inputs or the selected method cannot [export a certificate](VERIFICATION.md#check-a-specific-flow). `V409` reports a difference between two flows. An unreachable state is relative to the offered inputs and settled configurations.
+`V403` means the analysis ran out of budget, including during timestamp refinement. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means the selected command needs complete inputs or has no sample offers. Use `--all-inputs` for open ports. `V409` reports a difference between two flows. An unreachable state is relative to the offered inputs and settled configurations.
 
 The bound counts accepted external events. The analysis assumes an enabled step is taken while one exists. Rejections, elapsed time, timer delivery, acknowledgements and network behavior are outside that bound. Read [the verification notes](VERIFICATION.md#flows) before extending it to a real deployment.

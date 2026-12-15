@@ -118,4 +118,53 @@ proof -
   ultimately show ?thesis by (intro exI[where x="?g"]) simp
 qed
 
+text \<open>Inserting r distinct timestamps in an interval leaves r + 1 gaps.
+Two intervals agree on every possible clipped split if both have enough
+room for r points and r + 1 gaps of size d, or their lengths are equal.\<close>
+
+lemma clipped_sum:
+  "sum_list (map (min d) xs) \<le> length xs * (d::nat)"
+  by (induction xs) (simp_all add: mult_Suc)
+
+lemma room_somewhere:
+  assumes "xs \<noteq> []" and "length xs * d \<le> sum_list (xs::nat list)"
+  shows "\<exists>x \<in> set xs. d \<le> x"
+proof (rule ccontr)
+  assume "\<not> (\<exists>x \<in> set xs. d \<le> x)"
+  hence "\<forall>x \<in> set xs. x < d" by auto
+  hence "sum_list xs < length xs * d" using assms(1)
+    by (induction xs) (auto simp: mult_Suc, case_tac xs, auto)
+  thus False using assms(2) by simp
+qed
+
+theorem relocate_timestamps:
+  fixes d r m x y :: nat
+  assumes width: "r \<le> m" and shape: "length xs = Suc r" and count: "x = r + sum_list xs"
+    and agree: "min (m + Suc m * d) x = min (m + Suc m * d) y"
+  shows "\<exists>ys. length ys = Suc r \<and> y = r + sum_list ys \<and> map (min d) ys = map (min d) xs"
+proof (cases "x = y")
+  case True
+  thus ?thesis using shape count by blast
+next
+  case False
+  have "r + Suc r * d \<le> m + Suc m * d"
+    using width by (intro add_mono mult_le_mono) auto
+  hence room: "r + Suc r * d \<le> x" "r + Suc r * d \<le> y"
+    using False agree by (auto simp: min_def split: if_splits)
+  obtain z where z: "z \<in> set xs" "d \<le> z"
+    using room_somewhere[of xs d] room(1) shape count by (cases xs) auto
+  obtain a b where split: "xs = a @ z # b" using split_list[OF z(1)] by blast
+  let ?left = "map (min d) a"
+  let ?right = "map (min d) b"
+  let ?n = "y - r - sum_list ?left - sum_list ?right"
+  have "r + sum_list (map (min d) xs) \<le> y"
+    using clipped_sum[of d xs] room(2) shape by simp
+  hence space: "r + sum_list ?left + d + sum_list ?right \<le> y"
+    by (simp add: split min.absorb1[OF z(2)] add.assoc)
+  hence enough: "d \<le> ?n" by arith
+  show ?thesis
+    apply (rule exI[where x="?left @ ?n # ?right"])
+    using space enough shape z(2) by (auto simp: split min.absorb1 comp_def intro: arg_cong[where f="map (min d)"])
+qed
+
 end

@@ -29,7 +29,7 @@ For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI 
 isabelle build -j 1 -o threads=2 -D proofs
 ```
 
-The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle.
+The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle. When editing decision generation, [check the emitted method against its source snapshot](VERIFICATION.md#check-the-emitted-decision). For population changes, run both [resource proofs](VERIFICATION.md#completion-for-every-finite-pool). The appointment example exercises the second proof and compares timestamps across events.
 
 ## Editor and releases
 

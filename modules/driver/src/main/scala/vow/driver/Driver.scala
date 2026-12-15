@@ -174,13 +174,17 @@ object Driver:
 
     def emit(
         checked: Verify.Checked,
+        linked: Workspace.Linked,
+        text: String,
         budget: Int
     ): Either[List[Problem], List[ScalaTarget.Module]] =
       this match
         case Tests => ScalaChecks.emit(checked, budget).map(List(_))
         case Decision | WithProof =>
           ScalaTarget.build(checked, budget).map: built =>
-            built.files ++ Option.when(this == WithProof)(DecisionProof(checked.plan, built.code))
+            if this == WithProof then
+              built.files ++ DecisionProof(checked.plan, built.code, linked.source, text)
+            else built.files
         case Experimental => ScalaTarget.emit(checked, experimental = true).map(List(_))
 
   def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =
@@ -188,7 +192,8 @@ object Driver:
       val result =
         for
           checked <- input.checked(budget)
-          modules <- artifact.emit(checked, budget).leftMap(input.failure)
+          linked  <- input.resolved
+          modules <- artifact.emit(checked, linked, input.input.text, budget).leftMap(input.failure)
         yield (checked, modules)
       result match
         case Left(error) => IO.pure(error)

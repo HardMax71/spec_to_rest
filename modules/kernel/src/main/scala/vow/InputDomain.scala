@@ -4,8 +4,16 @@ import vow.Explore.Report
 
 private[vow] object InputDomain:
   def close(flow: Flow, all: Boolean, budget: Int): Either[Report, Flow] =
-    if all && flow.open.nonEmpty then new InputDomain(List(flow)).expand(flow, budget)
-    else Right(flow)
+    if !all || flow.open.isEmpty then Right(flow)
+    else
+      val domain = new InputDomain(List(flow))
+      domain.refine(budget): (clock, remaining) =>
+        domain.expand(flow, remaining, clock).flatMap: expanded =>
+          clock match
+            case None => Right((expanded, remaining, true))
+            case Some(grid) =>
+              Reachable.build(expanded, 1, remaining).flatMap(grid.stable).map: (left, stable) =>
+                (expanded, left, stable)
 
 final private[vow] class InputDomain(flows: List[Flow]):
   private val actors = flows.flatMap(_.actors.values)
@@ -40,27 +48,38 @@ final private[vow] class InputDomain(flows: List[Flow]):
   private val names = Iterator.from(0).map(i => s"@Fresh$i").filterNot(reserved)
     .take(fresh(Domain.Key)).toVector
 
-  val moments: Vector[Scalar] =
-    val pinned = fixed.collect { case Scalar.Moment(n) => n }.toSet
-    val pool   = Iterator.iterate(0L)(_ + 1L).filterNot(pinned).take(fresh(Domain.Instant))
+  private val pinned = fixed.collect { case Scalar.Moment(n) => n }.toSet
+  private val moments: Vector[Scalar] =
+    val pool = Iterator.iterate(0L)(_ + 1L).filterNot(pinned).take(fresh(Domain.Instant))
     (pinned ++ pool).toVector.sorted.map(Scalar.Moment.apply)
+
+  def refine[A](budget: Int)(
+      attempt: (Option[Timeline], Int) => Either[Report, (A, Int, Boolean)]
+  ): Either[Report, A] =
+    val timed = ordered(Domain.Instant) && incoming.contains(Domain.Instant)
+    @scala.annotation.tailrec
+    def loop(depth: Int, limit: Int): Either[Report, A] =
+      val grid = if !timed then Right(None)
+      else
+        Timeline(pinned, saved(Domain.Instant), incoming(Domain.Instant), depth, limit).map(Some(_))
+      grid.flatMap(attempt(_, limit)) match
+        case Left(problem)                => Left(problem)
+        case Right((answer, _, true))     => Right(answer)
+        case Right((_, remaining, false)) => loop((depth * 2).max(1), remaining)
+    loop(0, budget)
 
   def width(domain: Domain): Int =
     if domain == Domain.Key then labels.size + names.size else fresh(domain)
 
-  def expand(flow: Flow, budget: Int): Either[Report, Flow] =
-    val inlets = flow.open.toList.sortBy((id, shape) => (id, shape.name))
-    val keys   = flow.keys ++ labels.filterNot(flow.keys.toSet) ++ names
+  def expand(flow: Flow, budget: Int, clock: Option[Timeline]): Either[Report, Flow] =
+    val inlets  = flow.open.toList.sortBy((id, shape) => (id, shape.name))
+    val keys    = flow.keys ++ labels.filterNot(flow.keys.toSet) ++ names
+    val support = Examples.Support(width, exact, clock.fold(moments)(_.moments))
     val spaces = inlets.map: (id, shape) =>
       val schema = flow.actors(id).plan.schema
-      id -> new Examples.Space(Route(None, shape), schema, pivots, support = Some(this))
+      id -> new Examples.Space(Route(None, shape), schema, pivots, support = Some(support))
     val size = spaces.map(_._2.size).sum
-    if ordered(Domain.Instant) && incoming.contains(Domain.Instant) then
-      Left(Report(
-        3,
-        "V403 Ordered timestamps can survive between events. Use closed offers for those inputs."
-      ))
-    else if size > budget then
+    if size > budget then
       Left(Report(
         3,
         s"V403 Open inputs need $size representative events. Narrow the inputs or raise --budget."
@@ -68,4 +87,4 @@ final private[vow] class InputDomain(flows: List[Flow]):
     else
       val inputs = spaces.flatMap: (id, space) =>
         space.cells.map(cell => Flow.Message(id, cell.input))
-      Right(flow.closing(inputs, keys))
+      Right(flow.closing(inputs, keys, clock))
