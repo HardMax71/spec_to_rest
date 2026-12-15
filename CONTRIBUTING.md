@@ -1,6 +1,6 @@
 # Building the compiler
 
-Use JDK 21 and sbt. The project pins Scala 3.6.3 and sbt 1.10.7. Install a GraalVM 21 JDK with `native-image` on the path for the standalone Linux executable. Set `JAVA_HOME` to that JDK. A JVM-only development run needs no native toolchain.
+Use JDK 21 and sbt. The project pins Scala 3.6.3 and sbt 1.10.7. Install a GraalVM 21 JDK with `native-image` on the path for the standalone native executable. Set `JAVA_HOME` to that JDK. A JVM-only development run needs no native toolchain.
 
 Use the JVM only for development, compilation and verification. Distributed executables and production deployments must run without a JVM. Keep generated Scala portable and free of Java-specific APIs.
 
@@ -30,6 +30,19 @@ isabelle build -j 1 -o threads=2 -D proofs
 ```
 
 The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/installation.html) also provides the Docker image used by CI. The installed compiler does not need Isabelle.
+
+## Editor and releases
+
+After building `target/vow`, test [the language server](editor/README.md) with Node.js 20 or later.
+
+```sh
+npm ci --prefix editor --ignore-scripts
+npm --prefix editor test
+```
+
+Pull requests and pushes to `main` run on Linux x86-64. Tags matching `v[0-9]*` add Linux ARM64 and macOS on Intel and Apple Silicon using [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Every runner builds a native executable, tests generated applications, runs the editor test and checks the unpacked examples. Keep the bundled flow examples closed and terminating so CI can [check each certificate](VERIFICATION.md#check-a-specific-flow). Put failing cases and open inputs in the driver tests.
+
+The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. A feature-branch push alone publishes nothing.
 
 ## Where a change belongs
 

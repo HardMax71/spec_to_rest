@@ -6,11 +6,27 @@ Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow dif
 
 **Edition 1 is a working preview.** The compiler checks individual decisions and explores connected processes. You can run a case locally or embed a decision in your application. Your integration delivers requests to outside systems. [What the checks cover](VERIFICATION.md)
 
+## Install the compiler
+
+Use a native bundle for your operating system and processor. The release workflow targets `linux-x86_64`, `linux-arm64`, `darwin-x86_64` and `darwin-arm64`. Choose a [release](https://github.com/HardMax71/vowfox/releases) that contains both the archive and its checksum. If there is no bundle for the version you need, [build from source](CONTRIBUTING.md).
+
+For example, with the Linux x86-64 files in the current directory, verify the download before unpacking it.
+
+```sh
+shasum -a 256 -c vow-linux-x86_64.tar.gz.sha256 &&
+  mkdir vow-bundle &&
+  tar -xzf vow-linux-x86_64.tar.gz -C vow-bundle &&
+  cd vow-bundle &&
+  ./vow --help
+```
+
+The executable runs without Java. To install it for your account, run `mkdir -p "$HOME/.local/bin"` and `install -m 755 ./vow "$HOME/.local/bin/vow"`. Keep the extracted directory for the examples, proofs and optional [editor support](editor/README.md).
+
 ## Try a policy change
 
 A carrier confirms a two-place reservation a day late. This morning the desk began approving only one place at a time. Does yesterday's customer still get the agreed price?
 
-From the Linux x86-64 bundle, run the following in the extracted directory. From a source checkout, [build the compiler](CONTRIBUTING.md) and substitute `./target/vow` for `./vow`.
+Run the following in the extracted directory. From a source checkout, [build the compiler](CONTRIBUTING.md) and substitute `./target/vow` for `./vow`.
 
 ```sh
 ./vow inspect examples/freight/v2.vow
@@ -240,6 +256,7 @@ The test executable stops at the first discrepancy and shows the previous state,
 
 - [Read the language and command reference](LANGUAGE.md).
 - [Review a refund at the approval threshold](examples/refunds.vow) or [a revised manufacturing drawing](examples/manufacturing.vow).
+- [Follow a calculation](examples/packing/v2.vow) with `./vow run examples/packing/v2.vow --explain` to see why a fee passes one guard and fails another.
 - [Inspect the verification method and its limits](VERIFICATION.md).
 - [Build from source and run the test suite](CONTRIBUTING.md).
 

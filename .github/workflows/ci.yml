@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+    tags: ['v[0-9]*']
 
 permissions:
   contents: read
@@ -14,8 +15,12 @@ concurrency:
 
 jobs:
   compiler:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15","macos-15-intel"]' || '["ubuntu-24.04"]') }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,17 +38,50 @@ jobs:
           scala-cli-version: '1.13.0'
       - name: Verify the native compiler and generated test applications
         run: sbt -Dvow.native=target/vow driver/nativeImage validate
-      - run: sbt coverage test coverageAggregate
-      - run: >-
-          tar -czf target/vow-linux-x86_64.tar.gz -C target vow -C ..
-          README.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md CONTRIBUTING.md LICENSE examples proofs
-          modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt}
-          .jvmopts .scalafmt.conf .scalafix.conf
+      - name: Check exported graph certificates
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          mkdir target/certificate
+          cp proofs/Flow.thy target/certificate/
+          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate\n' > target/certificate/ROOT
+          for flow in examples/*/*.flow; do
+            ./target/vow explore "$flow" --proof > target/certificate/Vow_Certificate.thy
+            docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
+          done
+      - name: Check coverage
+        if: matrix.runner == 'ubuntu-24.04'
+        run: sbt coverage test coverageAggregate
+      - name: Check editor protocol with the native compiler
+        run: |
+          npm ci --prefix editor --ignore-scripts
+          npm --prefix editor test
+      - name: Package native compiler, sources and guides
+        id: package
         shell: bash
+        run: |
+          set -eu
+          platform=$(uname -s | tr '[:upper:]' '[:lower:]')
+          arch=$(uname -m)
+          if [[ "$arch" == aarch64 ]]; then arch=arm64; fi
+          name="vow-$platform-$arch"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          tar -czf "target/$name.tar.gz" README.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
+            CONTRIBUTING.md LICENSE examples proofs editor/{README.md,*.mjs,package*.json} \
+            modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt} \
+            .jvmopts .scalafmt.conf .scalafix.conf -C target vow
+          cd target
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+          mkdir extracted
+          tar -xzf "$name.tar.gz" -C extracted
+          cd extracted
+          env -i PATH=/nonexistent ./vow --help
+          for flow in examples/*/*.flow; do
+            env -i PATH=/nonexistent ./vow explore "$flow"
+          done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: vow-linux-x86_64
-          path: target/vow-linux-x86_64.tar.gz
+          name: ${{ steps.package.outputs.name }}
+          path: target/vow-*.tar.gz*
           if-no-files-found: error
 
   proofs:
@@ -54,3 +92,23 @@ jobs:
         with:
           persist-credentials: false
       - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [compiler, proofs]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Verify the four native bundles and publish the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          gh run download "$GITHUB_RUN_ID" --pattern 'vow-*' --dir assets
+          for platform in linux-x86_64 linux-arm64 darwin-x86_64 darwin-arm64; do
+            (cd "assets/vow-$platform" && sha256sum -c "vow-$platform.tar.gz.sha256")
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes assets/*/*.tar.gz assets/*/*.sha256
