@@ -17,8 +17,13 @@ private[vow] object ScalaJournal:
       s"          case saved: State.${state.name} => Some(saved.copy($total = quantity, $left = balance))"
     List("", "  enum Authority derives CanEqual:", s"    case $ports", "") ++ engine ++ List(
       "",
-      s"  object Journal extends JournalRules[State, Event, Request, $key, $amount, Authority]($roles):",
-      "    protected def receive(previous: Option[State], event: Event): Either[String, (State, List[Request])] =",
+      s"  object Journal extends JournalRules[State, Event, Request, $key, $amount, Authority](",
+      s"      $roles",
+      "  ):",
+      "    protected def receive(",
+      "        previous: Option[State],",
+      "        event: Event",
+      "    ): Either[String, (State, List[Request])] =",
       "      decide(previous, event) match",
       "        case Decision.Commit(next, requests) => Right(next -> requests)",
       "        case Decision.Reject(reason) => Left(reason)",

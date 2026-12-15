@@ -1,8 +1,11 @@
-import vow.generated.flows.ReceivingFlow as R
+import vow.generated.flows.CheckoutFlow as Checkout
+import vow.generated.flows.InstalmentsFlow as Instalments
 import vow.generated.flows.PrintBatchFlow as F
 import vow.generated.flows.PrintBatchFlowChecks as C
+import vow.generated.flows.ReceivingFlow as R
 
 import scala.collection.mutable
+import scala.compiletime.testing.typeChecks
 import scala.util.Try
 
 object FlowApi:
@@ -54,34 +57,65 @@ object FlowApi:
                 C.Result.Accepted
 
   private def receiving(): Unit =
-    import R.P_Inbound as I
-    val job = I.Consignment("A").get
-    def units(n: Int): I.Units =
-      I.Units(n).get
-    def id(key: String): I.Receipt =
-      I.Receipt(key).get
+    import R.Inbound as I
+    val job = R.Consignment("A").get
+    def units(n: Int): R.Units =
+      R.Units(n).get
+    def id(key: String): R.Receipt =
+      R.Receipt(key).get
     val journal    = I.Journal
-    val start      = journal.event(id("start"), 0L, I.Event.Desk_Expect(job, units(5)))
-    val count      = journal.event(id("count"), 1L, I.Event.Dock_Unload(job, units(3)))
+    val start      = journal.event(id("start"), 0L, I.Event.DeskExpect(job, units(5)))
+    val count      = journal.event(id("count"), 1L, I.Event.DockUnload(job, units(3)))
     val correction = journal.correct(id("fix"), 2L, I.Authority.Dock, id("count"), units(1))
     val entries = List(start, count, correction).foldLeft(journal.empty): (book, input) =>
-      val (updated, step) = R.post_Inbound(book, R.State(), input).toOption.get
+      val (updated, step) = R.postInbound(book, R.State(), input).toOption.get
       assert(step.requests.isEmpty && step.next == R.State())
       updated
-    val bad = journal.event(id("old"), 3L, I.Event.Dock_Finish(job, units(3)))
-    assert(R.post_Inbound(entries, R.State(), bad).isLeft)
-    val finish          = journal.event(id("done"), 3L, I.Event.Dock_Finish(job, units(4)))
-    val (updated, step) = R.post_Inbound(entries, R.State(), finish).toOption.get
+    val bad = journal.event(id("old"), 3L, I.Event.DockFinish(job, units(3)))
+    assert(R.postInbound(entries, R.State(), bad).isLeft)
+    val finish          = journal.event(id("done"), 3L, I.Event.DockFinish(job, units(4)))
+    val (updated, step) = R.postInbound(entries, R.State(), finish).toOption.get
     assert(R.finished(step.next) && updated.revision == 4L)
-    val released = R.P_Inventory.Request.Stock_Credit(
-      R.P_Inventory.Consignment("A").get,
-      R.P_Inventory.Units(5).get
-    )
-    assert(step.requests == List(R.Request.From_Inventory(released)))
-    assert(R.post_Inbound(updated, step.next, finish).isLeft)
-    assert(R.post_Inbound(entries, step.next, finish).isLeft && entries.revision == 3L)
+    val released = R.Request.StockCredit(job, units(5))
+    assert(step.requests == List(released))
+    assert(R.postInbound(updated, step.next, finish).isLeft)
+    assert(R.postInbound(entries, step.next, finish).isLeft && entries.revision == 3L)
+
+  private def checkout(): Unit =
+    assert(!typeChecks("""Checkout.Event.DeskSubmit("@Blue")"""))
+    assert(!typeChecks("""Checkout.Event.ProofPaid(Checkout.Order("@Blue").get)"""))
+    assert(!typeChecks("""Checkout.Link.ProofHeld(Checkout.Order("@Blue").get)"""))
+    val order     = Checkout.Order("@Blue").get
+    val other     = Checkout.Order("@Other").get
+    val submitted = Checkout.Event.DeskSubmit(order)
+    val start     = Checkout.decide(Checkout.State(), submitted).toOption.get
+    assert(start.requests == List(
+      Checkout.Request.WorkCharge(order),
+      Checkout.Request.WorkHold(order)
+    ))
+    assert(start.next.sale.contains(Checkout.SaleState.Waiting(order)))
+    assert(start.commitments == List(
+      Checkout.Commitment.Payment(order),
+      Checkout.Commitment.Stock(order)
+    ))
+    assert(Checkout.decide(start.next, Checkout.Event.BankPaid(other)) == Left(
+      Checkout.Failure.OutsideFlow
+    ))
+    val paid = Checkout.Event.BankPaid(order)
+    val held = Checkout.Event.DepotHeld(order)
+    List(paid -> held, held -> paid).foreach: (first, last) =>
+      val waiting = Checkout.decide(start.next, first).toOption.get
+      assert(waiting.requests.isEmpty && waiting.commitments.size == 1)
+      val dispatched = Checkout.decide(waiting.next, last).toOption.get
+      assert(dispatched.requests == List(Checkout.Request.CourierDispatch(order)))
+      assert(dispatched.commitments.isEmpty && Checkout.finished(dispatched.next))
+    val first   = Instalments.Order("@First").get
+    val deposit = Instalments.Event.DepositBillingCollect(first)
+    assert(Instalments.allows(deposit))
+    assert(!Instalments.allows(Instalments.Event.BalanceBillingCollect(first)))
 
   def main(args: Array[String]): Unit =
+    checkout()
     receiving()
     vow.generated.flows.ReceivingFlowChecks.verify()
     vow.generated.flows.CheckoutFlowMigrationChecks.verify()
@@ -96,10 +130,8 @@ object FlowApi:
     assert(C.checkHost(() => new Fixture(false)) > 0)
     val invalid = Try(C.checkHost(() => new Fixture(true)))
     assert(invalid.failed.toOption.exists(_.getMessage.contains("Expected one winner")))
-    assert(F.decide(F.State(), F.Event.To_Cover(F.P_Cover.Event.Desk_Queue)) == Left(
-      F.Failure.OutsideFlow
-    ))
-    assert(F.decide(F.State(), F.Event.To_Slot(F.P_Slot.Event.Desk_Open), 1) == Left(
+    assert(!typeChecks("F.Event.CoverDeskQueue"))
+    assert(F.decide(F.State(), F.Event.DeskOpen, 1) == Left(
       F.Failure.BudgetExhausted
     ))
     val guard = F.Resource("Limit", Int.MaxValue, 0, 1)

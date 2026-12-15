@@ -16,10 +16,8 @@ A call to `decide` takes the state of **one case** and a typed event. For exampl
 ```scala
 import vow.generated.flows.PrintBatchFlow as Batch
 
-val opening = Batch.Event.To_Slot(Batch.P_Slot.Event.Desk_Open)
-val cover = Batch.Event.To_Slot(
-  Batch.P_Slot.Event.Desk_Choose(Batch.P_Slot.Part.Cover)
-)
+val opening = Batch.Event.DeskOpen
+val cover = Batch.Event.DeskChoose(Batch.Part.Cover)
 val proposal = for
   opened <- Batch.decide(Batch.State(), opening)
   ready  <- Batch.decide(opened.next, cover)
@@ -29,6 +27,23 @@ yield ready
 This example evaluates two events in memory. In an application, commit each accepted event before using its result. The second proposal contains the next participant states, a change from zero to one unit of `Press`, and one request for the cover printer. Internal events have already run in queue order. `finished(state)` tests the declared finish states. A finished case can still have work awaiting delivery.
 
 The return type is `Either[Failure, Transition]`. A refusal leaves the current state intact. Distinguish an ordinary `Rejected` from an input outside the flow, a rejected internal message, a forbidden state or budget exhaustion. None of these authorizes a partial commit. Use `pending(state)` or `transition.commitments` to see the obligations still open.
+
+## Read the generated API
+
+Start with `Event`, `Request` and `decide`. Only inputs declared by `accept` or `offer` appear in `Event`. For a fixed offer, `allows` also checks the payload. A value can be valid for its type and still fall outside the offer. Messages between participants stay private. `Request` contains only the work the host can receive.
+
+For example, the [checkout flow](../examples/checkout/shop.vow) shares one imported `Order` across three participants. Either confirmation can arrive first. Both must match the order before the flow requests dispatch.
+
+```scala
+import vow.generated.flows.CheckoutFlow as Checkout
+
+def submit(order: Checkout.Order): Either[Checkout.Failure, Checkout.Transition] =
+  Checkout.decide(Checkout.State(), Checkout.Event.DeskSubmit(order))
+```
+
+`Checkout.Order(raw)` returns `None` for an empty identifier. This fixture only offers `@Blue`. Inspect the sale with `transition.next.sale` and match its value against `Checkout.SaleState`. When several participants use the same port, the generated case includes the participant name, as in `Batch.Event.CoverPressPrinted` and `Batch.Event.InsertPressPrinted`.
+
+**Upgrading an existing host?** Regenerate the flow, checks and any migration together. Replace participant wrappers such as `Event.To_Slot(P_Slot.Event.Desk_Open)` with `Event.DeskOpen` and `state.s_Slot` with `state.slot`. The Scala API changed. The flow digest identifies the model, so it cannot detect changes to a host codec that stores Scala class names or enum ordinals. Check those mappings before deploying.
 
 ## Commit a transition
 
@@ -52,7 +67,7 @@ scala-cli run out/PrintBatchFlow.scala out/PrintBatchFlowChecks.scala \
   --main-class vow.generated.flows.PrintBatchFlowChecks
 ```
 
-These tests compare up to 128 interpreter samples with generated Scala. They use fixed offers and up to four representatives per open port, subject to the budget. They compare refusals, next states, obligations, completion, resource use and ordered requests.
+These tests compare up to 128 interpreter samples with generated Scala. They use fixed offers and up to four representatives per open port, subject to the budget. They compare refusals, next states, obligations, completion, resource use and ordered requests. On a mismatch, the check prints the event sequence, the first field that differs and its expected and actual values.
 
 The [completion check](flows.md#choose-the-scope) runs before the compiler writes either file. A reachable deadlock, cycle or inconclusive result blocks generation. A passing build alone cannot test your transaction implementation.
 
@@ -86,7 +101,7 @@ flow Receiving {
 
 [Build the warehouse flow](../examples/receiving/stock.vow) with `vow build examples/receiving/stock.vow`. The two participants share [the same types](../examples/receiving/Warehouse/Types.v1.vow). Connect every request of a journal source to an accepted input. Journal sources take posts from the host. A flow link cannot write directly to their state.
 
-Call `ReceivingFlow.post_Inbound(book, state, post)` with a post constructed by `ReceivingFlow.P_Inbound.Journal`. On success, reserve capacity and commit the returned book, flow state and ordered work in one transaction. Refusal leaves both inputs untouched. The [compiled example](../modules/driver/src/test/resources/FlowApi.scala) exercises a correction and retries. Authenticate the author and route journal traffic through this method. Calling `decide` on a downstream event directly assumes the host already has trustworthy evidence.
+Call `ReceivingFlow.postInbound(book, state, post)` with a post constructed by `ReceivingFlow.Inbound.Journal`. On success, reserve capacity and commit the returned book, flow state and ordered work in one transaction. Refusal leaves both inputs untouched. The [compiled example](../modules/driver/src/test/resources/FlowApi.scala) exercises a correction and retries. Authenticate the author and route journal traffic through this method. Calling `decide` on a downstream event directly assumes the host already has trustworthy evidence.
 
 The compiler checks the journal process and the downstream flow separately. Its completion bound counts only downstream events. No bound applies to the number of earlier corrections. Keep the journal history with the case and use the [journal converter](journal.md) for a changed journal. The local case commands model the downstream side only.
 

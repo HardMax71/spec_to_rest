@@ -5,7 +5,7 @@ private[vow] object NativeDispatch:
     def direct: String =
       val guard =
         if tests.isEmpty then "" else tests.mkString("\n          if ", " &&\n             ", "")
-      s"      case ($route)$guard =>\n        $action"
+      s"      case ($route)$guard =>\n" + action.linesIterator.map("        " + _).mkString("\n")
 
     def width: Int =
       1 + tests.size

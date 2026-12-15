@@ -197,7 +197,15 @@ object Resolve:
           val tests = h.tests.traverse(test(_, env))
           val main  = action(h.result, env)
           val other = h.alternative.traverse(action(_, env))
-          (tests, main, other).mapN(Rule(h.input.name.at, route, _, _, _, h.expectation))
+          (tests, main, other).mapN(Rule(
+            h.input.name.at,
+            route,
+            _,
+            _,
+            _,
+            h.expectation,
+            names.map(_.text)
+          ))
 
     private def bind(names: Vector[Name], fields: Vector[Field]): Checked[Environment] =
       unique(names.toList).map: _ =>

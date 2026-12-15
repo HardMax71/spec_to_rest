@@ -2,11 +2,15 @@ package vow
 
 import vow.Flow.Message
 import vow.Flow.State
+import vow.FlowNames.call
+import vow.FlowNames.indent
+import vow.FlowNames.list
 import vow.ScalaTarget.Module
 
 import scala.collection.mutable
 
-final private[vow] class FlowChecks(flow: Flow, name: String, digest: String):
+final private[vow] class FlowChecks(api: FlowNames, name: String, digest: String):
+  private val flow  = api.flow
   private val suite = new ScalaChecks.Suite(flow.actors.values.head.plan, name)
   private val inputs = flow.offers ++ flow.open.toList.sortBy((id, s) => (id, s.name)).flatMap:
     (id, shape) =>
@@ -19,15 +23,7 @@ final private[vow] class FlowChecks(flow: Flow, name: String, digest: String):
   private val keys = flow.keys ++ Iterator.from(0).map(i => s"@Sample$i").filterNot(flow.keys.toSet)
     .take((width - flow.keys.size).max(0))
 
-  private def record(actor: String, group: String, data: Record): String =
-    val source = flow.actors(actor).plan
-    val owner  = "P_" + actor
-    new suite.Data(source, owner, "F." + owner, keys).record(group, data)
-
-  private def state(current: State): String =
-    val fields = current.toList.sortBy(_._1).map: (id, value) =>
-      s"s_$id = Some(${record(id, "State", value)})"
-    fields.mkString("F.State(", ", ", ")")
+  private val values = new FlowSamples(suite, api, "F", keys)
 
   private def example(
       before: State,
@@ -37,18 +33,27 @@ final private[vow] class FlowChecks(flow: Flow, name: String, digest: String):
   ): String =
     val step    = outcome.toOption
     val failure = outcome.left.toOption.fold("None")(e => s"""Some("${e.code}")""")
-    val id      = message.actor
-    val event   = s"F.Event.To_$id(${record(id, "Event", message.data)})"
     val result = step.fold("None"): out =>
       val resources = flow.capacities.map: c =>
         s"""F.Resource("${c.name}", ${c.size}, ${c.usage(before)}, ${c.usage(out.state)})"""
-      val work = out.outgoing.map: m =>
-        s"F.Request.From_${m.actor}(${record(m.actor, "Request", m.data)})"
-      s"Some(F.Transition(${state(out.state)}, List(${resources.mkString(", ")}), List(${work.mkString(", ")})))"
+      val work = out.outgoing.map(m => values.record(m.actor, api.requests, m.data))
+      val args = List(values.state(out.state), list(resources), list(work))
+      "Some(" + call("F.Transition", args, 58) + ")"
     val duties = step.toList.flatMap(_.state.toList.sortBy(_._1)).flatMap: (who, saved) =>
       flow.actors(who).plan.projections.flatMap(_.open(saved)).map: duty =>
-        s"F.Commitment.By_$who(${record(who, "Commitment", duty)})"
-    s"Sample(List(${prefix.reverse.mkString(", ")}), ${state(before)}, $event, $result, List(${duties.mkString(", ")}), $failure, ${step.exists(s => flow.finished(s.state))})"
+        values.record(who, api.duties, duty)
+    call(
+      "Sample",
+      List(
+        "prefix = " + list(prefix.reverse.map(_.toString)),
+        "state = " + values.state(before),
+        "event = " + values.event(message),
+        "expected = " + result,
+        "duties = " + list(duties),
+        "failure = " + failure,
+        "done = " + step.exists(s => flow.finished(s.state)).toString
+      )
+    )
 
   private def samples(budget: Int): Vector[String] =
     val start    = Map.empty[String, Record]
@@ -80,38 +85,55 @@ final private[vow] class FlowChecks(flow: Flow, name: String, digest: String):
   def emit(budget: Int): Module =
     val data = samples(budget)
     val batches = data.grouped(12).zipWithIndex.map: (batch, index) =>
-      s"  private def batch$index: Vector[Sample] =\n    Vector(\n      " + batch.mkString(
-        ",\n      "
-      ) + "\n    )"
+      s"  private def batch$index: Vector[Sample] =\n" + indent(call("Vector", batch), 4)
     .toVector
-    val rows   = ("Vector.empty[Sample]" +: batches.indices.map(i => s"batch$i")).mkString(" ++ ")
+    val rows =
+      ("Vector.empty[Sample]" +: batches.indices.map(i => s"batch$i")).mkString(" ++\n      ")
     val checks = name + "Checks"
     val program = s"""package vow.generated.flows
       |
       |object $checks:
       |  import _root_.vow.generated.flows.$name as F
       |
-      |  private final case class Sample(prefix: List[Int], state: F.State, event: F.Event,
-      |      expected: Option[F.Transition], duties: List[F.Commitment], failure: Option[String], done: Boolean)
+      |  final private case class Sample(
+      |      prefix: List[Int],
+      |      state: F.State,
+      |      event: F.Event,
+      |      expected: Option[F.Transition],
+      |      duties: List[F.Commitment],
+      |      failure: Option[String],
+      |      done: Boolean
+      |  )
       |
       |${suite.constants}
       |
       |${batches.mkString("\n\n")}
       |
-      |  private lazy val samples = $rows
+      |  private lazy val samples =
+      |    $rows
       |
       |  def main(args: Array[String]): Unit =
       |    verify()
       |    println("OK $name | ${data.size} transition samples | host not exercised")
       |
       |  def verify(): Unit =
-      |    if F.model != "$digest" then sys.error("Rebuild the flow and its checks together")
+      |    if F.model != "$digest" then
+      |      sys.error("Rebuild the flow and its checks together")
       |    if samples.isEmpty then sys.error("No transition samples. Increase the analysis budget.")
-      |    samples.foreach: sample =>
+      |    samples.zipWithIndex.foreach: (sample, index) =>
       |      val result = F.decide(sample.state, sample.event, $budget)
-      |      if result.toOption != sample.expected || result.toOption.toList.flatMap(_.commitments) != sample.duties ||
-      |          result.left.toOption.map(_.code) != sample.failure || result.exists(t => F.finished(t.next)) != sample.done then
-      |        sys.error(s"Unexpected transition for $${sample.state} / $${sample.event}: $$result")
+      |      def check[A](field: String, expected: A, actual: A)(using CanEqual[A, A]): Unit =
+      |        if expected != actual then
+      |          val trace = sample.prefix.map(i => samples(i).event) :+ sample.event
+      |          val path = trace.mkString(" -> ")
+      |          sys.error(s"Sample $${index + 1} ($$path) | $$field expected $$expected, got $$actual")
+      |      val change = result.toOption
+      |      check("failure", sample.failure, result.left.toOption.map(_.code))
+      |      check("state", sample.expected.map(_.next), change.map(_.next))
+      |      check("resources", sample.expected.map(_.resources), change.map(_.resources))
+      |      check("requests", sample.expected.map(_.requests), change.map(_.requests))
+      |      check("commitments", sample.duties, change.toList.flatMap(_.commitments))
+      |      check("finished", sample.done, change.exists(t => F.finished(t.next)))
       |
       |$hostChecks
       |""".stripMargin

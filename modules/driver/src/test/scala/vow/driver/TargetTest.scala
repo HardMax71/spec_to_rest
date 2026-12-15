@@ -383,6 +383,71 @@ class TargetTest extends CatsEffectSuite:
             val failure = onJvm(folder, s"vow.generated.Test.Order.$suite", expectFailure = true)
             assert(failure.contains("Decision source changed"), failure)
 
+  test("flow aliases keep local keys distinct and disambiguate normalized port names"):
+    Samples.scratch.use: folder =>
+      val process = """edition 1 module Test.Job version 1
+                      |key Order
+                      |source A = BC(input: Order)
+                      |source AB = C(input: Order)
+                      |source Manual = Stop
+                      |process Job by Order {
+                      |  state Active(input: Order) | Done(isDone: Order)
+                      |  start A.BC(input) -> Active(input)
+                      |  in Active(input) {
+                      |    on AB.C(input as ref) when input == ref -> Done(isDone = ref)
+                      |    on Manual.Stop -> Done(isDone = input)
+                      |  }
+                      |  otherwise reject No
+                      |}""".stripMargin
+      val flow = """edition 1 flow Aliases {
+                   |  use Job as Class, Other finish Done
+                   |  offer Class.A.BC(input = @First)
+                   |  offer Class.AB.C(input = @First)
+                   |  offer Other.A.BC(input = @Last)
+                   |  offer Other.AB.C(input = @Last)
+                   |}""".stripMargin
+      for
+        path <- IO.blocking:
+                  val _ = Files.writeString(folder.resolve("Job.vow"), process)
+                  Files.writeString(folder.resolve("flow.vow"), flow)
+        built <- Main.execute(List("build", path.toString, "--out", folder.toString))
+        _ <- IO.blocking:
+               assertEquals(built.status, 0, built)
+               val output = folder.resolve("AliasesFlow.scala")
+               val code   = Files.readString(output)
+               assert(code.contains("opaque type ClassOrder"))
+               assert(code.contains("opaque type OtherOrder"))
+               assert(!code.contains("ManualStop"))
+               val checks = folder.resolve("AliasesFlowChecks.scala")
+               compile(List(output.toString, checks.toString), folder)
+               val result = onJvm(folder, "vow.generated.flows.AliasesFlowChecks")
+               assert(result.contains("transition samples"), result)
+      yield ()
+
+  test("flow checks identify a changed outgoing request and the input trace"):
+    Samples.scratch.use: folder =>
+      Main.execute(List("build", "examples/checkout/shop.vow", "--out", folder.toString)).flatMap:
+        built =>
+          IO.blocking:
+            assertEquals(built.status, 0, built)
+            val file   = folder.resolve("CheckoutFlow.scala")
+            val checks = folder.resolve("CheckoutFlowChecks.scala")
+            val code   = Files.readString(file)
+            List(code, Files.readString(checks)).foreach: source =>
+              assert(source.linesIterator.forall(_.length <= 100))
+            assertEquals(code.linesIterator.count(_.contains("opaque type Order ")), 1)
+            assert(code.contains("private enum Link"))
+            assert(!code.contains("fromOrdinal"))
+            val broken = code.replace("Request.WorkHold(", "Request.WorkCharge(")
+            assertNotEquals(code, broken)
+            val _ = Files.writeString(file, broken)
+            compile(List(file.toString, checks.toString), folder)
+            val message =
+              onJvm(folder, "vow.generated.flows.CheckoutFlowChecks", expectFailure = true)
+            List("DeskSubmit(@Blue)", "requests expected", "WorkHold", "WorkCharge").foreach:
+              part =>
+                assert(message.contains(part), message)
+
   private def flowUpgrades(folder: Path): IO[List[String]] =
     List(
       "checkout/shop"     -> "checkout/record",
@@ -434,4 +499,7 @@ class TargetTest extends CatsEffectSuite:
           val migrations = sources.getOrElse(Parser.Kind.Migration, Nil)
           val fixtures   = latest(corpus, folder, migrations, specs)
           val files      = fixtures.flatMap(generate(_, folder, selector = true))
+          generated.foreach: file =>
+            Files.readString(Path.of(file)).linesIterator.zipWithIndex.foreach: (line, index) =>
+              assert(line.length <= 100, s"$file:${index + 1} exceeds 100 columns: $line")
           checkCallers(testApps(folder, demos, fixtures) ++ files ++ generated, folder)
