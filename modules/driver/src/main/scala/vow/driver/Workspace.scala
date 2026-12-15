@@ -22,10 +22,10 @@ private[driver] object Workspace:
     case Load(parent: Input, ref: Source.Import)
     case Finish(input: Input, library: Source.Library)
 
-  def open(path: String): Workspace =
+  def open(path: String, buffer: Option[String] = None): Workspace =
     val file  = Path.of(path)
     val root  = file.toAbsolutePath.getParent.toRealPath()
-    val input = Input(path, Files.readString(file))
+    val input = Input(path, buffer.getOrElse(Files.readString(file)))
     val lock  = file.resolveSibling(file.getFileName.toString + ".lock")
     val resolved = Parser.parse(input.text).leftMap(input.failure).flatMap: source =>
       for

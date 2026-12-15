@@ -44,9 +44,14 @@ private[driver] object FlowFile:
         pins    = pairs.map((id, checked) => id + " " + checked.plan.digest)
       yield FlowFile(linked, Parser.digest((Parser.digest(source.text) :: pins).mkString("\n")))
 
-  def explore(path: String, budget: Int): IO[Response] =
+  def explore(path: String, budget: Int, proof: Boolean = false): IO[Response] =
     open(path, budget).map:
       case Left(problem) => problem
+      case Right(file) if proof && file.flow.open.nonEmpty =>
+        Response(
+          3,
+          "V408 Cannot certify sampled inputs. Replace accept with a closed set of offers."
+        )
       case Right(file) =>
-        val result = Explore(file.flow, budget)
+        val result = Explore(file.flow, budget, Option.when(proof)(file.digest))
         Response(result.status, result.text)

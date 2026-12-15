@@ -94,4 +94,4 @@ NAME: [A-Z][A-Za-z0-9]*;
 LOCAL: [a-z][A-Za-z0-9]*;
 NAT: '0' | [1-9][0-9]*;
 SPACE: [ \t\r\n]+ -> skip;
-COMMENT: '//' ~[\r\n]* -> skip;
+COMMENT: '//' ~[\r\n]* -> channel(HIDDEN);

@@ -11,7 +11,7 @@ private[vow] object Explore:
   final case class Report(status: Int, text: String)
   private type Edges = mutable.LinkedHashMap[State, List[(Message, State)]]
 
-  def apply(flow: Flow, budget: Int): Report = boundary:
+  def apply(flow: Flow, budget: Int, proof: Option[String]): Report = boundary:
     val empty = Map.empty[String, Record]
     val paths = mutable.Map(empty -> List.empty[Message])
     val work  = mutable.Queue(empty)
@@ -60,7 +60,11 @@ private[vow] object Explore:
         val solved = ranks(edges)
         solved.get(empty) match
           case Some(bound) =>
-            Report(0, s"TERMINATES | $summary | at most $bound accepted external events$unused")
+            val text =
+              proof.fold(s"TERMINATES | $summary | at most $bound accepted external events$unused"):
+                digest =>
+                  certificate(flow, edges, solved, bound, digest)
+            Report(0, text)
           case None =>
             val seen = mutable.LinkedHashMap.empty[State, Message]
             @scala.annotation.tailrec
@@ -76,6 +80,43 @@ private[vow] object Explore:
               1,
               s"V407 POSSIBLE LIVELOCK | $summary\n${witness(loop)}\nRepeat: $repeat$unused"
             )
+
+  private def certificate(
+      flow: Flow,
+      edges: Edges,
+      rank: Map[State, Int],
+      bound: Int,
+      digest: String
+  ): String =
+    val ids = edges.keysIterator.zipWithIndex.toMap
+    val rows = edges.iterator.map: (state, steps) =>
+      val done       = if flow.finished(state) then "True" else "False"
+      val successors = steps.map((_, dest) => ids(dest)).mkString("[", ", ", "]")
+      s"(${rank(state)}, $done, $successors)"
+    val table = rows.mkString("[", ",\n     ", "]")
+    raw"""theory Vow_Certificate
+      |  imports Flow
+      |begin
+      |
+      |definition flow_sha256 :: string where "flow_sha256 = ''$digest''"
+      |definition reachable :: flow_table where
+      |  "reachable =
+      |    $table"
+      |
+      |lemma certified: "table_ok reachable"
+      |  by (simp add: reachable_def table_ok_def)
+      |
+      |theorem no_infinite_path:
+      |  "\<not> (\<forall>n::nat. graph_step reachable (f n) (f (Suc n)))"
+      |  by (rule graph_finite[OF certified])
+      |
+      |theorem completion:
+      |  assumes "run_steps (graph_step reachable) 0 n y"
+      |    and "\<not> (\<exists>j. graph_step reachable y j)"
+      |  shows "graph_final reachable y \<and> n \<le> $bound"
+      |  using graph_completion[OF certified assms] by (simp add: reachable_def)
+      |
+      |end""".stripMargin
 
   private def ranks(edges: Edges): Map[State, Int] =
     val parents = mutable.Map.empty[State, List[State]].withDefaultValue(Nil)

@@ -24,22 +24,37 @@ object Main extends IOApp:
         Opts.subcommand("lock", "Pin the current local library versions and source hashes.") {
           source.map(Driver.lock)
         }
+      val stdin = Opts.flag("stdin", "Read the main file contents from standard input.").orFalse
+      val fmt = Opts.subcommand("fmt", "Format source on standard output and preserve comments.") {
+        (source, Opts.flag("check", "Fail if the file would change.").orFalse, stdin).mapN(
+          Driver.format
+        )
+      }
       val inspect =
         Opts.subcommand("inspect", "Show types, routes and the source hash without verification.") {
-          source.map(Driver.inspect)
+          (source, stdin).mapN(Driver.inspect)
         }
       val replay = Opts.subcommand(
         "run",
         "Simulate named examples or a local history without sending requests."
       ) {
-        (source, Opts.argument[String]("events.trace").orNone, budget).mapN(Driver.run)
+        (
+          source,
+          Opts.argument[String]("events.trace").orNone,
+          budget,
+          Opts.flag("explain", "Explain each candidate handler during ordinary event replay.").orFalse
+        ).mapN(Driver.run)
       }
       val check = Opts.subcommand("check", "Check a process and its expectations.") {
-        (source, budget).mapN(Driver.check)
+        (source, budget, stdin).mapN(Driver.check)
       }
       val explore =
         Opts.subcommand("explore", "Check completion, blocked cases and cycles for a flow.") {
-          (Opts.argument[String]("file.flow"), budget).mapN(FlowFile.explore)
+          (
+            Opts.argument[String]("file.flow"),
+            budget,
+            Opts.flag("proof", "Emit an Isabelle theory for a terminating closed graph.").orFalse
+          ).mapN(FlowFile.explore)
         }
       val old     = Opts.argument[String]("old.vow")
       val current = Opts.argument[String]("new.vow")
@@ -61,7 +76,7 @@ object Main extends IOApp:
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
-      Commands.cases(budget).orElse(explore).orElse(lock).orElse(inspect).orElse(check).orElse(
+      fmt.orElse(Commands.cases(budget)).orElse(explore).orElse(lock).orElse(inspect).orElse(check).orElse(
         replay
       ).orElse(diff).orElse(build).orElse(tests)
         .orElse(migrate)
@@ -76,6 +91,7 @@ object Main extends IOApp:
 
   def run(args: List[String]): IO[ExitCode] =
     execute(args).flatMap: response =>
-      val write = if response.status == 0 then IO.println(response.ascii)
+      val write = if response.status == 0 then
+        IO.println(if args.headOption.contains("fmt") then response.text else response.ascii)
       else IO.blocking(System.err.println(response.ascii))
       write.as(ExitCode(response.status))

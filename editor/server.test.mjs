@@ -1,0 +1,67 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { readFile } from "node:fs/promises"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node"
+
+test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, async t => {
+  const file = new URL("../examples/checkout/Sale.vow", import.meta.url)
+  const uri = file.href
+  const source = await readFile(file, "utf8")
+  const child = spawn(process.execPath, [fileURLToPath(new URL("server.mjs", import.meta.url))], {
+    stdio: ["pipe", "pipe", "inherit"],
+    env: { ...process.env, VOW_BIN: process.env.VOW_BIN || fileURLToPath(new URL("../target/vow", import.meta.url)) }
+  })
+  const client = createMessageConnection(new StreamMessageReader(child.stdout), new StreamMessageWriter(child.stdin))
+  t.after(() => {
+    client.dispose()
+    child.kill()
+  })
+  client.listen()
+  await client.sendRequest("initialize", { processId: process.pid, rootUri: null, capabilities: {} })
+  await client.sendNotification("initialized", {})
+  function next(version) {
+    return new Promise(resolve => {
+      const listener = client.onNotification("textDocument/publishDiagnostics", data => {
+        if (data.version === version) {
+          listener.dispose()
+          resolve(data.diagnostics)
+        }
+      })
+    })
+  }
+  const first = next(1)
+  await client.sendNotification("textDocument/didOpen", {
+    textDocument: { uri, version: 1, languageId: "vow", text: source.replace("order: Order", "order: Unknown") }
+  })
+  const [problem] = await first
+  assert.equal(problem.code, "V104", problem.message)
+  assert.equal(problem.range.start.line, 4)
+  const second = next(2)
+  await client.sendNotification("textDocument/didChange", {
+    textDocument: { uri, version: 2 },
+    contentChanges: [{ text: source.replace("order: Order", "order:Order") }]
+  })
+  assert.deepEqual(await second, [])
+  const textDocument = { uri }
+  const position = { line: 4, character: 28 }
+  const hover = await client.sendRequest("textDocument/hover", { textDocument, position })
+  assert.match(hover.contents.value, /Order/)
+  const choices = await client.sendRequest("textDocument/completion", { textDocument, position })
+  assert(choices.some(item => item.label === "Desk.Submit"))
+  const edits = await client.sendRequest("textDocument/formatting", { textDocument, options: { insertSpaces: true, tabSize: 2 } })
+  assert(edits[0].newText.includes("Submit(order: Order)"))
+  const incomplete = source.replace("start Desk.Submit", "start Desk.")
+  await client.sendNotification("textDocument/didChange", {
+    textDocument: { uri, version: 3 }, contentChanges: [{ text: incomplete }]
+  })
+  const partial = { textDocument, position: { line: 12, character: "  start Desk.".length } }
+  const matches = await client.sendRequest("textDocument/completion", partial)
+  assert.deepEqual(matches.map(item => item.label), ["Submit"])
+  assert.match(matches[0].detail, /Previous declarations/)
+  assert.equal(await client.sendRequest("textDocument/hover", partial), null)
+  assert.equal(await readFile(file, "utf8"), source)
+  await client.sendRequest("shutdown")
+  await client.sendNotification("exit")
+})

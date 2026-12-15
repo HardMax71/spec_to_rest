@@ -46,7 +46,7 @@ object Scenario:
   final private[vow] case class Step(at: Name, input: Record, expected: Option[Outcome])
   final private[vow] case class Decision(cell: Cell, outcome: Outcome)
   final private[vow] case class Run(label: String, keys: Vector[String], decisions: List[Decision]):
-    def render(plan: Plan): String =
+    def render(plan: Plan, explain: Boolean): String =
       val lines = decisions.zipWithIndex.map: (step, index) =>
         val input  = step.cell.render(plan.schema, keys)
         val result = step.outcome.render(plan.schema, keys)
@@ -58,7 +58,8 @@ object Scenario:
           val open =
             plan.projections.flatMap(d => saved.flatMap(d.open)).map(_.render(plan.schema, keys))
           " | pending " + (if open.isEmpty then "none" else open.mkString(", "))
-        s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties"
+        val detail = if explain then step.cell.explain(plan) else ""
+        s"  ${index + 1}. $input -> $result | ${step.cell.reason(plan)}$duties$detail"
       (label :: lines).mkString("\n")
 
   final private[vow] class Reader(
@@ -171,7 +172,8 @@ object Scenario:
   def run(
       checked: Verify.Checked,
       trace: Option[Source.Trace],
-      budget: Int
+      budget: Int,
+      explain: Boolean = false
   ): Either[List[Problem], String] =
     val plan = checked.plan
     val runs = trace match
@@ -195,4 +197,5 @@ object Scenario:
       runs.map: (completed, journals) =>
         val header =
           s"SIMULATED | ${plan.module.text}.${plan.process} v${plan.version} | no requests sent"
-        (header :: (completed.map(_.render(plan)) ++ journals.map(_.render(plan)))).mkString("\n")
+        (header :: (completed.map(_.render(plan, explain)) ++ journals.map(_.render(plan))))
+          .mkString("\n")

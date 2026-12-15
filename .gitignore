@@ -20,6 +20,9 @@ dist/
 build/
 out/
 
+# Editor tooling
+editor/node_modules/
+
 # Generated website files in older checkouts
 docs/node_modules/
 docs/.next/

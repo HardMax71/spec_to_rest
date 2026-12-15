@@ -11,6 +11,7 @@ import vow.ScalaChecks
 import vow.ScalaTarget
 import vow.Scenario
 import vow.Verify
+import vow.syntax.Format
 import vow.syntax.Parser
 
 import java.nio.charset.StandardCharsets
@@ -39,14 +40,26 @@ object Driver:
         List(reason, s"  $code", s"  $marker^", p.hint).filter(_.nonEmpty).mkString("\n")
       Response(status, details.mkString("\n\n"))
 
+  private def buffer(stdin: Boolean): IO[Option[String]] =
+    IO.blocking(Option.when(stdin)(new String(System.in.readAllBytes(), StandardCharsets.UTF_8)))
+
   private def open(path: String): IO[Workspace] =
     IO.blocking(Workspace.open(path))
+
+  def format(path: String, checkOnly: Boolean, stdin: Boolean): IO[Response] =
+    buffer(stdin).flatMap: content =>
+      content.fold(read(path))(text => IO.pure(Input(path, text))).map: input =>
+        Format(path, input.text) match
+          case Left(problems)                           => input.failure(problems)
+          case Right(text) if !checkOnly                => Response(0, text)
+          case Right(text) if text + "\n" == input.text => Response(0, s"OK $path")
+          case Right(_)                                 => Response(1, s"$path:1:1: V502 Formatting differs. Run vow fmt $path.")
 
   private def read(path: String): IO[Input] =
     IO.blocking(Input(path, Files.readString(Path.of(path), StandardCharsets.UTF_8)))
 
-  def inspect(path: String): IO[Response] =
-    open(path).map: workspace =>
+  def inspect(path: String, stdin: Boolean = false): IO[Response] =
+    buffer(stdin).flatMap(data => IO.blocking(Workspace.open(path, data))).map: workspace =>
       workspace.resolved.fold(
         identity,
         linked =>
@@ -70,21 +83,26 @@ object Driver:
             linked.plan.dependencies.map(_.render)
           )
 
-  def run(path: String, events: Option[String], budget: Int): IO[Response] =
+  def run(
+      path: String,
+      events: Option[String],
+      budget: Int,
+      explain: Boolean = false
+  ): IO[Response] =
     (open(path), events.traverse(read)).parMapN: (input, file) =>
       val result =
         for
           verified <- input.checked(budget)
           _        <- Either.cond(verified.proved, (), input.failure(verified.unresolved))
           trace    <- file.traverse(f => Parser.events(f.text).leftMap(f.failure))
-          log <- Scenario.run(verified, trace, budget).leftMap(problems =>
+          log <- Scenario.run(verified, trace, budget, explain).leftMap(problems =>
                    file.fold(input.failure(problems))(_.failure(problems))
                  )
         yield Response(0, log)
       result.merge
 
-  def check(path: String, budget: Int): IO[Response] =
-    open(path).map: input =>
+  def check(path: String, budget: Int, stdin: Boolean = false): IO[Response] =
+    buffer(stdin).flatMap(data => IO.blocking(Workspace.open(path, data))).map: input =>
       input.checked(budget).fold(
         identity,
         checked =>

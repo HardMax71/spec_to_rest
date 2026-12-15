@@ -283,7 +283,7 @@ Manager.Approve -> Requested emit Refunds.Pay(amount = 5000)
 Manager.Approve -> reject OutOfOrder
 ```
 
-The output shows the prior state, event, result and handler line. `else` points to the handler whose guard failed. `otherwise` means no handler selected an answer. The compiler never delivers the requests or persists state. External histories only affect that run. Use the same process revision as the saved data.
+The output shows the prior state, event, result and handler line. `else` points to the handler whose guard failed. `otherwise` means no handler selected an answer. `vow run` keeps the replay in memory and never delivers requests. Add `--explain` to an ordinary event replay to see each tested guard and the source line for the result. Journal histories show their recorded outcomes. Use the same process revision as the saved data.
 
 ## Connected processes
 
@@ -293,16 +293,23 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 
 | Command | Behavior |
 | --- | --- |
+| `vow fmt file.vow [--check]` | Print formatted source. With `--check`, report any difference and exit with status 1. Neither mode edits the file. |
 | `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, journal policy, expectations and default coverage without enumerating inputs. |
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
-| `vow run file.vow [events.trace]` | Verify the process, then show its named examples or simulate an external history in memory. |
+| `vow explore file.flow [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a closed graph. |
+| `vow upgrade old.flow new.flow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
+| `vow run file.vow [events.trace] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
 | `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
 | `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
 | `vow build file.vow [-o directory]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. |
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
 | `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
+
+`fmt`, `check` and `inspect` accept `--stdin`. Supply the original path as well. The path determines the syntax and where to find local libraries and locks. The [editor](editor/README.md) uses this interface for unsaved changes.
+
+`fmt` also accepts `.trace`, `.vowlib`, `.migration` and `.flow`. It preserves comments, including non-ASCII text, and checks that the tokens still match. Run it before locking a library or starting a durable case. Even a whitespace change affects a pinned hash.
 
 Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples and journal histories share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 

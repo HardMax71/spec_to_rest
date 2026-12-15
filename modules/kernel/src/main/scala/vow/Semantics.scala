@@ -61,6 +61,35 @@ final private[vow] class Cell(val route: Route, val values: Vector[Scalar]):
   def decide(plan: Plan): Outcome =
     selection(plan).fold[Outcome](Outcome.Reject(plan.fallback))(pair => outcome(pair._2))
 
+  def explain(plan: Plan): String =
+    val rules = plan.rulesFor(route).filterNot(_.expectation)
+    if rules.isEmpty then "\n     No handler for this state and event."
+    else
+      def label(atom: Atom): String =
+        atom match
+          case Atom.Slot(index) =>
+            val prefix = if index < route.state.fold(0)(_.fields.length) then "state" else "event"
+            prefix + "." + route.fields(index).name
+          case Atom.Member(_, value) => value
+          case Atom.Items(_, data)   => data.mkString("[", ",", "]")
+          case Atom.Number(n)        => n.toString
+          case _                     => "expression"
+      rules.map: rule =>
+        val guards = rule.tests.map: t =>
+          val kind = List(t.left, t.right).collectFirst { case Atom.Slot(i) =>
+            plan.schema.domains(route.fields(i).kind)
+          }
+          def display(a: Atom): String =
+            a match
+              case Atom.Number(n) => kind.fold(n.toString)(Numbers.show(_, n))
+              case _              => label(a)
+          s"${display(t.left)} ${t.op.symbol} ${display(t.right)} = ${t.matches(values)}"
+        val matched = if matches(rule) then "matched"
+        else if rule.alternative.nonEmpty then "else" else "skipped"
+        val detail = if guards.isEmpty then "unconditional" else guards.mkString(", ")
+        s"\n     line ${rule.at.line} | $matched | $detail"
+      .mkString
+
   def reason(plan: Plan): String =
     selection(plan) match
       case None => s"otherwise line ${plan.fallbackAt.line}"

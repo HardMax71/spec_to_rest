@@ -63,18 +63,20 @@ Call the executable with argument arrays. Treat case files as private data. Neve
 3. After a temporary failure, call `defer` with the request ID and `--due` time. Run `ack` only after delivery. Repeated acknowledgements are safe.
 4. Authenticate the sender in your adapter. Submit a typed response using `post` with a stable alphanumeric ID and the expected revision. Only accepted inputs advance the revision. Repeating an accepted input with its original revision returns `DUPLICATE`. A changed input under that ID fails. After `StaleRevision`, reload and decide if the event still applies.
 
-Use `schedule` to persist a future event and `tick` to attempt the earliest due timer. For example, on a fresh checkout after submission, these commands simulate a scheduled input.
+Use `schedule` to persist a future event and `tick` to attempt the earliest due timer. Suppose a depot receipt is already in hand and a worker needs to queue it for processing. Try this in a separate case. The timestamp `0` makes the event immediately eligible.
 
 ```sh
-./vow schedule "$flow" "$order" --id reminder --due 0 'Stock.Depot.Held(order=@Blue)'
-./vow tick "$flow" "$order"
+demo=$(mktemp -d)/demo.log
+./vow post "$flow" "$demo" --id submit --at 0 'Sale.Desk.Submit(order=@Blue)'
+./vow schedule "$flow" "$demo" --id stock --due 0 'Stock.Depot.Held(order=@Blue)'
+./vow tick "$flow" "$demo"
 ```
 
 Only schedule a receipt if you already have trusted evidence. A timer alone cannot establish that the depot held stock. For business deadlines, schedule a clock event in a process with a [deadline](LANGUAGE.md#time-and-evidence). A worker must invoke `tick`. A due event can be rejected by the current state. The runtime records that attempt once without advancing the case revision.
 
 ## Change the participants in a live case
 
-The [revised checkout](examples/checkout/record.flow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). The public inputs and delivery requests stay the same. With the case from the previous section, run the following commands while its workers are paused.
+The [revised checkout](examples/checkout/record.flow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). The public inputs and delivery requests stay the same. With the completed `$order` case from [Restart a case](#restart-a-case), run the following commands while its workers are paused.
 
 ```sh
 new=examples/checkout/record.flow
@@ -97,6 +99,6 @@ Every invocation replays the log and checks the flow and source hashes plus a ch
 
 ## Reading exploration results
 
-`V403` means the analysis ran out of budget. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. An unreachable state is relative to the offered inputs and settled configurations.
+`V403` means the analysis ran out of budget. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means an `accept` clause prevents exporting a [closed graph certificate](VERIFICATION.md#check-a-specific-flow). An unreachable state is relative to the offered inputs and settled configurations.
 
 The bound counts accepted external events. The analysis assumes an enabled step is taken while one exists. Rejections, elapsed time, timer delivery, acknowledgements and network behavior are outside that bound. Read [the verification notes](VERIFICATION.md#flows) before extending it to a real deployment.

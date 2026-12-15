@@ -24,14 +24,15 @@ class FlowTest extends CatsEffectSuite:
   private def inspect(
       body: String,
       model: String = worker,
-      limit: Int = Verify.DefaultBudget
+      limit: Int = Verify.DefaultBudget,
+      proof: Boolean = false
   ): IO[Response] =
     Samples.scratch.use: dir =>
       val source = dir.resolve("sample.flow")
       IO.blocking:
         val _ = Files.writeString(dir.resolve("One.vow"), model)
         val _ = Files.writeString(source, s"edition 1 flow Test { use One finish Closed $body }")
-      *> FlowFile.explore(source.toString, limit)
+      *> FlowFile.explore(source.toString, limit, proof)
 
   test("explore both interleavings of stock and payment receipts"):
     Main.execute(List("explore", checkout)).map: result =>
@@ -58,6 +59,22 @@ class FlowTest extends CatsEffectSuite:
       inspect(body).map: response =>
         assertEquals(response.status, status, response)
         assert(response.text.contains(expected), response)
+
+  test("export the reachable graph with a concrete bound and digest"):
+    Main.execute(List("explore", checkout, "--proof")).map: result =>
+      assertEquals(result.status, 0)
+      assert(result.text.startsWith("theory Vow_Certificate"))
+      assert(result.text.contains("(3, False, [1])"))
+      assert(result.text.contains("(2, False, [2, 3])"))
+      assert(result.text.contains("(0, True, [])"))
+      assert(result.text.contains(raw"n \<le> 3"))
+      assert(result.text.matches("(?s).*flow_sha256 = ''[a-f0-9]{64}''.*"))
+
+  test("refuse a certificate for open inputs"):
+    inspect("accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done", proof = true).map:
+      result =>
+        assertEquals(result.status, 3)
+        assert(result.text.startsWith("V408"))
 
   private lazy val sending = worker.replace("process Job", "sink Next = Try\nprocess Job")
     .replace("start Desk.Start -> Open", "start Desk.Start -> Open emit Next.Try")

@@ -152,6 +152,25 @@ Completed configurations get rank zero. A predecessor gets one plus the maximum 
 
 [Flow.thy](proofs/Flow.thy) proves that a decreasing natural rank bounds every path and precludes an infinite execution. Together with progress, it implies maximal runs end in a finish state. A separate lemma describes rollback when a suffix of a batch fails. These results assume the stated transition relation and rank conditions. They do not prove the graph construction, filesystem or adapter implementation. [Flow scope and runtime assumptions](FLOWS.md#reading-exploration-results)
 
+### Check a specific flow
+
+A claim such as "at most three accepted events" depends on every reachable configuration. Ask the compiler to export the graph and its ranks, then check them with Isabelle2025-2. Run this from an extracted bundle. Use `./target/vow` in a source checkout.
+
+```sh
+set -e
+check=$(mktemp -d)
+cp proofs/Flow.thy "$check/"
+printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate\n' > "$check/ROOT"
+./vow explore examples/checkout/shop.flow --proof > "$check/Vow_Certificate.thy"
+isabelle build -j 1 -o threads=2 -D "$check"
+```
+
+The first row describes a fresh case. Each row gives the rank, the finish flag and a list of zero-based successor indices. Isabelle checks that successors exist, every edge lowers the rank and exactly the finished rows have no successors. The resulting theorems rule out infinite paths in this table and bound every maximal path from row zero. In the example, changing the first rank from 3 to 1 makes the proof fail.
+
+The source digest identifies the flow and its participants. Regenerate the theory from the sources under review and compare the files before relying on a saved certificate. Isabelle reasons about the exported table. It cannot detect an omitted source transition or authenticate the digest. The certificate excludes elapsed time, rejected inputs and the behavior of outside systems.
+
+Only successful closed explorations emit theories. A flow that admits other payloads with `accept` gets `V408` and status 3. Large graphs can take substantially longer to check in Isabelle than to explore.
+
 ## Evidence and limits
 
 - [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. The lemmas `choice_rows_exact`, `choice_rows_size` and `choice_widening` establish that the product contains exactly the well-typed rows, its size is the product of the lengths, and extending each set of names retains all old rows. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.
@@ -159,4 +178,4 @@ Completed configurations get rank zero. A predecessor gets one plus the maximum 
 - [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering.
 - [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) compiles generated modules and checks the public Scala API. CI runs the same test applications on the JVM and with Scala Native, checking both outputs against the same expected results.
 
-The proofs cover mathematical lemmas. The connection to the Scala implementation is supported by tests. There is no end-to-end compiler correctness theorem. A checked build certifies the declared local rules within this edition's semantics. The host still controls identity, transaction boundaries, delivery, authorization, retries and recovery.
+The proofs cover mathematical lemmas. The connection to the Scala implementation is supported by tests. There is no end-to-end compiler correctness theorem. A checked build certifies the declared local rules within this edition's semantics. When embedding a generated decision, the host controls identity, transaction boundaries, delivery, authorization, retries and recovery. The [local case runtime](FLOWS.md#what-survives-failure) handles storage and pending work for one case.
