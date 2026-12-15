@@ -66,7 +66,9 @@ A change to the grammar needs a positive example and a failing one with a useful
 The website uses the same guides and examples as the native bundles. In a clean checkout, build the local site with Python 3 and MkDocs Material. The archive command reads the current commit. To preview unpublished edits, copy the changed files into the same places under `target/guide` before building.
 
 ```sh
-python3 -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1'
+python3 -m venv target/docs-env
+. target/docs-env/bin/activate
+python -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1' 'pymdown-extensions==14.0' 'Pygments==2.21.0'
 mkdir -p target/guide
 git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
   editor/README.md examples proofs modules/arch/src modules/driver/src modules/kernel/src modules/syntax/src |

@@ -17,6 +17,8 @@ concurrency:
 
 jobs:
   compiler:
+    env:
+      COURSIER_REPOSITORIES: 'central|https://repo.maven.apache.org/maven2'
     strategy:
       fail-fast: false
       matrix:
@@ -207,7 +209,9 @@ jobs:
           persist-credentials: false
       - name: Build searchable documentation from the release sources
         run: |
-          python3 -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1'
+          python3 -m venv target/docs-env
+          source target/docs-env/bin/activate
+          python -m pip install 'mkdocs==1.6.1' 'mkdocs-material==9.7.1' 'pymdown-extensions==14.0' 'Pygments==2.21.0'
           mkdir -p target/guide
           git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
             editor/README.md examples proofs modules/{arch,driver,kernel,syntax}/src | tar -xf - -C target/guide
