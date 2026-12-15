@@ -40,7 +40,7 @@ class TimelineTest extends CatsEffectSuite:
       val _ = Files.writeString(folder.resolve("Task.vow"), model)
       Files.writeString(folder.resolve("demo.flow"), offers).toString
 
-  List(
+  private val ordinary = List(
     ("now >= at", List("explore"), 0, "at most 2"),
     ("now >= at", List("explore", "--any-cases", "--proof"), 0, "pool_completion"),
     ("now > at", List("explore"), 1, "at=9223372036854775807ms"),
@@ -49,15 +49,29 @@ class TimelineTest extends CatsEffectSuite:
     ("now >= at", List("verify", "AF(finished)", "--cases", "2"), 0, "HOLDS"),
     ("now > at", List("verify", "EF(deadlock)", "--proof"), 0, "theory Vow_Temporal"),
     ("now > at", List("explore", "--budget", "30", "--proof"), 3, "V403")
-  ).foreach: (guard, command, status, expected) =>
-    test(s"$guard $command"):
+  ).map(row => (row, "", List.empty[String]))
+
+  private val countdown = List(
+    ("now >= at", List("explore"), 0, "9223372036854775809"),
+    ("now <= at", List("explore", "--cases", "2"), 0, "18446744073709551618"),
+    ("now >= at", List("explore", "--any-cases", "--proof"), 0, "countdown_completion"),
+    ("now <= at", List("verify", "AF(finished)", "--proof"), 0, "theory Vow_Temporal"),
+    ("now >= at", List("verify", "AG(not deadlock)"), 0, "HOLDS"),
+    ("now >= at", List("verify", "EF(Task.Done)"), 0, "HOLDS"),
+    ("now > at", List("explore", "--proof"), 1, "V407")
+  ).map(row => (row, "else -> Waiting(at = now)", List("--budget", "1000")))
+
+  (ordinary ++ countdown).foreach: (row, extra, args) =>
+    val (guard, command, status, expected) = row
+    test(s"$guard $command $extra"):
       Samples.scratch.use: folder =>
         for
-          file   <- fixture(folder, guard)
-          result <- Main.execute(command.head :: file :: command.tail ::: List("--all-inputs"))
+          file   <- fixture(folder, guard, extra)
+          result <- Main.execute(command.head :: file :: command.tail ::: "--all-inputs" :: args)
         yield
           assertEquals(result.status, status, result)
           assert(result.text.contains(expected), result)
+          if status != 0 then assert(!result.text.contains("theory "))
 
   test("a changing clock must refine across multiple events before certifying progress"):
     Samples.scratch.use: folder =>
@@ -84,16 +98,6 @@ class TimelineTest extends CatsEffectSuite:
       yield
         assertEquals(result.status, 1, result)
         assert(result.text.contains("at=501ms"), result)
-
-  test("clock refinement terminates within budget for a long descending chain"):
-    Samples.scratch.use: folder =>
-      for
-        file   <- fixture(folder, "now >= at", "else -> Waiting(at = now)")
-        result <- Main.execute(List("explore", file, "--all-inputs", "--budget", "1000", "--proof"))
-      yield
-        assertEquals(result.status, 3, result)
-        assert(result.text.contains("V403"), result)
-        assert(!result.text.contains("theory "))
 
   test("compare versions over one timeline including timestamps pinned by either flow"):
     Samples.scratch.use: folder =>

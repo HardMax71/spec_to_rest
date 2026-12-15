@@ -1,0 +1,20 @@
+edition 1
+module Archive.Lookup version 1
+
+key Job
+instant Time
+
+source Index = Open(cursor: Time) | Page(before: Time) | End
+
+process Search by Job {
+  state Searching(cursor: Time) | Complete
+
+  start Index.Open(cursor) -> Searching(cursor)
+
+  in Searching(cursor) {
+    on Index.Page(before) when before < cursor -> Searching(cursor = before)
+    on Index.End -> Complete
+  }
+
+  otherwise reject InvalidCursor
+}

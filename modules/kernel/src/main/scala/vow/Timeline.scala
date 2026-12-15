@@ -31,7 +31,7 @@ private[vow] object Timeline:
       )
     )
 
-  private def times(states: Vector[State]): Vector[Long] =
+  def times(states: Vector[State]): Vector[Long] =
     states.iterator.flatMap(_.valuesIterator).flatMap(_.values.iterator).collect:
       case Scalar.Moment(n) => n
     .toVector.distinct.sorted
@@ -90,7 +90,7 @@ final private[vow] class Timeline private (
   def coversPairs(pairs: Iterable[(State, State)]): Boolean =
     covers(pairs.map((a, b) => sample(Vector(a, b))))
 
-  def stable(graph: Reachable): Either[Report, (Int, Boolean)] =
+  def stable(graph: Reachable, shortcut: InputDomain.Shortcut): Either[Report, (Int, Boolean)] =
     val rows = graph.nodes.map(n => sample(n.cases))
     if !covers(rows) then Right((graph.remaining, false))
     else
@@ -105,7 +105,8 @@ final private[vow] class Timeline private (
         if groups.isEmpty then Right((left, true))
         else if left < cost then Left(Report(3, "V403 Timestamp refinement exhausted --budget."))
         else if groups.exists(group => group.exists(i => colors(i) != colors(group.head))) then
-          Right((left - cost.toInt, false))
+          val ids = partition(rows.map(_.key))
+          shortcut(graph, ids).toLeft((left - cost.toInt, false))
         else
           val next = partition(colors.indices.toVector.map(i =>
             colors(i) -> graph.edges(i).iterator.map(e => colors(e.dest)).toSet

@@ -5,11 +5,25 @@ import scala.collection.mutable
 private[vow] object Explore:
   final case class Report(status: Int, text: String)
 
-  def apply(flow: Flow, budget: Int, proof: Option[String], cases: Option[Int]): Report =
-    Reachable.build(flow, cases.getOrElse(1), budget).fold(
-      identity,
-      analyze(_, proof, cases.isEmpty)
-    )
+  def apply(
+      flow: Flow,
+      budget: Int,
+      proof: Option[String],
+      cases: Option[Int],
+      all: Boolean
+  ): Report =
+    InputDomain.analyze(flow, all, budget)(
+      Countdown.check(_, _, cases, false, proof)
+    ): closed =>
+      if closed.offers.isEmpty then
+        Report(3, "V408 No sample offers. Use --all-inputs to explore the accepted events.")
+      else if (proof.isDefined || cases.isEmpty) && closed.open.nonEmpty then
+        Report(3, "V408 Cannot certify sampled inputs. Use --all-inputs or a closed set of offers.")
+      else
+        Reachable.build(closed, cases.getOrElse(1), budget).fold(
+          identity,
+          analyze(_, proof, cases.isEmpty)
+        )
 
   private def analyze(graph: Reachable, proof: Option[String], any: Boolean): Report =
     val flow = graph.flow

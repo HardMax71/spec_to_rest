@@ -43,7 +43,7 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           mkdir target/certificate
-          cp proofs/{Cutoff,Decision,Flow,Frontend,Population,Temporal}.thy target/certificate/
+          cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Population,Temporal}.thy target/certificate/
           for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow; do
             output=$(./target/vow build "$source" --proof --out target/certificate)
             snapshot=$(printf '%s\n' "$output" | awk '/\.vowsrc$/ {print $2}')

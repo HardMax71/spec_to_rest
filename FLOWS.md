@@ -53,6 +53,18 @@ Each appointment needs at most three accepted events. A waiting patient already 
 
 Read [how time comparisons work](VERIFICATION.md#ordered-timestamps-across-events) for the reduction and its budget limits.
 
+### Follow a history backward
+
+An [archive search](examples/archive/history.flow) starts at a cursor. Each page must move to an earlier instant. An end marker can finish the search at any point.
+
+```sh
+archive=examples/archive/history.flow
+./vow explore "$archive" --all-inputs --any-cases --budget 1000
+./vow verify "$archive" 'AF(finished)' --all-inputs --budget 1000
+```
+
+The longest search starts at the largest instant, visits every earlier millisecond and ends. Including the opening and end events, the bound is `9223372036854775809` per case. The [timestamp rank](VERIFICATION.md#count-long-runs-without-expanding-them) proves this without visiting each instant. If a page may repeat its cursor, the same search can run forever.
+
 ## Share one resource
 
 A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](examples/studio/batch.flow) uses two instances of [the same job](examples/studio/Job.vow).

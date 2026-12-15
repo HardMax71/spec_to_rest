@@ -3,8 +3,14 @@ package vow
 import vow.Explore.Report
 
 private[vow] object InputDomain:
-  def close(flow: Flow, all: Boolean, budget: Int): Either[Report, Flow] =
-    if !all || flow.open.isEmpty then Right(flow)
+  type Shortcut = (Reachable, Vector[Int]) => Option[Report]
+
+  def analyze(
+      flow: Flow,
+      all: Boolean,
+      budget: Int
+  )(shortcut: Shortcut)(check: Flow => Report): Report =
+    if !all || flow.open.isEmpty then check(flow)
     else
       val domain = new InputDomain(List(flow))
       domain.refine(budget): (clock, remaining) =>
@@ -12,8 +18,10 @@ private[vow] object InputDomain:
           clock match
             case None => Right((expanded, remaining, true))
             case Some(grid) =>
-              Reachable.build(expanded, 1, remaining).flatMap(grid.stable).map: (left, stable) =>
-                (expanded, left, stable)
+              Reachable.build(expanded, 1, remaining).flatMap(grid.stable(_, shortcut)).map:
+                (left, stable) =>
+                  (expanded, left, stable)
+      .fold(identity, check)
 
 final private[vow] class InputDomain(flows: List[Flow]):
   private val actors = flows.flatMap(_.actors.values)

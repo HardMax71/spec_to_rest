@@ -29,7 +29,8 @@ private[vow] object Temporal:
       cases: Int,
       budget: Int,
       source: Source.Formula,
-      digest: Option[String]
+      digest: Option[String],
+      all: Boolean
   ): Either[List[Problem], Report] =
     def resolve(term: Source.Formula): Either[Problem, Property] =
       val label = term.name.text
@@ -74,13 +75,31 @@ private[vow] object Temporal:
             case _           => Left(problem("Use AU or EU with two arguments."))
         case _ => Left(problem("Unexpected argument count."))
     resolve(source).leftMap(List(_)).map: property =>
-      if flow.open.nonEmpty then
-        Report(3, "V408 Temporal verification requires closed offers or --all-inputs.")
-      else
-        Reachable.build(flow, cases, budget).fold(
-          identity,
-          graph => new Checker(graph).check(property, budget, digest)
-        )
+      def analyze(closed: Flow): Report =
+        if closed.open.nonEmpty then
+          Report(3, "V408 Temporal verification requires closed offers or --all-inputs.")
+        else
+          Reachable.build(closed, cases, budget).fold(
+            identity,
+            graph => new Checker(graph).check(property, budget, digest)
+          )
+      def shortcut(graph: Reachable, groups: Vector[Int]): Option[Report] =
+        property match
+          case Until(true, True, Finished(None)) =>
+            Countdown.check(graph, groups, Some(cases), true, digest)
+          case Until(false, True, goal) if cases == 1 && observation(goal) =>
+            Some(new Checker(graph).check(property, budget, digest))
+          case Not(Until(false, True, goal)) if cases == 1 && observation(goal) =>
+            Some(new Checker(graph).check(property, budget, digest))
+          case _ => None
+      InputDomain.analyze(flow, all, budget)(shortcut)(analyze)
+
+  private def observation(property: Property): Boolean =
+    property match
+      case Not(p)                      => observation(p)
+      case Both(a, b)                  => observation(a) && observation(b)
+      case Next(_, _) | Until(_, _, _) => false
+      case _                           => true
 
   final private class Checker(graph: Reachable):
     private val all     = graph.nodes.indices.toSet

@@ -199,7 +199,26 @@ For equality alone, timestamps work like keys. For order within one event, ranks
 
 [Refinement.thy](proofs/Refinement.thy) proves that matching observations and successor groups preserve temporal formulas, including strong until. The proof assumes coverage and stability. The Scala implementation that establishes these conditions remains part of the trusted code. A witness places omitted ticks back in a long gap, so its event times can be replayed.
 
-A process that repeatedly stores a strictly smaller time can require a different remaining path length at every millisecond. If the checker cannot finish within `--budget`, it returns `V403` and no certificate. Restricting the ports to fixed offers narrows the claim. These checks say nothing about wall-clock delivery.
+### Count long runs without expanding them
+
+In the [archive search](examples/archive/Lookup.vow), each accepted page moves a cursor strictly backward. A timestamp can decrease once per millisecond. Distinguishing every possible path length would take more than nine quintillion states.
+
+[Countdown](modules/kernel/src/main/scala/vow/Countdown.scala) uses the [size-change principle](https://researchprofiles.ku.dk/en/publications/the-size-change-principle-for-program-termination/). After the gap coverage check succeeds, the checker tries the earliest and latest saved instants and their distances to the upper endpoint. A state with no saved timestamp contributes zero. The rank adds a nonnegative offset shared by every representative of the same profile.
+
+For each possible step, the old offset must cover the new offset plus a cost. A strict decrease costs zero, a nonincrease costs one, and an arbitrary change costs `2^63`. These inequalities make the total rank fall by at least one per accepted step. The checker solves them by propagating bounds backward and accepts only a fixed point. Progress also requires a move from every unfinished representative. For independent cases, add their ranks.
+
+```sh
+set -e
+check=$(mktemp -d)
+cp proofs/Flow.thy proofs/Countdown.thy "$check/"
+printf 'session Check_Search = HOL +\n  theories Vow_Certificate\n' > "$check/ROOT"
+./vow explore examples/archive/history.flow --all-inputs --budget 1000 --proof > "$check/Vow_Certificate.thy"
+isabelle build -j 1 -o threads=2 -D "$check"
+```
+
+[Countdown.thy](proofs/Countdown.thy) verifies the offset inequalities, termination and the bound for any finite list of independent cases. It assumes the exported costs cover each concrete step and a stopped case maps to a row with no moves. The same argument can discharge `AF(finished)`. For one case, `EF` and `AG` over Boolean combinations of current observations only need the reachable observations, including deadlocks. More deeply nested queries still need a stable graph. See [Principles of Model Checking](https://mitpress.ublish.com/book/principles-model-checking) for the distinction between reachability and branching time.
+
+When neither approach succeeds within `--budget`, the compiler returns `V403` and no certificate. Restricting ports to fixed offers narrows the claim. These checks say nothing about wall-clock delivery.
 
 ### Completion for every finite pool
 

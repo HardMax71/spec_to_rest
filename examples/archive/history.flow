@@ -1,0 +1,7 @@
+edition 1
+flow History {
+  use Lookup finish Complete
+  accept Lookup.Index.Open
+  accept Lookup.Index.Page
+  offer Lookup.Index.End
+}
