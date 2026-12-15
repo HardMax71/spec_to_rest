@@ -235,7 +235,7 @@ class TargetTest extends CatsEffectSuite:
       expected: List[String]
   ): Unit =
     val spec = Files.writeString(
-      folder.resolve("test.migration"),
+      folder.resolve("test.vow"),
       s"edition 1 module $module version 1 -> 2 process $process {}"
     )
     val versions = List(input, input.replace("version 1", "version 2"))
@@ -326,7 +326,7 @@ class TargetTest extends CatsEffectSuite:
                     |}""".stripMargin
         val next = old.replace("version 1", "version 2")
         val spec = Files.writeString(
-          folder.resolve("pending.migration"),
+          folder.resolve("pending.vow"),
           "edition 1 module Test.Pending version 1 -> 2 process Job {}"
         )
         val files = generate(latest(List(old, next), folder, List(spec)).head, folder)
@@ -353,7 +353,7 @@ class TargetTest extends CatsEffectSuite:
         IO.blocking:
           val next = input.replace("version 1", "version 2")
           val spec = Files.writeString(
-            folder.resolve("pair.migration"),
+            folder.resolve("pair.vow"),
             "edition 1 module Test.Order version 1 -> 2 process Pair {}"
           )
           val fixture = latest(List(input, next), folder, List(spec)).head
@@ -386,12 +386,12 @@ class TargetTest extends CatsEffectSuite:
     List(
       "archive/history",
       "appointments/room",
-      "checkout/payment",
+      "checkout/payments",
       "checkout/record",
       "studio/batch"
     )
       .flatTraverse: path =>
-        Main.execute(List("build", s"examples/$path.flow", "--out", folder.toString)).map: result =>
+        Main.execute(List("build", s"examples/$path.vow", "--out", folder.toString)).map: result =>
           assertEquals(result.status, 0, result)
           result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
 
@@ -402,10 +402,13 @@ class TargetTest extends CatsEffectSuite:
           assertEquals(corpus.size, 19)
           val examples = Using.resource(Files.walk(Path.of("examples"))): stream =>
             stream.iterator().asScala.filter(p => Files.isRegularFile(p)).toList
-          val demos      = examples.filter(_.toString.endsWith("Demo.scala"))
-          val extras     = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
-          val specs      = (examples ++ extras).filter(_.toString.endsWith(".vow"))
-          val migrations = (examples ++ extras).filter(_.toString.endsWith(".migration"))
+          val demos  = examples.filter(_.toString.endsWith("Demo.scala"))
+          val extras = Using.resource(Files.list(resources))(_.iterator().asScala.toList)
+          val sources = (examples ++ extras).filter(_.toString.endsWith(".vow")).groupBy(p =>
+            Parser.kind(Files.readString(p))
+          )
+          val specs      = sources.getOrElse(Parser.Kind.Process, Nil)
+          val migrations = sources.getOrElse(Parser.Kind.Migration, Nil)
           val fixtures   = latest(corpus, folder, migrations, specs)
           val files      = fixtures.flatMap(generate(_, folder, selector = true))
           checkCallers(testApps(folder, demos, fixtures) ++ files ++ generated, folder)

@@ -4,7 +4,7 @@ The verification unit is a single decision. Given an optional saved state and a 
 
 ## Static checks
 
-The [parser](modules/syntax/src/main/antlr4/Vow.g4) accepts one edition 1 process per `.vow` file and declarations in `.vowlib` files. [Resolution](modules/kernel/src/main/scala/vow/Resolve.scala) checks declarations, port directions, nominal types, bounds, field coverage, alias collisions and required bindings. It converts field references to positions in a typed state and event. Independent diagnostics accumulate before the next stage.
+The [parser](modules/syntax/src/main/antlr4/Vow.g4) accepts one edition 1 process per `.vow` file and declarations in `.vow` files. [Resolution](modules/kernel/src/main/scala/vow/Resolve.scala) checks declarations, port directions, nominal types, bounds, field coverage, alias collisions and required bindings. It converts field references to positions in a typed state and event. Independent diagnostics accumulate before the next stage.
 
 The [loader](modules/driver/src/main/scala/vow/driver/Workspace.scala) reads each library once per process and resolves dependencies before their importers. [Module resolution](modules/kernel/src/main/scala/vow/Modules.scala) checks all declarations, including unselected ones. A shared type keeps the name of its defining module and its original type name through aliases. The compiler checks the resulting process as one decision. Other processes that import the same library have independent checks.
 
@@ -247,7 +247,7 @@ set -e
 check=$(mktemp -d)
 cp proofs/Flow.thy proofs/Countdown.thy "$check/"
 printf 'session Check_Search = HOL +\n  theories Vow_Certificate\n' > "$check/ROOT"
-./vow explore examples/archive/history.flow --all-inputs --budget 1000 --proof > "$check/Vow_Certificate.thy"
+./vow explore examples/archive/history.vow --all-inputs --budget 1000 --proof > "$check/Vow_Certificate.thy"
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
@@ -268,7 +268,7 @@ set -e
 check=$(mktemp -d)
 cp proofs/Flow.thy proofs/Population.thy "$check/"
 printf 'session Check_Pool = HOL +\n  theories Vow_Population\n' > "$check/ROOT"
-./vow explore examples/studio/batch.flow --any-cases --proof > "$check/Vow_Population.thy"
+./vow explore examples/studio/batch.vow --any-cases --proof > "$check/Vow_Population.thy"
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
@@ -278,14 +278,14 @@ The checker tries populations through that limit under one budget. It reports an
 
 For this second method, `--proof` exports the reachable lists of holders. [Cutoff.thy](proofs/Cutoff.thy) checks that the empty list occurs, every allowed change or insertion preserves the list invariant, and each nonempty list permits progress. It then proves the completion bound for any finite pool. The proof checks closure independently of the size limit used to discover those lists.
 
-Try the [appointment flow](examples/appointments/room.flow). A waiting patient holds a room and needs a nurse before the room can be released.
+Try the [appointment flow](examples/appointments/room.vow). A waiting patient holds a room and needs a nurse before the room can be released.
 
 ```sh
 set -e
 check=$(mktemp -d)
 cp proofs/Flow.thy proofs/Population.thy proofs/Cutoff.thy "$check/"
 printf 'session Check_Visits = HOL +\n  theories Vow_Population\n' > "$check/ROOT"
-./vow explore examples/appointments/room.flow --all-inputs --any-cases --proof > "$check/Vow_Population.thy"
+./vow explore examples/appointments/room.vow --all-inputs --any-cases --proof > "$check/Vow_Population.thy"
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
@@ -306,7 +306,7 @@ set -e
 check=$(mktemp -d)
 cp proofs/Flow.thy "$check/"
 printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate\n' > "$check/ROOT"
-./vow explore examples/checkout/shop.flow --proof > "$check/Vow_Certificate.thy"
+./vow explore examples/checkout/shop.vow --proof > "$check/Vow_Certificate.thy"
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 
@@ -331,7 +331,7 @@ set -e
 check=$(mktemp -d)
 cp proofs/Temporal.thy "$check/"
 printf 'session Query_Check = HOL +\n  theories Vow_Temporal\n' > "$check/ROOT"
-./vow verify examples/checkout/shop.flow 'AF(finished)' --proof > "$check/Vow_Temporal.thy"
+./vow verify examples/checkout/shop.vow 'AF(finished)' --proof > "$check/Vow_Temporal.thy"
 isabelle build -j 1 -o threads=2 -D "$check"
 ```
 

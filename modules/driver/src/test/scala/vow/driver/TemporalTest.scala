@@ -6,8 +6,8 @@ import munit.CatsEffectSuite
 import java.nio.file.Files
 
 class TemporalTest extends CatsEffectSuite:
-  private val batch    = "examples/studio/batch.flow"
-  private val checkout = "examples/checkout/shop.flow"
+  private val batch    = "examples/studio/batch.vow"
+  private val checkout = "examples/checkout/shop.vow"
   private val task = """edition 1 module Task version 1
     |key Job
     |source Desk = Start | A | B | Retry | Release
@@ -31,7 +31,7 @@ class TemporalTest extends CatsEffectSuite:
       size: Int = 1
   )(run: String => IO[Unit]): IO[Unit] =
     Samples.scratch.use: dir =>
-      val path = dir.resolve("job.flow")
+      val path = dir.resolve("job.vow")
       val source = s"""edition 1 flow Job {
         |  use Task finish Done
         |  capacity A $size when Task.First | Task.Both

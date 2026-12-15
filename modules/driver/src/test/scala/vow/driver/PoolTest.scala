@@ -8,7 +8,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class PoolTest extends CatsEffectSuite:
-  private val batch  = "examples/studio/batch.flow"
+  private val batch  = "examples/studio/batch.vow"
   private val open   = "Slot.Desk.Open"
   private val choose = "Slot.Desk.Choose(first=Insert)"
 
@@ -130,7 +130,7 @@ class PoolTest extends CatsEffectSuite:
   ).foreach: (rule, error) =>
     test(rule):
       Samples.scratch.use: dir =>
-        val spec = dir.resolve("one.flow")
+        val spec = dir.resolve("single.vow")
         val model =
           "edition 1 module One version 1 key J source X = Start process Task by J { state Open | Final start X.Start -> Open otherwise reject No }"
         IO.blocking:

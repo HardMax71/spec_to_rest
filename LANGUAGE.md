@@ -1,6 +1,6 @@
 # Edition 1
 
-A `.vow` file declares a versioned module and one process. A `.vowlib` file declares definitions that several processes can import. Capitalized names identify types, ports and alternatives. Lowercase names identify fields and their local bindings. Names contain ASCII letters and digits, beginning with a letter. Use `//` for a comment. Whitespace has no semantic role. See the [complete grammar](modules/syntax/src/main/antlr4/Vow.g4).
+All source files use `.vow`. The compiler recognizes a process by its `process` declaration, a library by its shared declarations, a flow by `edition 1 flow` and a migration by the arrow between version numbers. A history starts with an event, `in` or `history`. Comments may precede any of these. Generated locks record hashes and stay beside the source. Capitalized names identify types, ports and alternatives. Lowercase names identify fields and their local bindings. Names contain ASCII letters and digits, beginning with a letter. Use `//` for a comment. Whitespace has no semantic role. See the [complete grammar](modules/syntax/src/main/antlr4/Vow.g4).
 
 ## A complete process
 
@@ -65,7 +65,7 @@ Both branches must have the destination type. The condition uses one ordinary co
 
 ## Named choices
 
-A desk can send notices by email, letter or app. Only app notices can use a short preview. The [delivery library](examples/notices/Notice/Delivery.v2.vowlib) defines the available channels and formats.
+A desk can send notices by email, letter or app. Only app notices can use a short preview. The [delivery library](examples/notices/Notice/Delivery.v2.vow) defines the available channels and formats.
 
 ```text
 type Channel = App | Email | Letter
@@ -96,7 +96,7 @@ import Store.Counter version 1 { Counter as Desk }
 import Store.Books version 1 { Ledger }
 ```
 
-The compiler looks for [`Store/Types.v1.vowlib`](examples/store/Store/Types.v1.vowlib) next to the process file. Each dot starts a directory or file name. The last name takes the suffix `.v1.vowlib`. The module and version inside the file must match.
+The compiler looks for [`Store/Types.v1.vow`](examples/store/Store/Types.v1.vow) next to the process file. Each dot starts a directory or file name. The last name takes the suffix `.v1.vow`. The module and version inside the file must match.
 
 ```text
 edition 1
@@ -111,7 +111,7 @@ A library may import another library. All paths start at the directory containin
 
 Put imports after the header and before declarations. Name each module once per file and list each selection once. A library exports its own keys, instant types, integer types, named choices, sources and sinks. Imported names stay private to that file. Library declarations share one namespace. Use `as` to avoid a name collision.
 
-For example, [`Store.Counter`](examples/store/Store/Counter.v1.vowlib) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
+For example, [`Store.Counter`](examples/store/Store/Counter.v1.vow) imports `Branch` and `Cents` to describe `Counter.Open`. Selecting `Counter as Desk` brings in every event and its field types. To declare a state using those types, select them directly from `Store.Types`. The compiler knows that `Desk.Open` supplies the exact type that the state calls `Price`. Another library's `Cents` would be a different type, even with identical bounds.
 
 ### Reviewing changes
 
@@ -119,7 +119,7 @@ Run `vow inspect file.vow` to see the resolved types, ports and hashes. Review t
 
 If the lock is missing or stale, inspection prints `UNLOCKED`. Commands that verify the process stop with `V126`, including experimental builds. Locking checks names and types. Run `vow check` afterwards to verify behavior. Each process has its own lock, so accepting changes for one leaves the others untouched.
 
-Keep released library files available for old processes. To introduce version 2 of `Store.Types`, add `Store/Types.v2.vowlib` with a matching header. Update the imports in every dependent library on the new process's import path. Give those libraries new versions too if old processes still use them. Compare the old and new processes with `vow diff`.
+Keep released library files available for old processes. To introduce version 2 of `Store.Types`, add `Store/Types.v2.vow` with a matching header. Update the imports in every dependent library on the new process's import path. Give those libraries new versions too if old processes still use them. Compare the old and new processes with `vow diff`.
 
 ## Choosing an outcome
 
@@ -252,7 +252,7 @@ history Recheck {
 }
 ```
 
-Try this with [the printing process](examples/printing/v2.vow). An [external journal trace](examples/printing/recount.trace) uses `history { ... }` without a name. Answers are optional there. The output shows each post, result, revision and pending duties. A plain event trace can exercise the handlers alone, but it cannot reconstruct a journal from a saved balance.
+Try this with [the printing process](examples/printing/v2.vow). An [external journal trace](examples/printing/recount.vow) uses `history { ... }` without a name. Answers are optional there. The output shows each post, result, revision and pending duties. A plain event trace can exercise the handlers alone, but it cannot reconstruct a journal from a saved balance.
 
 `V132` reports invalid journal declarations or unknown sources. `V133` reports a revision outside the nonnegative signed 64-bit range. See the [recount guide](JOURNAL.md#choose-who-can-change-the-record) for rejections during replay.
 
@@ -274,7 +274,7 @@ This example uses [the returns process](examples/refunds.vow). Example names mus
 - Give every event an answer after `->`. A move states the complete next state and all requested work in order. A rejection names the reason, keeps the state and requests nothing.
 - `vow check` replays each named example. Error `V208` identifies the first failing step in each example and shows both answers. `vow build` includes the examples in the generated tests. `vow diff` replays the prior examples against a candidate and reports added, edited or removed examples for review.
 
-For exploration, pass a separate [event history](examples/refunds.trace) to `vow run`. Use the same body without the `expect Name` header and braces. Answers are optional in a history. Leave one out to see what the current decision would do.
+For exploration, pass a separate [event history](examples/refund-events.vow) to `vow run`. Use the same body without the `expect Name` header and braces. Answers are optional in a history. Leave one out to see what the current decision would do.
 
 ```text
 in Pending(amount = 5000, limit = 5000)
@@ -287,7 +287,7 @@ The output shows the prior state, event, result and handler line. `else` points 
 
 ## Connected processes
 
-A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.flow` to check offers for deadlocks and cycles. Add [`--all-inputs`](FLOWS.md#check-every-admitted-input) to cover the full types of open ports. The same file drives `post`, `pending`, `claim`, `ack`, `defer`, `schedule` and `tick`. A [capacity limit](FLOWS.md#share-one-resource) coordinates multiple cases. Separate workers can [prepare a conditional write](FLOWS.md#run-workers-on-separate-machines). See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
+A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore file.vow` to check offers for deadlocks and cycles. Add [`--all-inputs`](FLOWS.md#check-every-admitted-input) to cover the full types of open ports. The same file drives `post`, `pending`, `claim`, `ack`, `defer`, `schedule` and `tick`. A [capacity limit](FLOWS.md#share-one-resource) coordinates multiple cases. Separate workers can [prepare a conditional write](FLOWS.md#run-workers-on-separate-machines). See [the worker contract](FLOWS.md#connect-a-worker) for event identities, revisions and retry behavior.
 
 ## Running the compiler
 
@@ -296,22 +296,22 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow fmt file.vow [--check]` | Print formatted source. With `--check`, report any difference and exit with status 1. Neither mode edits the file. |
 | `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, journal policy, expectations and default coverage without enumerating inputs. |
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
-| `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
-| `vow verify file.flow PROPERTY [--cases N] [--all-inputs] [--proof]` | Check a [temporal property](FLOWS.md#check-a-property-over-time) for a fixed number of cases. False properties return status 1. |
-| `vow explore file.flow [--cases N] [--all-inputs] [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a complete graph. Replace `--cases N` with [`--any-cases`](FLOWS.md#check-every-finite-batch-size) to check every finite pool. |
-| `vow diff old.flow new.flow [--all-inputs]` | Compare all reachable pairs of states for the same inputs. A difference returns status 1. |
-| `vow upgrade old.flow new.flow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
-| `vow run file.vow [events.trace] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |
+| `vow check file.vow` | Check process rules and expectations, resolve a library or verify a flow for all inputs and every finite pool. A history or migration on its own gets a syntax check. Use `run` or `diff --migration` for the full check. |
+| `vow verify file.vow PROPERTY [--cases N] [--all-inputs] [--proof]` | Check a [temporal property](FLOWS.md#check-a-property-over-time) for a fixed number of cases. False properties return status 1. |
+| `vow explore file.vow [--cases N] [--all-inputs] [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a complete graph. Replace `--cases N` with [`--any-cases`](FLOWS.md#check-every-finite-batch-size) to check every finite pool. |
+| `vow diff old.vow new.vow [--all-inputs]` | Compare all reachable pairs of states for the same inputs. A difference returns status 1. |
+| `vow upgrade old.vow new.vow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
+| `vow run file.vow [events.vow] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
-| `vow diff old.vow new.vow --migration file.migration` | Check that translating old cases preserves each decision. |
-| `vow emit-migration old.vow new.vow file.migration [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
-| `vow build file.vow [-o directory] [--proof]` | Write a Scala 3 decision and its tests in `out` or the given directory. The long option is `--out`. Include `--proof` to save a `.vowsrc` snapshot and an [Isabelle check of the handlers and generated decision](VERIFICATION.md#check-the-emitted-decision). It also adds the optional [native branch selector](VERIFICATION.md#check-native-branch-selection) and its proof. |
+| `vow diff old.vow new.vow --migration file.vow` | Check that translating old cases preserves each decision. |
+| `vow emit-migration old.vow new.vow file.vow [-o directory]` | Repeat the migration check and write a Scala converter with its tests if it passes. |
+| `vow build file.vow [-o directory] [--proof]` | Write a Scala 3 decision or flow and its tests in `out` or the given directory. The long option is `--out`. For flows, `--proof` exports a completion certificate. For processes, it saves a `.vowsrc` snapshot and an [Isabelle check of the handlers and generated decision](VERIFICATION.md#check-the-emitted-decision). It also adds the optional [native branch selector](VERIFICATION.md#check-native-branch-selection) and its proof. |
 | `vow build file.vow --experimental` | Generate a separately named experimental module without tests. An analysis budget may remain unresolved if handler selection is unambiguous. Syntax errors, type errors and detected violations still fail. |
-| `vow emit-tests file.vow [-o directory]` | Regenerate just the decision tests. A regular build already includes them. |
+| `vow emit-tests file.vow [-o directory]` | Regenerate the decision or flow tests. A regular build already includes them. |
 
 `fmt`, `check` and `inspect` accept `--stdin`. Supply the original path as well. The path determines the syntax and where to find local libraries and locks. The [editor](editor/README.md) uses this interface for unsaved changes.
 
-`fmt` also accepts `.trace`, `.vowlib`, `.migration` and `.flow`. It preserves comments, including non-ASCII text, and checks that the tokens still match. Run it before locking a library or starting a durable case. Even a whitespace change affects a pinned hash.
+`fmt` also accepts `.vow`, `.vow`, `.vow` and `.vow`. It preserves comments, including non-ASCII text, and checks that the tokens still match. Run it before locking a library or starting a durable case. Even a whitespace change affects a pinned hash.
 
 Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples and journal histories share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 
@@ -319,7 +319,7 @@ Exit status 0 means success, including an ordinary policy change. Status 1 repor
 
 ## Migrations
 
-A library renames `Borrowed` to `Active` and starts counting renewals. A book returned yesterday may still be waiting for staff to put it back. Include the old request in the [migration file](examples/loans/upgrade.migration) so it survives the upgrade.
+A library renames `Borrowed` to `Active` and starts counting renewals. A book returned yesterday may still be waiting for staff to put it back. Include the old request in the [migration file](examples/loans/upgrade.vow) so it survives the upgrade.
 
 ```text
 edition 1
@@ -339,23 +339,23 @@ The header names both versions in increasing order. Both files must declare the 
 - Bind every old field once. Use `book as id` to rename a binding. Supply every new field once. A bare name copies the same field. Use `copy = id` to change the name or `renewals = 0` to set a numeric default.
 - Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. Keys and instants must come from fields of the same named type.
 - Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
-- Give distinct old alternatives distinct destinations. You can initialize additional fields with a conditional or a calculation. The [packing migration](examples/packing/upgrade.migration) derives the new route from the old unit count. Calculations must fit for every possible old record. The original fields must still be copied intact. A migration cannot perform external lookups or combine multiple cases.
+- Give distinct old alternatives distinct destinations. You can initialize additional fields with a conditional or a calculation. The [packing migration](examples/packing/upgrade.vow) derives the new route from the old unit count. Calculations must fit for every possible old record. The original fields must still be copied intact. A migration cannot perform external lookups or combine multiple cases.
 
 A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside protected commitments, expectations and examples when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](VERIFICATION.md#checking-a-migration)
 
 ### Preserving a commitment
 
-Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](examples/credits/upgrade.migration) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt reports `BROKEN COMMITMENT` and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
+Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](examples/credits/upgrade.vow) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt reports `BROKEN COMMITMENT` and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
 
-For a deadline, preserve the boundary, clock event and reading, trusted receipt field and recorded outcomes. The [delivery upgrade](examples/deliveries/upgrade.migration) renames the overdue state and reorders its fields. Swapping the signature and observation times would change the business meaning even though both have type `Time`. The compiler rejects that mapping.
+For a deadline, preserve the boundary, clock event and reading, trusted receipt field and recorded outcomes. The [delivery upgrade](examples/deliveries/upgrade.vow) renames the overdue state and reorders its fields. Swapping the signature and observation times would change the business meaning even though both have type `Time`. The compiler rejects that mapping.
 
-The [order upgrade](examples/orders/upgrade.migration) renames the state awaiting credit and reorders its fields. It must preserve the order, original total and current balance separately. The comparison also protects the progress source, cancellation eligibility and authority, compensation name and evidence, and which states record each outcome.
+The [order upgrade](examples/orders/upgrade.vow) renames the state awaiting credit and reorders its fields. It must preserve the order, original total and current balance separately. The comparison also protects the progress source, cancellation eligibility and authority, compensation name and evidence, and which states record each outcome.
 
 A journal upgrade must preserve its commitment, ID type, source names and identities, and authority for each operation. Keep every event on its original source. Map each adjustable quantity exactly once in pending states. A second copy could fall out of date after a correction. The compiler blocks dropping a journal or adding one to an existing duty with no receipt history. See [how to upgrade a live case](JOURNAL.md#upgrade-a-live-case).
 
 ### Adding a choice
 
-[Version 1](examples/notices/v1.vow) supports `Email` and `Letter`. [Version 2](examples/notices/v2.vow) adds `App` and records a format. The [migration](examples/notices/upgrade.migration) preserves the channel and supplies `Full` for both saved states and queued requests.
+[Version 1](examples/notices/v1.vow) supports `Email` and `Letter`. [Version 2](examples/notices/v2.vow) adds `App` and records a format. The [migration](examples/notices/upgrade.vow) preserves the channel and supplies `Full` for both saved states and queued requests.
 
 ```text
 state Pending(channel) -> Pending(channel, format = Full)

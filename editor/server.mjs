@@ -61,10 +61,10 @@ function validate({ document: doc }) {
   if (!uri.startsWith("file:")) return
   const abort = new AbortController()
   const timer = setTimeout(async () => {
-    const result = await run(uri.endsWith(".vow") ? "check" : "fmt", doc, abort.signal)
+    const result = await run("check", doc, abort.signal)
     if (abort.signal.aborted || documents.get(uri)?.version !== version) return
     pending.delete(uri)
-    if (!result.error && uri.endsWith(".vow")) void declarations(doc)
+    if (!result.error) void declarations(doc)
     server.sendDiagnostics({ uri, version, diagnostics: diagnostics(doc, result.error) })
   }, 180)
   pending.set(uri, { timer, abort })
@@ -76,7 +76,7 @@ documents.onDidClose(({ document: { uri } }) => {
   server.sendDiagnostics({ uri, diagnostics: [] })
 })
 documents.onDidSave(({ document }) => {
-  if (document.uri.endsWith(".vowlib")) {
+  if (document.uri.endsWith(".vow")) {
     for (const opened of documents.all()) {
       if (!opened.uri.endsWith(".vow")) continue
       symbols.delete(opened)

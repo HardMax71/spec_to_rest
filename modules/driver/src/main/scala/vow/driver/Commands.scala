@@ -9,7 +9,7 @@ private[driver] object Commands:
   def cases(budget: Opts[Int]): Opts[IO[Response]] =
     val common =
       (
-        Opts.argument[String]("file.flow"),
+        Opts.argument[String]("file.vow"),
         Opts.argument[String]("case.log"),
         budget,
         Opts.option[String]("case", "Case identity within a shared pool.").orNone,
@@ -36,8 +36,8 @@ private[driver] object Commands:
       "Replay an existing case into a new flow file without resending work."
     ) {
       (
-        Opts.argument[String]("old.flow"),
-        Opts.argument[String]("new.flow"),
+        Opts.argument[String]("old.vow"),
+        Opts.argument[String]("new.vow"),
         Opts.argument[String]("case.log"),
         Opts.option[String]("out", "Path to a new case log."),
         budget

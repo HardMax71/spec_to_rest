@@ -11,7 +11,7 @@ import java.nio.file.Files
 class MigrationTest extends CatsEffectSuite:
   private val previous = "examples/loans/v1.vow"
   private val current  = "examples/loans/v2.vow"
-  private val path     = "examples/loans/upgrade.migration"
+  private val path     = "examples/loans/upgrade.vow"
 
   private val model = """edition 1
     |module Test.Tick version 1
@@ -62,7 +62,7 @@ class MigrationTest extends CatsEffectSuite:
   edits.foreach: (label, original, replacement, code) =>
     test(label):
       Samples.scratch.use: folder =>
-        val file = folder.resolve("test.migration")
+        val file = folder.resolve("test.vow")
         for
           spec   <- Samples.read(path)
           _      <- IO.blocking(Files.writeString(file, spec.replace(original, replacement)))
@@ -205,7 +205,7 @@ class MigrationTest extends CatsEffectSuite:
       for
         old       <- IO.blocking(Files.writeString(folder.resolve("a.vow"), model))
         candidate <- IO.blocking(Files.writeString(folder.resolve("b.vow"), next))
-        spec      <- IO.blocking(Files.writeString(folder.resolve("upgrade.migration"), s"$header {}"))
+        spec      <- IO.blocking(Files.writeString(folder.resolve("upgrade.vow"), s"$header {}"))
         args = List(
                  "emit-migration",
                  old.toString,
@@ -227,7 +227,7 @@ class MigrationTest extends CatsEffectSuite:
         assert(suite.contains("13 migration tests passed"), suite)
         assert(!suite.contains("U.request"))
         assertEquals(denied.status, 3, denied.ascii)
-        assert(denied.ascii.contains("upgrade.migration:1:"), denied.ascii)
+        assert(denied.ascii.contains("upgrade.vow:1:"), denied.ascii)
         assert(denied.ascii.contains("V206"), denied.ascii)
 
   test("unresolved verification never writes a module"):

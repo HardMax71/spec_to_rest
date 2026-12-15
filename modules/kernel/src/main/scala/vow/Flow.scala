@@ -13,13 +13,14 @@ private[vow] object Flow:
     def usage(state: State): Int =
       state.count((id, record) => holders(id -> record.shape.name))
 
-  final case class Actor(plan: Plan, finish: Set[String])
+  final case class Actor(plan: Plan, finish: Set[String], fingerprint: String)
   final case class Step(state: State, outgoing: List[Message], cost: Int)
   final case class Failure(code: String, detail: String, cost: Int)
 
   def link(
       spec: Source.Network,
-      modules: Map[String, Verify.Checked]
+      modules: Map[String, Verify.Checked],
+      fingerprints: Map[String, String]
   ): Either[List[Problem], Flow] =
     def failure(at: Name, text: String): List[Problem] =
       List(at.error("V401", text))
@@ -78,7 +79,11 @@ private[vow] object Flow:
                            (),
                            failure(p.actor, "A finish state still has a pending commitment.")
                          )
-                  yield p.actor.text -> Actor(plan, p.finish.map(_.text).toSet)
+                  yield p.actor.text -> Actor(
+                    plan,
+                    p.finish.map(_.text).toSet,
+                    fingerprints(p.file.text)
+                  )
       _ <- unique(spec.links.map(l => l.output.copy(text = l.sender.text + "." + l.output.text)))
       links <- spec.links.traverse: l =>
                  for
@@ -235,7 +240,7 @@ final private[vow] class Flow private (
       ))
     val protectedActors = actors.collect:
       case (id, actor) if actor.plan.commitments.nonEmpty =>
-        "protected " + id + " " + actor.plan.digest
+        "protected " + id + " " + actor.fingerprint
     inputs ++ outputs ++ protectedActors
 
   def exceeded(states: Iterable[State]): Option[Flow.Capacity] =

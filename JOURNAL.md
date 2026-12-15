@@ -11,10 +11,10 @@ Use a journal when the process needs to refer to an earlier report. Each accepte
 Run this from the extracted bundle. In a source checkout, [build the compiler](CONTRIBUTING.md) and use `./target/vow` in place of `./vow`.
 
 ```sh
-./vow run examples/printing/v2.vow examples/printing/recount.trace
+./vow run examples/printing/v2.vow examples/printing/recount.vow
 ```
 
-In [this trace](examples/printing/recount.trace), the customer also reduces the order, then the press withdraws its second report. The report columns show how many copies each report currently counts toward the order.
+In [this trace](examples/printing/recount.vow), the customer also reduces the order, then the press withdraws its second report. The report columns show how many copies each report currently counts toward the order.
 
 | Revision | Accepted input | First report | Second report | Ordered | Left |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -74,7 +74,7 @@ An ordinary event can also receive a rejection from a process handler, such as `
 ```sh
 jobs=examples/printing
 ./vow build "$jobs/v2.vow" -o out
-./vow emit-migration "$jobs/v1.vow" "$jobs/v2.vow" "$jobs/upgrade.migration" -o out
+./vow emit-migration "$jobs/v1.vow" "$jobs/v2.vow" "$jobs/upgrade.vow" -o out
 ```
 
 [PrintDemo.scala](examples/printing/PrintDemo.scala) restores a version 1 job, upgrades it, corrects the first report and checks the result after another restart. To run it with Scala Native, use the [development toolchain](CONTRIBUTING.md).
@@ -97,7 +97,7 @@ The generated book keeps the full accepted history in memory. Plan storage and r
 
 ## Upgrade a live case
 
-The [migration](examples/printing/upgrade.migration) renames `Active` to `Printing` and reorders its fields. A state conversion alone would lose the link between the outstanding quantity and `@first`.
+The [migration](examples/printing/upgrade.vow) renames `Active` to `Printing` and reorders its fields. A state conversion alone would lose the link between the outstanding quantity and `@first`.
 
 Use `Previous.Journal.restore` with the old inputs, then `Upgrade.journal` with the restored book. The converter translates each post, replays it and compares the resulting state and ordered requests with the translated old results. Use `Upgrade.post` for an individual queued input. Stop on failure and keep the original version. Save a successful upgrade together with its version and existing delivery records.
 

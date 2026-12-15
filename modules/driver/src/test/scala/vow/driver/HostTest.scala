@@ -6,11 +6,11 @@ import munit.CatsEffectSuite
 import java.nio.file.Files
 
 class HostTest extends CatsEffectSuite:
-  private val batch = "examples/studio/batch.flow"
+  private val batch = "examples/studio/batch.vow"
 
   List(
     (batch, "capacity Press 1 when Cover.Printing | Insert.Printing", "Cover.Machine.Print"),
-    ("examples/checkout/shop.flow", "Payment.Work.Charge", "Payment commitment Payment"),
+    ("examples/checkout/shop.vow", "Payment.Work.Charge", "Payment commitment Payment"),
     ("examples/printing/v2.vow", "journal Produce", "Authenticate the author"),
     ("examples/deliveries/v2.vow", "commitment Deliver", "trusted readings")
   ).foreach: (path, first, second) =>
@@ -51,15 +51,15 @@ class HostTest extends CatsEffectSuite:
   ).foreach: (old, fresh, message) =>
     test(s"check all shared holders on upgrade from [$old] to [$fresh]"):
       Samples.scratch.use: folder =>
-        val prior = folder.resolve("old.flow").toString
-        val next  = folder.resolve("new.flow").toString
+        val prior = folder.resolve("old.vow").toString
+        val next  = folder.resolve("new.vow").toString
         val log   = folder.resolve("saved").toString
         val dest  = folder.resolve("copy")
         for
           _ <- IO.blocking:
                  val _ = Files.writeString(folder.resolve("Task.vow"), task)
-                 val _ = Files.writeString(folder.resolve("old.flow"), spec(old))
-                 Files.writeString(folder.resolve("new.flow"), spec(fresh))
+                 val _ = Files.writeString(folder.resolve("old.vow"), spec(old))
+                 Files.writeString(folder.resolve("new.vow"), spec(fresh))
           posted <- Main.execute(List(
                       "post",
                       prior,
@@ -102,6 +102,12 @@ class HostTest extends CatsEffectSuite:
         assert(!code.contains("java.") && !code.contains("vow.driver"))
         assert(before.contains("def checkHost"))
 
-  List("--experimental", "--proof").foreach: flag =>
-    test(s"flow build refuses process-only $flag"):
-      Main.execute(List("build", batch, flag)).map(_.status).assertEquals(2)
+  test("flow build refuses process-only experimental flag"):
+    Main.execute(List("build", batch, "--experimental")).map(_.status).assertEquals(2)
+
+  test("flow proof uses all inputs and every finite pool"):
+    Samples.scratch.use: dir =>
+      Main.execute(List("build", batch, "--proof", "--out", dir.toString)).flatMap: result =>
+        assertEquals(result.status, 0, result)
+        Samples.read(dir.resolve("Vow_Population.thy").toString).map: proof =>
+          assert(proof.contains("theory Vow_Population"), proof.take(200))

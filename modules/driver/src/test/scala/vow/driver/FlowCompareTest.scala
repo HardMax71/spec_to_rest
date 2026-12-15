@@ -6,8 +6,8 @@ import munit.CatsEffectSuite
 import java.nio.file.Files
 
 class FlowCompareTest extends CatsEffectSuite:
-  private val base    = "examples/checkout/shop.flow"
-  private val revised = "examples/checkout/record.flow"
+  private val base    = "examples/checkout/shop.vow"
+  private val revised = "examples/checkout/record.vow"
 
   List((base, revised), (revised, base)).foreach: (a, b) =>
     test(s"preserve both receipt orders from $a to $b"):
@@ -19,7 +19,7 @@ class FlowCompareTest extends CatsEffectSuite:
         )
 
   test("two independently scheduled instances share one resource"):
-    Main.execute(List("explore", "examples/studio/batch.flow")).map: result =>
+    Main.execute(List("explore", "examples/studio/batch.vow")).map: result =>
       assertEquals(result.status, 0, result)
       assert(
         result.text.contains("7 configurations | 5 offers | closed inputs | at most 4"),
@@ -67,7 +67,7 @@ class FlowCompareTest extends CatsEffectSuite:
         IO.blocking:
           val folder = Files.createDirectory(dir.resolve(name))
           val _      = Files.writeString(folder.resolve("Task.vow"), process)
-          Files.writeString(folder.resolve("spec.flow"), spec).toString
+          Files.writeString(folder.resolve("spec.vow"), spec).toString
       for
         a      <- put("a", old, original)
         b      <- put("b", source, flow)

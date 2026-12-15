@@ -6,8 +6,8 @@ import munit.CatsEffectSuite
 import java.nio.file.Files
 
 class InputDomainTest extends CatsEffectSuite:
-  private val payment  = "examples/checkout/payment.flow"
-  private val batch    = "examples/studio/batch.flow"
+  private val payment  = "examples/checkout/payments.vow"
+  private val batch    = "examples/studio/batch.vow"
   private val typed    = "--all-inputs"
   private val anyCases = "--any-cases"
 
@@ -27,7 +27,7 @@ class InputDomainTest extends CatsEffectSuite:
     (List("explore", batch, anyCases, "--cases", "1"), 2, "Unexpected option"),
     (List("explore", batch, "--cases", "1", anyCases), 2, "Unexpected option"),
     (List("diff", payment, payment, typed), 0, "all typed inputs"),
-    (List("diff", "a.vow", "b.vow", typed), 2, "two .flow")
+    (List("diff", Samples.first, Samples.second, typed), 2, "two flows")
   ).foreach: (args, status, expected) =>
     test(args.mkString(" ")):
       Main.execute(args).map: actual =>
@@ -40,7 +40,7 @@ class InputDomainTest extends CatsEffectSuite:
       flags: String*
   )(inspect: Response => Unit): IO[Unit] =
     Samples.scratch.use: dir =>
-      val path = dir.resolve("sample.flow")
+      val path = dir.resolve("sample.vow")
       IO.blocking:
         val _ = Files.writeString(dir.resolve("One.vow"), source)
         val _ = Files.writeString(path, s"edition 1 flow Demo { use One finish Closed $body }")
@@ -90,7 +90,7 @@ class InputDomainTest extends CatsEffectSuite:
              assert(actual.text.contains("One.Wrong"), actual)
       _ <- check(model, ""): actual =>
              assertEquals(actual.status, 1, actual)
-             assert(actual.text.contains("sample.flow:1:"), actual)
+             assert(actual.text.contains("sample.vow:1:"), actual)
     yield ()
 
   test("cutoffs between literals do not omit a gap or invent numeric neighbors"):

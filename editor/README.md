@@ -12,12 +12,12 @@ Configure an LSP client to launch `node /absolute/path/to/editor/server.mjs` ove
 
 ## Neovim
 
-This configuration uses the [Neovim 0.11 LSP API](https://github.com/neovim/neovim/blob/v0.11.3/runtime/doc/lsp.txt) and [file type detection](https://github.com/neovim/neovim/blob/v0.11.3/runtime/doc/lua.txt). Change `root` to the directory containing the extracted bundle. Limit the extension list if you already use `.trace` or `.flow` for another language.
+This configuration uses the [Neovim 0.11 LSP API](https://github.com/neovim/neovim/blob/v0.11.3/runtime/doc/lsp.txt) and [file type detection](https://github.com/neovim/neovim/blob/v0.11.3/runtime/doc/lua.txt). Change `root` to the directory containing the extracted bundle.
 
 ```lua
 local root = vim.fn.expand("$HOME/tools/vow")
 vim.filetype.add({
-  extension = { vow = "vow", vowlib = "vow", flow = "vow", migration = "vow", trace = "vow" },
+  extension = { vow = "vow" },
 })
 vim.lsp.config("vow", {
   cmd = { "node", root .. "/editor/server.mjs" },
@@ -31,10 +31,7 @@ vim.lsp.enable("vow")
 
 Open [Sale.vow](../examples/checkout/Sale.vow). Replace `Order` in the first source field with `Unknown`. The editor should report `V104` on the changed line. Undo the edit. Hover over `Order` to see where it came from. After a successful check, try completion just after `Desk.` in the start rule. Suggestions taken from a previous valid buffer are labeled.
 
-| File | Feedback |
-| --- | --- |
-| `.vow` | Type and rule checks, hover, declaration and keyword completion, formatting |
-| `.vowlib`, `.migration`, `.trace`, `.flow` | Syntax diagnostics and formatting |
+Every source uses `.vow`. The compiler reads the unsaved text to choose the checks. Processes get type and rule checks. Libraries resolve their imports. Flows check links, fields, completion and shared resources. Hover over a qualified event to see its payload. Standalone migrations and histories get syntax checks. Check their meaning against the relevant processes with `diff --migration` and `run`.
 
 The server reads dependencies and locks from disk. Saving a library rechecks open processes. Review changed imports before running [`vow lock`](../LANGUAGE.md#running-the-compiler). For an expensive analysis the editor may time out after 15 seconds. Use the command line to see the full result.
 

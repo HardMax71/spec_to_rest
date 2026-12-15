@@ -2,7 +2,7 @@
 
 When a policy changes, what happens to cases already in progress? Describe the states, events and expected outcomes of a business process. The compiler checks the rules and shows concrete cases where two versions disagree.
 
-Write the decision in a `.vow` file. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module with matching tests.
+Use `.vow` for every source file. Start a file with a versioned module, a flow, a migration or a sequence of events. The compiler reads the declarations to tell them apart. Each file has one role. A module can define a process or share types and ports. Use `vow check` to test its rules, `vow diff` to compare versions and `vow build` to generate a Scala 3 module with matching tests.
 
 **Edition 1 is a working preview.** The compiler checks individual decisions and explores connected processes. You can run a case locally or [embed a whole flow](FLOWS.md#embed-a-flow-in-your-application). Your application owns storage, scheduling and delivery. [What the checks cover](VERIFICATION.md)
 
@@ -69,10 +69,10 @@ The `RevisedDrawing` example tries a stale revision and the wrong drawing before
 5. Awaiting(drawing=@A12, revision=3) / Supervisor.Release(drawing=@A12, revision=3) -> Queued emit Machine.Queue(drawing=@A12, revision=3) | on line 18
 ```
 
-You can also try a sequence without changing the process. This [refund history](examples/refunds.trace) starts from a saved case, requests a payment and then repeats the approval.
+You can also try a sequence without changing the process. This [refund history](examples/refund-events.vow) starts from a saved case, requests a payment and then repeats the approval.
 
 ```sh
-./vow run examples/refunds.vow examples/refunds.trace
+./vow run examples/refunds.vow examples/refund-events.vow
 ```
 
 `run` simulates decisions in memory. It never sends requests. To protect a case on every build, save it as a [named example](LANGUAGE.md#named-examples-and-event-histories) after the process. A change to a previous example's outcome fails `diff` even if someone deletes the example.
@@ -95,10 +95,10 @@ commitment Reimburse {
 ```sh
 ./vow run examples/credits/v2.vow
 ./vow diff examples/credits/v1.vow examples/credits/v2.vow \
-  --migration examples/credits/upgrade.migration
+  --migration examples/credits/upgrade.vow
 ```
 
-Watch `pending Reimburse(account=@A, amount=1200)` survive the escalation and the wrong receipt. The matching receipt clears it. The [upgrade](examples/credits/upgrade.migration) renames `Review` to `Escalated` and reorders the fields. The compiler checks that the same account is still owed the same amount.
+Watch `pending Reimburse(account=@A, amount=1200)` survive the escalation and the wrong receipt. The matching receipt clears it. The [upgrade](examples/credits/upgrade.vow) renames `Review` to `Escalated` and reorders the fields. The compiler checks that the same account is still owed the same amount.
 
 Try changing the `on Clock.Overdue` action and its matching expectation to close the case with `-> Paid`. The [commitment](LANGUAGE.md#commitments) still catches the missing payment evidence.
 
@@ -119,17 +119,17 @@ A customer orders 12 units and receives four. The shop asks the depot to stop. T
 ```sh
 ./vow run examples/orders/v2.vow
 ./vow diff examples/orders/v1.vow examples/orders/v2.vow \
-  --migration examples/orders/upgrade.migration
+  --migration examples/orders/upgrade.vow
 ```
 
 In [the order process](examples/orders/v2.vow), the depot reports the quantity left to ship. Watch `Ship` fall from 12 to 8 to 5. The old confirmation for 8 fails. Confirmation for 5 replaces `Ship` with `Restore`, and only a matching ledger receipt clears it. The second example shows what happens when the final shipment beats cancellation. [How partial fulfillment works](LANGUAGE.md#partial-fulfillment-and-cancellation)
 
 ## Coordinate payment and stock
 
-Can a sale finish if stock is reserved before payment arrives? Check both orders of arrival in the [checkout flow](examples/checkout/shop.flow).
+Can a sale finish if stock is reserved before payment arrives? Check both orders of arrival in the [checkout flow](examples/checkout/shop.vow).
 
 ```sh
-./vow explore examples/checkout/shop.flow
+./vow explore examples/checkout/shop.vow
 ```
 
 [Run a case across restarts](FLOWS.md) to submit events, inspect queued work and acknowledge delivery.
@@ -139,14 +139,14 @@ Can a sale finish if stock is reserved before payment arrives? Check both orders
 A press reports four copies printed, then three more. The desk reduces the order from twelve to ten. The first count turns out to be two, and the press withdraws the second report. How many copies are still due?
 
 ```sh
-./vow run examples/printing/v2.vow examples/printing/recount.trace
+./vow run examples/printing/v2.vow examples/printing/recount.vow
 ```
 
 Eight copies remain. The [journal](JOURNAL.md) records each accepted report under its own ID, so a recount can change one report while preserving the original evidence. Run the same command without the trace file to try stale updates, retries and a reversal after the job closes.
 
 ## Share definitions across processes
 
-A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vowlib) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vowlib).
+A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use the same receipt, branch and amount types. The [counter](examples/store/Store/Counter.v1.vow) accepts events for both processes. Each process decides which request to send to the [ledger](examples/store/Store/Books.v1.vow).
 
 ```sh
 ./vow inspect examples/store/return.vow
@@ -154,7 +154,7 @@ A [sale](examples/store/sale.vow) and a [return](examples/store/return.vow) use 
 ./vow run examples/store/return.vow
 ```
 
-Look for `Price = Store.Types.Cents` in the inspection output. The returns desk calls the amount `Price`. The bound still comes from [one declaration](examples/store/Store/Types.v1.vowlib).
+Look for `Price = Store.Types.Cents` in the inspection output. The returns desk calls the amount `Price`. The bound still comes from [one declaration](examples/store/Store/Types.v1.vow).
 
 Both processes include a lock file. If you edit the shared declaration, inspect each affected process and review the change. Use `./vow lock examples/store/return.vow` to accept the change for returns. Sales stays on hold until you update its lock too. See [local libraries](LANGUAGE.md#local-libraries) for the versioning rules.
 
@@ -165,22 +165,22 @@ The desk adds app delivery to email and letters. The [new rules](examples/notice
 ```sh
 ./vow run examples/notices/v2.vow
 ./vow diff examples/notices/v1.vow examples/notices/v2.vow \
-  --migration examples/notices/upgrade.migration
+  --migration examples/notices/upgrade.vow
 ```
 
-The [migration](examples/notices/upgrade.migration) keeps each delivery channel and gives old work the full format. The compiler checks the old inputs and flags the new example for review. See [named choices](LANGUAGE.md#named-choices) for how to declare a set of allowed values.
+The [migration](examples/notices/upgrade.vow) keeps each delivery channel and gives old work the full format. The compiler checks the old inputs and flags the new example for review. See [named choices](LANGUAGE.md#named-choices) for how to declare a set of allowed values.
 
 ## Upgrade cases already in progress
 
 The library adds renewals. Yesterday's loans still have a book and a loan period. What should the renewal count be? A return might already be waiting in a queue, or the library might have accepted it and asked staff to put the book back.
 
-The [migration](examples/loans/upgrade.migration) sets the count to zero and translates both kinds of pending work. Check it against [the old rules](examples/loans/v1.vow) and [the new ones](examples/loans/v2.vow).
+The [migration](examples/loans/upgrade.vow) sets the count to zero and translates both kinds of pending work. Check it against [the old rules](examples/loans/v1.vow) and [the new ones](examples/loans/v2.vow).
 
 ```sh
 loans=examples/loans
-./vow diff "$loans/v1.vow" "$loans/v2.vow" --migration "$loans/upgrade.migration"
+./vow diff "$loans/v1.vow" "$loans/v2.vow" --migration "$loans/upgrade.vow"
 ./vow build "$loans/v2.vow"
-./vow emit-migration "$loans/v1.vow" "$loans/v2.vow" "$loans/upgrade.migration"
+./vow emit-migration "$loans/v1.vow" "$loans/v2.vow" "$loans/upgrade.vow"
 ```
 
 `PRESERVED` means an old event still produces the same decision after translating the records. Try changing just the migration to `renewals = 1`. The two programs still pass individually, but opening a loan now gives different results depending on when the upgrade happens. The compiler shows both outcomes and refuses to write the converter.
@@ -207,7 +207,7 @@ For the application, compile `LoanDecision.scala` and `LoanMigrationV1ToV2.scala
 
 The examples below pair a process with a small Scala caller. The compiler generates the decision module. Your application supplies the entry point, storage and integrations.
 
-For several processes acting together, run `./vow inspect examples/studio/batch.flow --requirements` and `./vow build examples/studio/batch.flow --out out`. Inspecting a flow checks its participants and links. The resulting module handles linked events for one case and reports its resource use. A second file contains [checks for your host](FLOWS.md#test-a-host). You can use rows, documents or streams as long as the commit protects the same business rules.
+For several processes acting together, run `./vow inspect examples/studio/batch.vow --requirements` and `./vow build examples/studio/batch.vow --out out`. Inspecting a flow checks its participants and links. Building a flow checks completion across all admitted inputs and any finite number of cases. The resulting module handles linked events for one case and reports its resource use. A second file contains [checks for your host](FLOWS.md#test-a-host). You can use rows, documents or streams as long as the commit protects the same business rules.
 
 For a single process, `./vow inspect examples/deliveries/v2.vow --requirements` lists the evidence, clock readings and external requests the host handles. Process comparisons flag changes to those responsibilities for review. A successful conversion of business records alone cannot validate a deployment.
 

@@ -15,15 +15,15 @@ class EditorTest extends CatsEffectSuite:
       val sources = Using.resource(Files.walk(Path.of("examples"))): stream =>
         stream.iterator().asScala.toList.filter(p =>
           Files.isRegularFile(p) &&
-            Set("vow", "flow", "trace", "migration", "vowlib").contains(p.toString.split('.').last)
+            p.toString.endsWith(".vow")
         )
       sources.foreach: source =>
         val path = source.toString
-        val first = Format(path, Files.readString(source)).fold(
+        val first = Format(Files.readString(source)).fold(
           errors => fail(path + errors.toString),
           identity
         )
-        assertEquals(Format(path, first + "\n"), Right(first), path)
+        assertEquals(Format(first + "\n"), Right(first), path)
 
   test("formatting keeps comments and guarded replay explains every choice"):
     for
@@ -33,10 +33,10 @@ class EditorTest extends CatsEffectSuite:
       assert(result.text.contains("skipped | event.fee == 0.10 = false"), result)
       assert(result.text.contains("matched | event.fee < 0.10 = true"), result)
       val input  = text.replace("units: Units", "units:Units") + "// Keep these  words.\n"
-      val output = Format("case.vow", input).getOrElse(fail("format"))
+      val output = Format(input).getOrElse(fail("format"))
       assert(output.endsWith("// Keep these  words."))
       assert(output.contains("units: Units"))
-      assert(Format("x.vow", "edition").isLeft)
+      assert(Format("edition").isLeft)
 
   test("check unsaved text against libraries on disk without changing the saved file"):
     val path = "examples/checkout/Sale.vow"
@@ -49,7 +49,7 @@ class EditorTest extends CatsEffectSuite:
 
   test("format checking reports drift without writing the file"):
     Samples.scratch.use: dir =>
-      val path = dir.resolve("file.trace")
+      val path = dir.resolve("file.vow")
       for
         _        <- IO.blocking(Files.writeString(path, "Desk.Open(n=1)\n"))
         checked  <- Main.execute(List("fmt", path.toString, "--check"))

@@ -11,7 +11,10 @@ import vow.syntax.Parser
 import java.nio.file.Files
 import java.nio.file.Path
 
-final private[driver] case class FlowFile(flow: Flow, digest: String)
+final private[driver] case class FlowFile(flow: Flow, digest: String):
+  def completion(budget: Int, proof: Boolean = false): Response =
+    val result = Explore(flow, budget, Option.when(proof)(digest), None, all = true)
+    Response(result.status, result.text)
 
 private[driver] object FlowFile:
   def open(
@@ -41,19 +44,29 @@ private[driver] object FlowFile:
                    else
                      val workspace = Workspace.open(local.toString)
                      workspace.checked(budget).flatMap: checked =>
-                       Either.cond(
-                         checked.proved,
-                         id -> checked,
-                         workspace.failure(checked.unresolved)
-                       )
+                       workspace.resolved.flatMap: linked =>
+                         Either.cond(
+                           checked.proved,
+                           id -> (checked, linked.fingerprint),
+                           workspace.failure(checked.unresolved)
+                         )
         modules = files.toMap
-        pairs   = spec.actors.map(p => p.actor.text -> modules(p.file.text))
-        linked <- Flow.link(spec, pairs.toMap).leftMap(source.failure)
-        pins    = pairs.map((id, checked) => id + " " + checked.plan.digest)
+        pairs   = spec.actors.map(p => p.actor.text -> modules(p.file.text)._1)
+        linked <-
+          Flow.link(spec, pairs.toMap, modules.view.mapValues(_._2).toMap).leftMap(source.failure)
+        pins = pairs.map((id, checked) => id + " " + checked.plan.digest)
       yield FlowFile(linked, Parser.digest((Parser.digest(source.text) :: pins).mkString("\n")))
 
-  def compare(previous: String, current: String, budget: Int, all: Boolean): IO[Response] =
-    (open(previous, budget), open(current, budget)).tupled.map:
+  def compare(
+      previous: Driver.Input,
+      current: Driver.Input,
+      budget: Int,
+      all: Boolean
+  ): IO[Response] =
+    (
+      open(previous.path, budget, Some(previous.text)),
+      open(current.path, budget, Some(current.text))
+    ).tupled.map:
       case (Left(failure), _) => failure
       case (_, Left(failure)) => failure
       case (Right(old), Right(fresh)) =>

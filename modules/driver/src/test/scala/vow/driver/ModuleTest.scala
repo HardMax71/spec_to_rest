@@ -29,8 +29,8 @@ class ModuleTest extends CatsEffectSuite:
   ): IO[String] =
     IO.blocking:
       val shared = Files.createDirectory(folder.resolve("Shared"))
-      val _      = Files.writeString(shared.resolve("Types.v1.vowlib"), base)
-      val _      = Files.writeString(shared.resolve("Events.v1.vowlib"), library)
+      val _      = Files.writeString(shared.resolve("Types.v1.vow"), base)
+      val _      = Files.writeString(shared.resolve("Events.v1.vow"), library)
       Files.writeString(folder.resolve("entry.vow"), code).toString
 
   private def command(status: Int, args: String*): IO[String] =
@@ -85,7 +85,7 @@ class ModuleTest extends CatsEffectSuite:
         for
           file   <- setup(folder, process, base = base)
           result <- command(1, "inspect", file)
-        yield assert(result.contains(error) && result.contains("Types.v1.vowlib:"), result)
+        yield assert(result.contains(error) && result.contains("Types.v1.vow:"), result)
 
   test("a shared range with a different owner is a different type"):
     Samples.scratch.use: folder =>
@@ -97,7 +97,7 @@ class ModuleTest extends CatsEffectSuite:
       for
         file <- setup(folder, code)
         _ <- IO.blocking(Files.writeString(
-               folder.resolve("Other.v1.vowlib"),
+               folder.resolve("Other.v1.vow"),
                types.replace("Shared.Types", "Other")
              ))
         error <- command(1, "inspect", file)
@@ -109,10 +109,10 @@ class ModuleTest extends CatsEffectSuite:
         root <- IO.blocking(Files.createDirectory(folder.resolve("nested")))
         file <- setup(root, process)
         _ <- IO.blocking:
-               val lib = root.resolve("Shared/Types.v1.vowlib")
+               val lib = root.resolve("Shared/Types.v1.vow")
                Files.createSymbolicLink(lib, Files.move(lib, folder.resolve("external")))
         error <- command(1, "inspect", file)
-      yield assert(error.contains("V121") && error.contains("Events.v1.vowlib:"), error)
+      yield assert(error.contains("V121") && error.contains("Events.v1.vow:"), error)
 
   test("diagnostics identify the local import for unhandled variants"):
     Samples.scratch.use: folder =>
@@ -127,7 +127,7 @@ class ModuleTest extends CatsEffectSuite:
 
   test("transitive pins protect every output and bind the decision to reviewed library contents"):
     Samples.scratch.use: folder =>
-      val lib      = folder.resolve("Shared/Types.v1.vowlib")
+      val lib      = folder.resolve("Shared/Types.v1.vow")
       val out      = folder.resolve("out")
       val decision = out.resolve("JobDecision.scala")
       for
@@ -189,7 +189,7 @@ class ModuleTest extends CatsEffectSuite:
         file   <- setup(folder, old)
         update <- IO.blocking(Files.writeString(folder.resolve("new.vow"), next).toString)
         spec <- IO.blocking(Files.writeString(
-                  folder.resolve("new.migration"),
+                  folder.resolve("rename.vow"),
                   "edition 1 module Test.App version 1 -> 2 process Job {}"
                 ).toString)
         _      <- command(0, "lock", file)
@@ -238,12 +238,12 @@ class ModuleTest extends CatsEffectSuite:
     Samples.scratch.use: folder =>
       val current =
         process.replace("App version 1", "App version 2").replace("Shared.Events", "Shared.Mirror")
-      val spec   = folder.resolve("mapping.migration")
+      val spec   = folder.resolve("mapping.vow")
       val header = "edition 1 module Test.App version 1 -> 2 process Job"
       for
         file <- setup(folder, process)
         _ <- IO.blocking(Files.writeString(
-               folder.resolve("Shared/Mirror.v1.vowlib"),
+               folder.resolve("Shared/Mirror.v1.vow"),
                inputs.replace("Shared.Events", "Shared.Mirror")
              ))
         update  <- IO.blocking(Files.writeString(folder.resolve("new.vow"), current).toString)

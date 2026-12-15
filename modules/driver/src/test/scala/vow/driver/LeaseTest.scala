@@ -5,7 +5,7 @@ import munit.CatsEffectSuite
 import vow.driver.CaseLog.Command
 
 class LeaseTest extends CatsEffectSuite:
-  private val checkout = "examples/checkout/shop.flow"
+  private val checkout = "examples/checkout/shop.vow"
   private val open     = Command.Post("sale", 0, "Sale.Desk.Submit(order=@Blue)")
   private val id       = "sale.1"
 
@@ -58,7 +58,7 @@ class LeaseTest extends CatsEffectSuite:
     Samples.scratch.use: dir =>
       val original = dir.resolve("a").toString
       val target   = dir.resolve("b").toString
-      val next     = "examples/checkout/record.flow"
+      val next     = "examples/checkout/record.vow"
       for
         _ <- Main.execute(List(
                "post",

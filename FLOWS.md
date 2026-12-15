@@ -4,10 +4,10 @@ A sale needs two confirmations. The depot can reserve stock while the customer i
 
 ## Check both orders of arrival
 
-The [checkout flow](examples/checkout/shop.flow) connects three ordinary decisions. Each `use` reads a sibling file of the same name, such as [Payment.vow](examples/checkout/Payment.vow). Each participant has its own saved state in this case. All three use the same [order identity](examples/checkout/Shop/Types.v1.vowlib).
+The [checkout flow](examples/checkout/shop.vow) connects three ordinary decisions. Each `use` reads a sibling file of the same name, such as [Payment.vow](examples/checkout/Payment.vow). Each participant has its own saved state in this case. All three use the same [order identity](examples/checkout/Shop/Types.v1.vow).
 
 ```sh
-./vow explore examples/checkout/shop.flow
+./vow explore examples/checkout/shop.vow
 ```
 
 ```text
@@ -26,10 +26,10 @@ Use one case per order. A non-journaled process can participate in a flow. For a
 
 ## Check every admitted input
 
-In the [payment flow](examples/checkout/payment.flow), both example events use `@Blue`. A mistaken rule that accepted another order's receipt could pass a test that only ever mentions Blue.
+In the [payment flow](examples/checkout/payments.vow), both example events use `@Blue`. A mistaken rule that accepted another order's receipt could pass a test that only ever mentions Blue.
 
 ```sh
-payments=examples/checkout/payment.flow
+payments=examples/checkout/payments.vow
 ./vow explore "$payments"
 ./vow explore "$payments" --all-inputs
 ./vow verify "$payments" 'AF(finished)' --all-inputs
@@ -41,10 +41,10 @@ The checker can reuse names because an ID only matters while a participant remem
 
 ### Compare times across events
 
-In the [appointment flow](examples/appointments/room.flow), admission records `at` and a later start reports `now`. The [process](examples/appointments/Visit.vow) accepts a start at or after admission. The two ports admit any valid millisecond value.
+In the [appointment flow](examples/appointments/room.vow), admission records `at` and a later start reports `now`. The [process](examples/appointments/Visit.vow) accepts a start at or after admission. The two ports admit any valid millisecond value.
 
 ```sh
-visits=examples/appointments/room.flow
+visits=examples/appointments/room.vow
 ./vow explore "$visits" --all-inputs --any-cases
 ./vow verify "$visits" 'AF(finished)' --all-inputs
 ```
@@ -55,10 +55,10 @@ Read [how time comparisons work](VERIFICATION.md#ordered-timestamps-across-event
 
 ### Follow a history backward
 
-An [archive search](examples/archive/history.flow) starts at a cursor. Each page must move to an earlier instant. An end marker can finish the search at any point.
+An [archive search](examples/archive/history.vow) starts at a cursor. Each page must move to an earlier instant. An end marker can finish the search at any point.
 
 ```sh
-archive=examples/archive/history.flow
+archive=examples/archive/history.vow
 ./vow explore "$archive" --all-inputs --any-cases --budget 1000
 ./vow verify "$archive" 'AF(finished)' --all-inputs --budget 1000
 ```
@@ -67,7 +67,7 @@ The longest search starts at the largest instant, visits every earlier milliseco
 
 ## Share one resource
 
-A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](examples/studio/batch.flow) uses two instances of [the same job](examples/studio/Job.vow).
+A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](examples/studio/batch.vow) uses two instances of [the same job](examples/studio/Job.vow).
 
 ```text
 use Slot finish Complete
@@ -78,7 +78,7 @@ use Job as Insert finish Done
 `Cover` and `Insert` have independent states. Links address each instance by its local name. [Slot](examples/studio/Slot.vow) decides which job may print. The rule `avoid Cover.Printing and Insert.Printing` checks that they never both hold the press after an accepted input.
 
 ```sh
-batch=examples/studio/batch.flow
+batch=examples/studio/batch.vow
 log=$(mktemp -d)/press.log
 ./vow explore "$batch"
 ./vow post "$batch" "$log" --case A --at 0 --id open 'Slot.Desk.Open'
@@ -146,11 +146,11 @@ A configuration with no accepted successor repeats itself for the purposes of a 
 
 ## Embed a flow in your application
 
-Two orders can each have the right revision and still compete for the last press. The [printing flow](examples/studio/batch.flow) declares who occupies it. Your application decides which orders share a physical press and how to commit a reservation.
+Two orders can each have the right revision and still compete for the last press. The [printing flow](examples/studio/batch.vow) declares who occupies it. Your application decides which orders share a physical press and how to commit a reservation.
 
 ```sh
-./vow inspect examples/studio/batch.flow --requirements
-./vow build examples/studio/batch.flow --out out
+./vow inspect examples/studio/batch.vow --requirements
+./vow build examples/studio/batch.vow --out out
 ```
 
 The build produces `PrintBatchFlow.scala` and `PrintBatchFlowChecks.scala`. The first file needs only the Scala 3 standard library. The second contains tests. You can regenerate it separately with `emit-tests`. Keep different versions in separate output directories.
@@ -192,7 +192,7 @@ Run the generated checks as an ordinary Scala main class during development. For
 scala-cli run PrintBatchFlow.scala PrintBatchFlowChecks.scala --main-class vow.generated.flows.PrintBatchFlowChecks
 ```
 
-This checks generated decisions against up to 128 samples from the interpreter. It includes fixed offers and up to four representative inputs per open port, subject to the budget. It checks refusal codes, next states, obligations, completion, resource use and ordered requests. Use `explore` and `verify` to analyze the full input domain. A successful build alone makes no claim about termination or the host.
+This checks generated decisions against up to 128 samples from the interpreter. It includes fixed offers and up to four representative inputs per open port, subject to the budget. It checks refusal codes, next states, obligations, completion, resource use and ordered requests. Use `explore` and `verify` to analyze the full input domain. Before writing either file, `build` checks completion with the same scope as `explore --all-inputs --any-cases`. A reachable deadlock, a cycle or an inconclusive analysis stops generation. This counts accepted events. The host still has to arrange delivery. Add `--proof` to export the population certificate for Isabelle.
 
 To test your implementation, call `PrintBatchFlowChecks.checkHost(() => freshProbe())`. Implement the generated `Probe` in your own test suite. Each call to the factory needs an isolated, disposable environment with delivery paused. The tests issue writes.
 
@@ -214,7 +214,7 @@ The remaining CLI examples use local files for development, inspection and repla
 In a source checkout, use `./target/vow`. In a bundle, use `./vow`. Choose a new case file in a private local directory. Each line below starts a new process.
 
 ```sh
-flow=examples/checkout/shop.flow
+flow=examples/checkout/shop.vow
 order=$(mktemp -d)/order.log
 ./vow post "$flow" "$order" --id submit --at 0 'Sale.Desk.Submit(order=@Blue)'
 ./vow pending "$flow" "$order"
@@ -291,7 +291,7 @@ import { httpStore } from "./examples/workers/http.mjs"
 import { transact } from "./examples/workers/transaction.mjs"
 
 const store = httpStore(poolURL, authenticatedFetch)
-const result = await transact(store, "./vow", "examples/studio/batch.flow",
+const result = await transact(store, "./vow", "examples/studio/batch.vow",
   "A", "post", ["--id", "open", "--at", "0", "Slot.Desk.Open"])
 ```
 
@@ -303,10 +303,10 @@ Keep the storage version distinct from a case revision. Two cases competing for 
 
 ## Change the participants in a live case
 
-The [revised checkout](examples/checkout/record.flow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). A successful replay of a completed order could still miss a change that only affects orders awaiting payment. First compare all possible histories for these closed offers.
+The [revised checkout](examples/checkout/record.vow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). A successful replay of a completed order could still miss a change that only affects orders awaiting payment. First compare all possible histories for these closed offers.
 
 ```sh
-new=examples/checkout/record.flow
+new=examples/checkout/record.vow
 ./vow explore "$new"
 ./vow diff "$flow" "$new"
 ```
@@ -315,7 +315,7 @@ new=examples/checkout/record.flow
 PRESERVED | Checkout | 5 reachable pairs | 3 offers | closed inputs
 ```
 
-The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. A change to the set of admitted inputs, a public contract or a participant with commitments stops the comparison. For open flows use `vow diff old.flow new.flow --all-inputs`. Both versions must expose the same `accept` ports. Changing only a sample on one of those ports leaves the admitted inputs unchanged. A behavioral difference includes a shortest input history that exposes it. Internal state names can differ.
+The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. A change to the set of admitted inputs, a public contract or a participant with commitments stops the comparison. For open flows use `vow diff old.vow new.vow --all-inputs`. Both versions must expose the same `accept` ports. Changing only a sample on one of those ports leaves the admitted inputs unchanged. A behavioral difference includes a shortest input history that exposes it. Internal state names can differ.
 
 Shared resource names, limits and holder states must agree even if the current cases happen to use no capacity. A change produces `V409` on comparison. Local `upgrade` stops with `V414` if shared reservations, external requests or evidence requirements change. Before a host migrates such a model, stop old writers, reconcile all outstanding reservations and work identities, and check the new totals against the new limits. Route subsequent commands to the new model only after that succeeds.
 
@@ -328,7 +328,7 @@ With the completed `$order` case from [Restart a case](#restart-a-case), pause i
 
 The new case contains the additional audit record. It retains the original event IDs, revision, delivery acknowledgements and scheduled work. Switch workers to the new flow and case file together. Keep the same external case identifier, and archive the old file. Running both copies could duplicate delivery.
 
-`upgrade` replays the accepted history on both flows. It compares each result, issued work, completion status and the saved states of participants with commitments. The flow name, external contract and sources of protected participants must stay stable. An incompatible record stops the replay and identifies its position. The command needs a fresh output path and a local filesystem with hard links.
+`upgrade` replays the accepted history on both flows. It compares each result, issued work, completion status and the saved states of participants with commitments. The flow name, external contract and tokens of protected participants and their imports must stay stable. Formatting and comments can change. Source hashes still include every byte, so refresh any changed library locks and use the exact deployed version to read the old log. An incompatible record stops the replay and identifies its position. The command needs a fresh output path and a local filesystem with hard links.
 
 You can split or combine internal participants in one case this way. The check covers this particular history. It cannot combine two customers' logs or authorize a change to an external agreement. Use [process migrations](LANGUAGE.md#migrations) for a typed conversion of all old records.
 

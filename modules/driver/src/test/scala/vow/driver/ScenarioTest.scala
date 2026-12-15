@@ -115,7 +115,7 @@ class ScenarioTest extends CatsEffectSuite:
       val bad = actions.replace("Stock.Log(id = @A)", "Stock.Log(id = @B)")
       for
         program    <- IO.blocking(Files.writeString(folder.resolve("base.vow"), base))
-        trace      <- IO.blocking(Files.writeString(folder.resolve("bad.trace"), bad))
+        trace      <- IO.blocking(Files.writeString(folder.resolve("bad.vow"), bad))
         failed     <- Main.execute(List("run", program.toString, trace.toString))
         absent     <- Main.execute(List("run", program.toString))
         _          <- IO.blocking(Files.writeString(program, base + s"expect Fail { $bad }"))
@@ -126,7 +126,7 @@ class ScenarioTest extends CatsEffectSuite:
       yield
         assertEquals(failed.status, 1)
         List(
-          "bad.trace:3:1: V208",
+          "bad.vow:3:1: V208",
           "Trace step 3",
           "Stock.Log(id=@B)",
           "Stock.Log(id=@A)",
@@ -139,7 +139,7 @@ class ScenarioTest extends CatsEffectSuite:
         assert(!created)
 
   test("a trace may resume a saved case and omit an expected answer"):
-    Main.execute(List("run", "examples/refunds.vow", "examples/refunds.trace")).map: result =>
+    Main.execute(List("run", "examples/refunds.vow", "examples/refund-events.vow")).map: result =>
       assertEquals(result.status, 0)
       assert(result.ascii.contains("Review(amount=5000) | else line"), result.ascii)
       assert(
@@ -152,7 +152,7 @@ class ScenarioTest extends CatsEffectSuite:
       for
         program <- IO.blocking(Files.writeString(folder.resolve("input.vow"), base))
         trace <-
-          IO.blocking(Files.writeString(folder.resolve("many.trace"), "Inbox.Done(id = @A)\n" * 11))
+          IO.blocking(Files.writeString(folder.resolve("many.vow"), "Inbox.Done(id = @A)\n" * 11))
         answer <- Main.execute(List("run", program.toString, trace.toString, "--budget", "10"))
       yield
         assertEquals(answer.status, 3, answer.ascii)

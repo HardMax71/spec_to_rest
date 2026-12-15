@@ -46,6 +46,7 @@ jobs:
           mkdir target/certificate
           cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Native,Population,Temporal}.thy target/certificate/
           for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow; do
+            grep -qE '^[[:space:]]*process ' "$source" || continue
             output=$(./target/vow build "$source" --proof --out target/certificate)
             snapshot=$(printf '%s\n' "$output" | awk '/\.vowsrc$/ {print $2}')
             cmp "$source" "$snapshot"
@@ -62,7 +63,8 @@ jobs:
               echo "  Vow_${name}_Native" >> ROOT
             done
           )
-          for flow in examples/*/*.flow; do
+          for flow in examples/*/*.vow; do
+            grep -qE '^[[:space:]]*flow ' "$flow" || continue
             ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
             ./target/vow explore "$flow" --all-inputs --any-cases --proof > target/certificate/Vow_Population.thy
             ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > target/certificate/Vow_Temporal.thy
@@ -96,7 +98,8 @@ jobs:
           tar -xzf "$name.tar.gz" -C extracted
           cd extracted
           env -i PATH=/nonexistent ./vow --help
-          for flow in examples/*/*.flow; do
+          for flow in examples/*/*.vow; do
+            grep -qE '^[[:space:]]*flow ' "$flow" || continue
             env -i PATH=/nonexistent ./vow explore "$flow" --all-inputs --any-cases
           done
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

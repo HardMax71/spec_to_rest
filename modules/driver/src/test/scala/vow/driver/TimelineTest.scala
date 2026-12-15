@@ -38,7 +38,7 @@ class TimelineTest extends CatsEffectSuite:
     IO.blocking:
       val _ = Files.createDirectories(folder)
       val _ = Files.writeString(folder.resolve("Task.vow"), model)
-      Files.writeString(folder.resolve("demo.flow"), offers).toString
+      Files.writeString(folder.resolve("demo.vow"), offers).toString
 
   private val ordinary = List(
     ("now >= at", List("explore"), 0, "at most 2"),
@@ -124,7 +124,7 @@ class TimelineTest extends CatsEffectSuite:
         for
           file <- IO.blocking:
                     val _ = Files.writeString(folder.resolve("Task.vow"), source)
-                    Files.writeString(folder.resolve("demo.flow"), flow).toString
+                    Files.writeString(folder.resolve("demo.vow"), flow).toString
           args    = List(file, "--all-inputs", "--budget", "1000")
           result <- Main.execute("explore" :: args)
           proof  <- Main.execute("explore" :: "--proof" :: args)

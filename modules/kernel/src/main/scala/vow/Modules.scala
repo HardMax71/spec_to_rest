@@ -38,6 +38,7 @@ object Modules:
 
   final class Library private[Modules] (
       val pin: Pin,
+      val fingerprint: String,
       private[Modules] val exports: Set[String],
       private[Modules] val content: Scope
   )
@@ -45,12 +46,21 @@ object Modules:
   def pins(modules: Map[String, Library]): List[Pin] =
     modules.valuesIterator.map(_.pin).toList.sortBy(_.module)
 
-  def library(file: Source.Library, modules: Map[String, Library]): Either[List[Problem], Library] =
+  def library(
+      file: Source.Library,
+      modules: Map[String, Library],
+      fingerprint: String
+  ): Either[List[Problem], Library] =
     val header   = Resolve.header(file.edition, file.version)
     val exports  = file.domains.map(_.name) ++ file.ports.map(_.name)
     val contents = scope(file.imports, file.domains, file.ports, modules, Some(file.module.text))
     (header, contents).mapN { (version, linked) =>
-      new Library(Pin(file.module.text, version, file.digest), exports.map(_.text).toSet, linked)
+      new Library(
+        Pin(file.module.text, version, file.digest),
+        fingerprint,
+        exports.map(_.text).toSet,
+        linked
+      )
     }.toEither.leftMap(_.toChain.toList)
 
   private def select(

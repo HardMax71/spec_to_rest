@@ -7,7 +7,7 @@ import vow.Verify
 import java.nio.file.Files
 
 class FlowTest extends CatsEffectSuite:
-  private val checkout = "examples/checkout/shop.flow"
+  private val checkout = "examples/checkout/shop.vow"
   private val worker = """edition 1 module One version 1
     |key Job
     |source Desk = Start | Done | Wait
@@ -28,7 +28,7 @@ class FlowTest extends CatsEffectSuite:
       proof: Boolean = false
   ): IO[Response] =
     Samples.scratch.use: dir =>
-      val source = dir.resolve("sample.flow")
+      val source = dir.resolve("sample.vow")
       IO.blocking:
         val _ = Files.writeString(dir.resolve("One.vow"), model)
         val _ = Files.writeString(source, s"edition 1 flow Test { use One finish Closed $body }")
@@ -108,7 +108,7 @@ class FlowTest extends CatsEffectSuite:
 
   test("distinct local types cannot cross a link on spelling alone"):
     Samples.scratch.use: dir =>
-      val source = dir.resolve("distinct.flow")
+      val source = dir.resolve("distinct.vow")
       val model = sending.replace("Next = Try", "Next = Try(job: Job)")
         .replace("Desk = Start", "Desk = Start(job: Job)").replace(
           "Desk.Start ->",
@@ -124,3 +124,72 @@ class FlowTest extends CatsEffectSuite:
         )
       *> FlowFile.explore(source.toString, 100).map: response =>
         assert(response.text.contains("pinned library"), response)
+
+  List(
+    ("offer One.Desk.Start", "V406"),
+    ("accept One.Desk.Wait offer One.Desk.Start offer One.Desk.Done", "Repeat: One.Desk.Wait")
+  ).foreach: (ports, expected) =>
+    test(s"check and build refuse $expected even outside the example offers"):
+      Samples.scratch.use: directory =>
+        val path = directory.resolve("work.vow")
+        val code = directory.resolve("TestFlow.scala")
+        for
+          _ <- IO.blocking:
+                 val _ = Files.writeString(directory.resolve("One.vow"), worker)
+                 val _ = Files.writeString(
+                   path,
+                   s"// process Test\nedition 1 flow Test { use One finish Closed $ports }"
+                 )
+                 Files.writeString(code, "old")
+          checked <- Main.execute(List("check", path.toString))
+          result  <- Main.execute(List("build", path.toString, "--out", directory.toString))
+          _       <- Samples.read(code.toString).assertEquals("old")
+        yield
+          assertEquals(checked, result)
+          assertEquals(result.status, 1, result)
+          assert(result.text.contains(expected), result)
+
+  test("flow build never publishes an unresolved result"):
+    Samples.scratch.use: directory =>
+      Main.execute(List("build", checkout, "--budget", "1", "--out", directory.toString)).flatMap:
+        result =>
+          IO.blocking:
+            assertEquals(result.status, 3, result)
+            assert(!Files.exists(directory.resolve("CheckoutFlow.scala")))
+
+  test("a protected participant keeps its behavior through formatting without losing provenance"):
+    Samples.scratch.use: directory =>
+      val payment = "examples/checkout/Payment.vow"
+      val model   = directory.resolve("Payment.vow")
+      val flow    = "examples/checkout/payments.vow"
+      val path    = directory.resolve("flow.vow")
+      for
+        source <- Samples.read(payment)
+        _ <- IO.blocking:
+               val _ = Files.createDirectory(directory.resolve("Shop"))
+               val _ = Files.copy(
+                 java.nio.file.Path.of("examples/checkout/Shop/Types.v1.vow"),
+                 directory.resolve("Shop/Types.v1.vow")
+               )
+               val _ = Files.copy(
+                 java.nio.file.Path.of(payment + ".lock"),
+                 directory.resolve("Payment.vow.lock")
+               )
+               val _ = Files.copy(java.nio.file.Path.of(flow), path)
+               Files.writeString(
+                 model,
+                 "// flow is a comment\n" + source.replace("order: Order", "order : Order") + "\n"
+               )
+        original  <- Main.execute(List("inspect", flow))
+        modified  <- Main.execute(List("inspect", path.toString))
+        same      <- Main.execute(List("diff", flow, path.toString, "--all-inputs"))
+        _         <- IO.blocking(Files.writeString(model, source.replace("NotApplicable", "Refused")))
+        different <- Main.execute(List("diff", flow, path.toString, "--all-inputs"))
+      yield
+        assertEquals(same.status, 0, same)
+        assertNotEquals(
+          original.text.linesIterator.toList.last,
+          modified.text.linesIterator.toList.last
+        )
+        assertEquals(different.status, 1, different)
+        assert(different.text.contains("protected Payment"), different)

@@ -8,7 +8,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 class StoreTest extends CatsEffectSuite:
-  private val source = "examples/checkout/shop.flow"
+  private val source = "examples/checkout/shop.vow"
   private val start  = "Sale.Desk.Submit(order=@Blue)"
   private val paid   = "Payment.Bank.Paid(order=@Blue)"
   private val stock  = "Stock.Depot.Held(order=@Blue)"
@@ -121,7 +121,7 @@ class StoreTest extends CatsEffectSuite:
 
   test("split and merge internal work without redelivering accepted requests"):
     opened: file =>
-      val added  = "examples/checkout/record.flow"
+      val added  = "examples/checkout/record.vow"
       val newer  = file.resolveSibling("newer")
       val merged = file.resolveSibling("merged")
       def convert(from: String, to: String, old: Path, dest: Path): IO[Response] =
@@ -147,7 +147,7 @@ class StoreTest extends CatsEffectSuite:
 
   test("reject a history where the new flow closes at a different point"):
     opened: file =>
-      val incompatible = file.resolveSibling("earlier.flow")
+      val incompatible = file.resolveSibling("earlier.vow")
       val out          = file.resolveSibling("newcase")
       for
         _        <- post(file, "p", 1, paid)
@@ -160,8 +160,8 @@ class StoreTest extends CatsEffectSuite:
              }
         _ <- IO.blocking(Files.createDirectory(file.resolveSibling("Shop")))
         _ <- IO.blocking(Files.copy(
-               directory.resolve("Shop/Types.v1.vowlib"),
-               file.resolveSibling("Shop/Types.v1.vowlib")
+               directory.resolve("Shop/Types.v1.vow"),
+               file.resolveSibling("Shop/Types.v1.vow")
              ))
         spec <- Samples.read(source)
         _ <-

@@ -52,7 +52,7 @@ object Driver:
   def format(path: String, checkOnly: Boolean, stdin: Boolean): IO[Response] =
     buffer(stdin).flatMap: content =>
       content.fold(read(path))(text => IO.pure(Input(path, text))).map: input =>
-        Format(path, input.text) match
+        Format(input.text) match
           case Left(problems)                           => input.failure(problems)
           case Right(text) if !checkOnly                => Response(0, text)
           case Right(text) if text + "\n" == input.text => Response(0, s"OK $path")
@@ -61,24 +61,73 @@ object Driver:
   private def read(path: String): IO[Input] =
     IO.blocking(Input(path, Files.readString(Path.of(path), StandardCharsets.UTF_8)))
 
+  private def source(path: String, stdin: Boolean): IO[Input] =
+    buffer(stdin).flatMap(_.fold(read(path))(text => IO.pure(Input(path, text))))
+
   def inspect(path: String, stdin: Boolean, requirements: Boolean, budget: Int): IO[Response] =
-    buffer(stdin).flatMap: data =>
-      if path.endsWith(".flow") then
-        FlowFile.open(path, budget, data).map(_.fold(
-          identity,
-          file =>
-            Response(0, Requirements.flow(file.flow) + "\nSHA-256 " + file.digest)
+    source(path, stdin).flatMap(input => analyze(input, budget, Some(requirements)))
+
+  private def analyze(input: Input, budget: Int, inspect: Option[Boolean]): IO[Response] =
+    import Parser.Kind
+    val data = Some(input.text)
+    Parser.kind(input.text) match
+      case Kind.Flow =>
+        FlowFile.open(input.path, budget, data).map:
+          case Left(problem) => problem
+          case Right(file) =>
+            if inspect.isEmpty then file.completion(budget)
+            else
+              val declarations = file.flow.actors.toList.sortBy(_._1).flatMap: (id, actor) =>
+                val schema = actor.plan.schema
+                def shapes(label: String, records: List[vow.Shape]): List[String] =
+                  records.map(r =>
+                    s"$label $id." + r.name + r.fields.map(f => s"${f.name}: ${f.kind}").mkString(
+                      "(",
+                      ", ",
+                      ")"
+                    )
+                  )
+                shapes("state", schema.states) ++ shapes("source", schema.inputs) ++ shapes(
+                  "sink",
+                  schema.requests
+                )
+              val prefix = if inspect.contains(true) then Nil else declarations
+              Response(
+                0,
+                (prefix ++ List(Requirements.flow(file.flow), "SHA-256 " + file.digest)).mkString(
+                  "\n"
+                )
+              )
+      case Kind.Library => IO.blocking(Workspace.inspectLibrary(input))
+      case Kind.Migration =>
+        IO.pure(Parser.migration(input.text).fold(
+          input.failure,
+          spec =>
+            Response(
+              0,
+              s"SYNTAX ONLY | ${spec.module.text} v${spec.previous.text} -> v${spec.current.text} | Use diff with --migration to check both processes."
+            )
         ))
-      else
+      case Kind.Events =>
+        IO.pure(Parser.events(input.text).fold(
+          input.failure,
+          _ =>
+            Response(0, "SYNTAX ONLY | Use run with a process to check these events.")
+        ))
+      case Kind.Process =>
         IO.blocking:
-          Workspace.open(path, data).resolved.fold(
-            identity,
-            linked =>
-              val warning = linked.pending.fold("")(message => s"UNLOCKED | $message\n")
-              val info =
-                if requirements then Requirements.process(linked.plan) else Inspect(linked.plan)
-              Response(0, warning + info)
-          )
+          val workspace = Workspace.open(input.path, data)
+          inspect match
+            case None => checkProcess(workspace, budget)
+            case Some(requirements) =>
+              workspace.resolved.fold(
+                identity,
+                linked =>
+                  val warning = linked.pending.fold("")(message => s"UNLOCKED | $message\n")
+                  val info =
+                    if requirements then Requirements.process(linked.plan) else Inspect(linked.plan)
+                  Response(0, warning + info)
+              )
 
   def lock(path: String): IO[Response] =
     open(path).flatMap: workspace =>
@@ -115,33 +164,57 @@ object Driver:
       result.merge
 
   def check(path: String, budget: Int, stdin: Boolean = false): IO[Response] =
-    buffer(stdin).flatMap(data => IO.blocking(Workspace.open(path, data))).map: input =>
-      input.checked(budget).fold(
-        identity,
-        checked =>
-          if !checked.proved then input.failure(checked.unresolved)
-          else
-            val p = checked.plan
-            def count(n: Int, label: String): String =
-              if n == 1 then s"1 $label" else s"$n ${label}s"
-            val checks = List(
-              Some(count(p.rules.count(_.expectation), "expectation")),
-              Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
-              Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
-              Option.when(p.histories.nonEmpty)(
-                s"${p.histories.size} journal " + (if p.histories.size == 1 then "history"
-                                                   else "histories")
-              ),
-              Some(count(checked.examined, "representative input"))
-            ).flatten.mkString(" | ")
-            Response(
-              0,
-              s"OK ${p.module.text} v${p.version} | $checks | all typed handler cases"
-            )
-      )
+    source(path, stdin).flatMap(input => analyze(input, budget, None))
 
-  def diff(previous: String, current: String, budget: Int): IO[Response] =
-    (open(previous), open(current)).parMapN: (a, b) =>
+  private def checkProcess(input: Workspace, budget: Int): Response =
+    input.checked(budget).fold(
+      identity,
+      checked =>
+        if !checked.proved then input.failure(checked.unresolved)
+        else
+          val p = checked.plan
+          def count(n: Int, label: String): String =
+            if n == 1 then s"1 $label" else s"$n ${label}s"
+          val checks = List(
+            Some(count(p.rules.count(_.expectation), "expectation")),
+            Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
+            Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
+            Option.when(p.histories.nonEmpty)(
+              s"${p.histories.size} journal " + (if p.histories.size == 1 then "history"
+                                                 else "histories")
+            ),
+            Some(count(checked.examined, "representative input"))
+          ).flatten.mkString(" | ")
+          Response(
+            0,
+            s"OK ${p.module.text} v${p.version} | $checks | all typed handler cases"
+          )
+    )
+
+  def compare(
+      previous: String,
+      current: String,
+      budget: Int,
+      mapping: Option[String],
+      all: Boolean
+  ): IO[Response] =
+    (read(previous), read(current)).parTupled.flatMap: (left, right) =>
+      (Parser.kind(left.text), Parser.kind(right.text)) match
+        case (Parser.Kind.Flow, Parser.Kind.Flow) if mapping.isEmpty =>
+          FlowFile.compare(left, right, budget, all)
+        case (Parser.Kind.Process, Parser.Kind.Process) if !all =>
+          mapping.fold(diff(left, right, budget))(file =>
+            migrate(previous, current, budget, file, None)
+          )
+        case _ => IO.pure(Response(
+            2,
+            "Compare two processes or two flows. Use --all-inputs for flows and --migration for processes."
+          ))
+
+  private def diff(previous: Input, current: Input, budget: Int): IO[Response] =
+    IO.blocking:
+      val a = Workspace.open(previous.path, Some(previous.text))
+      val b = Workspace.open(current.path, Some(current.text))
       val compared =
         for
           left   <- a.checked(budget)
@@ -200,32 +273,49 @@ object Driver:
         case Experimental => ScalaTarget.emit(checked, experimental = true).map(List(_))
 
   def build(path: String, budget: Int, output: String, artifact: Artifact): IO[Response] =
-    if path.endsWith(".flow") then
-      if artifact == Artifact.Experimental || artifact == Artifact.WithProof then
-        IO.pure(Response(
-          2,
-          "Use --proof or --experimental with a .vow process. Use explore or verify for flow proofs."
-        ))
-      else
-        FlowFile.open(path, budget).flatMap:
-          case Left(error) => IO.pure(error)
-          case Right(file) =>
-            val files =
-              new ScalaFlow(file.flow, file.digest).emit(artifact == Artifact.Tests, budget)
-            publish(output, files, artifact.status, Nil)
-    else
-      open(path).flatMap: input =>
-        val result =
-          for
-            checked <- input.checked(budget)
-            linked  <- input.resolved
-            modules <-
-              artifact.emit(checked, linked, input.input.text, budget).leftMap(input.failure)
-          yield (checked, modules)
-        result match
-          case Left(error) => IO.pure(error)
-          case Right((checked, modules)) =>
-            publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
+    read(path).flatMap: source =>
+      Parser.kind(source.text) match
+        case Parser.Kind.Flow =>
+          if artifact == Artifact.Experimental then
+            IO.pure(Response(2, "Use --experimental with a single process."))
+          else
+            FlowFile.open(path, budget, Some(source.text)).flatMap:
+              case Left(error) => IO.pure(error)
+              case Right(file) =>
+                val report = file.completion(budget, artifact == Artifact.WithProof)
+                if report.status != 0 then IO.pure(report)
+                else
+                  val files =
+                    new ScalaFlow(file.flow, file.digest).emit(artifact == Artifact.Tests, budget)
+                  val proof = Option.when(artifact == Artifact.WithProof)(ScalaTarget.Module(
+                    "Vow_Population.thy",
+                    report.text
+                  ))
+                  publish(output, files ++ proof, artifact.status, Nil)
+        case Parser.Kind.Process => buildProcess(source, budget, output, artifact)
+        case other => IO.pure(Response(
+            2,
+            s"Cannot build $other alone. Build a process or flow, or use emit-migration for a converter."
+          ))
+
+  private def buildProcess(
+      source: Input,
+      budget: Int,
+      output: String,
+      artifact: Artifact
+  ): IO[Response] =
+    IO.blocking(Workspace.open(source.path, Some(source.text))).flatMap: input =>
+      val result =
+        for
+          checked <- input.checked(budget)
+          linked  <- input.resolved
+          modules <-
+            artifact.emit(checked, linked, input.input.text, budget).leftMap(input.failure)
+        yield (checked, modules)
+      result match
+        case Left(error) => IO.pure(error)
+        case Right((checked, modules)) =>
+          publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
 
   private def publish(
       output: String,

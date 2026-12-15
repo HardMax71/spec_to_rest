@@ -62,6 +62,22 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   assert.match(matches[0].detail, /Previous declarations/)
   assert.equal(await client.sendRequest("textDocument/hover", partial), null)
   assert.equal(await readFile(file, "utf8"), source)
+  const flow = new URL("../examples/checkout/shop.vow", import.meta.url)
+  const wiring = await readFile(flow, "utf8")
+  const linked = next(4)
+  await client.sendNotification("textDocument/didOpen", {
+    textDocument: { uri: flow.href, version: 4, languageId: "vow", text: wiring.replace("use Sale", "use Missing") }
+  })
+  assert.equal((await linked)[0].code, "V401")
+  const restored = next(5)
+  await client.sendNotification("textDocument/didChange", {
+    textDocument: { uri: flow.href, version: 5 }, contentChanges: [{ text: wiring }]
+  })
+  assert.deepEqual(await restored, [])
+  const linkedPosition = { line: wiring.split("\n").findIndex(line => line.includes("Sale.Desk.Submit")), character: 15 }
+  const input = await client.sendRequest("textDocument/hover", { textDocument: { uri: flow.href }, position: linkedPosition })
+  assert.match(input.contents.value, /Sale.Desk.Submit.*Order/)
+  assert.equal(await readFile(flow, "utf8"), wiring)
   await client.sendRequest("shutdown")
   await client.sendNotification("exit")
 })

@@ -20,6 +20,33 @@ import scala.jdk.CollectionConverters.*
 import scala.language.unsafeNulls
 
 object Parser:
+  enum Kind derives CanEqual:
+    case Process, Library, Flow, Migration, Events
+
+  private def words(text: String): Vector[String] =
+    val lexer = new VowLexer(CharStreams.fromString(text))
+    lexer.removeErrorListeners()
+    lexer.getAllTokens.asScala.iterator.filter(_.getChannel == Token.DEFAULT_CHANNEL).map(_.getText).toVector
+
+  def kind(text: String): Kind =
+    val tokens = words(text)
+    tokens.headOption match
+      case Some("edition") =>
+        if tokens.lift(2).contains("flow") then Kind.Flow
+        else
+          val version = tokens.indexOf("version")
+          if version >= 0 && tokens.lift(version + 2).contains("->") then Kind.Migration
+          else if version >= 0 && !tokens.contains("process") && tokens.size > version + 2 then
+            Kind.Library
+          else Kind.Process
+      case Some(first)
+          if first == "in" || first == "history" || first.headOption.exists(_.isUpper) =>
+        Kind.Events
+      case _ => Kind.Process
+
+  def fingerprint(text: String): String =
+    digest(words(text).mkString("\n"))
+
   def digest(text: String): String =
     val bytes = MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8))
     HexFormat.of().formatHex(bytes)

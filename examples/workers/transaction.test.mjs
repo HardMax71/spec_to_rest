@@ -9,7 +9,7 @@ import { httpStore } from "./http.mjs"
 import { transact } from "./transaction.mjs"
 
 const binary = process.env.VOW_BIN || fileURLToPath(new URL("../../target/vow", import.meta.url))
-const flow = fileURLToPath(new URL("../studio/batch.flow", import.meta.url))
+const flow = fileURLToPath(new URL("../studio/batch.vow", import.meta.url))
 
 async function testStore(t) {
   let snapshot

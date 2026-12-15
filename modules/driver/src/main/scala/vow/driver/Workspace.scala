@@ -16,7 +16,13 @@ import java.nio.file.Path
 import scala.annotation.tailrec
 
 private[driver] object Workspace:
-  final case class Linked(plan: Plan, lock: String, pending: Option[String], source: Source.File)
+  final case class Linked(
+      plan: Plan,
+      lock: String,
+      pending: Option[String],
+      source: Source.File,
+      fingerprint: String
+  )
 
   private enum Task:
     case Load(parent: Input, ref: Source.Import)
@@ -29,13 +35,20 @@ private[driver] object Workspace:
     val lock  = file.resolveSibling(file.getFileName.toString + ".lock")
     val resolved = Parser.parse(input.text).leftMap(input.failure).flatMap: source =>
       for
-        modules <- dependencies(root, input, source)
+        modules <- dependencies(root, input, source.module, source.imports)
         pins     = Modules.pins(modules)
         contents = pins.map(_.render).mkString("vow-lock 1\n", "\n", "\n")
         digest =
           if pins.isEmpty then source.digest else Parser.digest(source.digest + "\n" + contents)
-        plan <- Resolve.link(source, modules, digest).leftMap(input.failure)
-      yield Linked(plan, contents, review(lock, pins, contents), source)
+        plan  <- Resolve.link(source, modules, digest).leftMap(input.failure)
+        tokens = Parser.fingerprint(input.text) :: pins.map(p => modules(p.module).fingerprint)
+      yield Linked(
+        plan,
+        contents,
+        review(lock, pins, contents),
+        source,
+        Parser.digest(tokens.mkString("\n"))
+      )
     new Workspace(input, lock, resolved)
 
   private def review(lock: Path, pins: List[Modules.Pin], expected: String): Option[String] =
@@ -50,10 +63,30 @@ private[driver] object Workspace:
         val details = if changed.isEmpty then "" else " Review: " + changed.mkString(", ") + "."
         s"Stale dependency lock: $lock.$details"
 
+  def inspectLibrary(input: Input): Response =
+    val file = Path.of(input.path).toAbsolutePath.normalize()
+    val result =
+      for
+        source <- Parser.library(input.text).leftMap(input.failure)
+        parts   = source.module.text.split('.').toList.dropRight(1)
+        root = parts.reverse.foldLeft(file.getParent): (parent, name) =>
+                 if Option(parent.getFileName).exists(_.toString == name) then parent.getParent
+                 else parent
+        loaded <- dependencies(root.toRealPath(), input, source.module, source.imports)
+        linked <-
+          Modules.library(source, loaded, Parser.fingerprint(input.text)).leftMap(input.failure)
+      yield Response(
+        0,
+        ("LIBRARY " + linked.pin.render :: (source.domains.map(d => "type " + d.name.text) ++ source
+          .ports.map(p => (if p.input then "source " else "sink ") + p.name.text))).mkString("\n")
+      )
+    result.merge
+
   private def dependencies(
       root: Path,
       input: Input,
-      file: Source.File
+      module: vow.Name,
+      imports: List[Source.Import]
   ): Either[Response, Map[String, Modules.Library]] =
     type Loaded = Map[String, Modules.Library]
     @tailrec
@@ -73,11 +106,11 @@ private[driver] object Workspace:
                 val children = content.imports.map(Task.Load(source, _))
                 visit(children ::: Task.Finish(source, content) :: rest, name :: active, loaded)
         case Task.Finish(source, content) :: rest =>
-          Modules.library(content, loaded) match
+          Modules.library(content, loaded, Parser.fingerprint(source.text)) match
             case Left(errors) => Left(source.failure(errors))
             case Right(linked) =>
               visit(rest, active.drop(1), loaded.updated(linked.pin.module, linked))
-    visit(file.imports.map(Task.Load(input, _)), List(file.module.text), Map.empty)
+    visit(imports.map(Task.Load(input, _)), List(module.text), Map.empty)
 
   private def library(
       root: Path,
@@ -85,7 +118,7 @@ private[driver] object Workspace:
       ref: Source.Import
   ): Either[Response, (Input, Source.Library)] =
     val version  = ref.version.text
-    val relative = ref.module.text.replace('.', '/') + s".v$version.vowlib"
+    val relative = ref.module.text.replace('.', '/') + s".v$version.vow"
     val path     = root.resolve(relative)
     if !version.toIntOption.exists(_ > 0) then
       Left(parent.failure(List(ref.version.error("V003", "Expected a positive module version."))))

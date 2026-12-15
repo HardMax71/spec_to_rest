@@ -11,13 +11,13 @@ import scala.jdk.CollectionConverters.*
 import scala.language.unsafeNulls
 
 object Format:
-  def apply(path: String, text: String): Either[List[Problem], String] =
-    val parsed =
-      if path.endsWith(".trace") then Parser.events(text).void
-      else if path.endsWith(".flow") then Parser.network(text).void
-      else if path.endsWith(".vowlib") then Parser.library(text).void
-      else if path.endsWith(".migration") then Parser.migration(text).void
-      else Parser.parse(text).void
+  def apply(text: String): Either[List[Problem], String] =
+    val parsed = Parser.kind(text) match
+      case Parser.Kind.Events    => Parser.events(text).void
+      case Parser.Kind.Flow      => Parser.network(text).void
+      case Parser.Kind.Library   => Parser.library(text).void
+      case Parser.Kind.Migration => Parser.migration(text).void
+      case Parser.Kind.Process   => Parser.parse(text).void
     parsed.flatMap: _ =>
       val original = tokens(text)
       val output   = layout(original)

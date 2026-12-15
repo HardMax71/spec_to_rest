@@ -18,7 +18,10 @@ object Main extends IOApp:
     Opts.flag("experimental", "Label a test module and allow unresolved checks.").as(
       Driver.Artifact.Experimental
     )
-      .orElse(Opts.flag("proof", "Include an Isabelle check for the Scala decision method.").as(
+      .orElse(Opts.flag(
+        "proof",
+        "Export an Isabelle decision check or flow completion certificate."
+      ).as(
         Driver.Artifact.WithProof
       ))
       .withDefault(Driver.Artifact.Decision)
@@ -38,7 +41,7 @@ object Main extends IOApp:
       val inspect =
         Opts.subcommand("inspect", "Show process types or the execution requirements of a flow.") {
           (
-            Opts.argument[String]("file.vow|file.flow"),
+            source,
             stdin,
             Opts.flag("requirements", "Show what the host must guarantee.").orFalse,
             budget
@@ -51,12 +54,15 @@ object Main extends IOApp:
       ) {
         (
           source,
-          Opts.argument[String]("events.trace").orNone,
+          Opts.argument[String]("events.vow").orNone,
           budget,
           Opts.flag("explain", "Explain each candidate handler during ordinary event replay.").orFalse
         ).mapN(Driver.run)
       }
-      val check = Opts.subcommand("check", "Check a process and its expectations.") {
+      val check = Opts.subcommand(
+        "check",
+        "Check a process, library or flow. Parse a standalone history or migration."
+      ) {
         (source, budget, stdin).mapN(Driver.check)
       }
       val all = Opts.flag("all-inputs", "Cover every typed payload on accept ports.").orFalse
@@ -72,7 +78,7 @@ object Main extends IOApp:
       val verify =
         Opts.subcommand("verify", "Check a temporal property on all reachable configurations.") {
           (
-            Opts.argument[String]("file.flow"),
+            source,
             Opts.argument[String]("property"),
             budget,
             cases.withDefault(1),
@@ -84,7 +90,7 @@ object Main extends IOApp:
       val explore =
         Opts.subcommand("explore", "Check completion, blocked cases and cycles for a flow.") {
           (
-            Opts.argument[String]("file.flow"),
+            source,
             budget,
             Opts.flag("proof", "Emit an Isabelle theory for a terminating closed graph.").orFalse,
             population,
@@ -97,30 +103,24 @@ object Main extends IOApp:
         Opts.option[String]("migration", "Check a migration file for this pair of versions.").orNone
       val diff = Opts.subcommand("diff", "Compare two processes or two flows.") {
         (
-          Opts.argument[String]("old.vow|old.flow"),
-          Opts.argument[String]("new.vow|new.flow"),
+          old,
+          current,
           budget,
           mapping,
           all
-        ).mapN: (a, b, limit, file, typed) =>
-          if a.endsWith(".flow") || b.endsWith(".flow") then
-            if a.endsWith(".flow") && b.endsWith(".flow") && file.isEmpty then
-              FlowFile.compare(a, b, limit, typed)
-            else IO.pure(Response(2, "Use vow diff old.flow new.flow without --migration."))
-          else if typed then IO.pure(Response(2, "Use --all-inputs with two .flow files."))
-          else file.fold(Driver.diff(a, b, limit))(path => Driver.migrate(a, b, limit, path, None))
+        ).mapN(Driver.compare)
       }
       val migrate =
         Opts.subcommand("emit-migration", "Generate a verified Scala 3 converter and its tests.") {
-          (old, current, budget, Opts.argument[String]("file.migration"), output).mapN:
+          (old, current, budget, Opts.argument[String]("mapping.vow"), output).mapN:
             (a, b, limit, file, folder) => Driver.migrate(a, b, limit, file, Some(folder))
         }
       val build = Opts.subcommand("build", "Generate a Scala 3 decision or flow and its tests.") {
-        (Opts.argument[String]("file.vow|file.flow"), budget, output, artifact).mapN(Driver.build)
+        (source, budget, output, artifact).mapN(Driver.build)
       }
       val tests =
-        Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
-          (Opts.argument[String]("file.vow|file.flow"), budget, output).mapN(Driver.build(
+        Opts.subcommand("emit-tests", "Regenerate only the tests for a decision or flow.") {
+          (source, budget, output).mapN(Driver.build(
             _,
             _,
             _,
