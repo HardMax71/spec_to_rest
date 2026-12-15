@@ -11,7 +11,7 @@ sbt validate
 sbt driver/nativeImage
 ```
 
-Run from the repository root. `validate` checks Scalafmt, Scalafix, source quality, architecture and tests. The generated-code test compiles against the Scala standard libraries and runs the test applications on a separate JVM.
+Run from the repository root. Scala warnings fail the build locally and in CI. The same `-Werror` rule applies to tests, generated code and the Scala Native test applications. `validate` checks Scalafmt, Scalafix, source quality, architecture and tests. The generated-code test compiles against the Scala standard libraries and runs the test applications on a separate JVM.
 
 After changing code generation, run the same native checks as CI. This requires Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html).
 

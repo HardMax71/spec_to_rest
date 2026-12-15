@@ -7,6 +7,7 @@ ThisBuild / scalacOptions ++= Seq(
   "-deprecation",
   "-feature",
   "-explain",
+  "-Werror",
   "-Wunused:all",
   "-Wvalue-discard",
   "-Wnonunit-statement",
@@ -17,8 +18,6 @@ ThisBuild / scalacOptions ++= Seq(
 )
 
 ThisBuild / semanticdbEnabled := true
-
-ThisBuild / scalacOptions ++= (if (sys.env.contains("CI")) Seq("-Werror") else Nil)
 
 ThisBuild / scalafixDependencies ++= Seq(
   "org.typelevel" %% "typelevel-scalafix-cats-effect" % "0.5.0",

@@ -209,7 +209,7 @@ Each generation command writes its tests alongside the code. To check the compil
 
 ```sh
 scala-cli --power package --native --native-version 0.5.10 \
-  --scala 3.6.3 --server=false --jvm system \
+  --scala 3.6.3 -deprecation -feature -Wunused:all -Werror --server=false --jvm system \
   out/LoanDecision.scala out/LoanMigrationV1ToV2.scala \
   out/LoanMigrationV1ToV2Checks.scala -o out/check-loans
 ./out/check-loans
@@ -243,7 +243,7 @@ Compile the generated module and its caller together. For the freight example, t
 
 ```sh
 scala-cli --power package --native --native-version 0.5.10 \
-  --scala 3.6.3 --server=false --jvm system \
+  --scala 3.6.3 -deprecation -feature -Wunused:all -Werror --server=false --jvm system \
   out/QuoteDecision.scala examples/freight/QuoteDemo.scala -o out/test-app
 ./out/test-app
 ```
@@ -265,7 +265,7 @@ A checked build writes `RefundDecisionChecks.scala` alongside `RefundDecision.sc
 ```sh
 ./vow build examples/refunds.vow
 scala-cli --power package --native --native-version 0.5.10 \
-  --scala 3.6.3 --server=false --jvm system \
+  --scala 3.6.3 -deprecation -feature -Wunused:all -Werror --server=false --jvm system \
   out/RefundDecision.scala out/RefundDecisionChecks.scala -o out/check-refunds
 ./out/check-refunds
 ```

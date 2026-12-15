@@ -32,19 +32,19 @@ class TargetTest extends CatsEffectSuite:
       File.pathSeparator
     )
 
+  private val warnings = List("-deprecation", "-feature", "-Wunused:all", "-Werror")
+
   private def compile(files: List[String], output: Path): Unit =
     val options = List(
       "-d",
       output.toString,
       "-classpath",
       libraries,
-      "-Werror",
       "-Yexplicit-nulls",
-      "-Wunused:all",
       "-language:strictEquality",
       "-color:never"
     )
-    val result = dotty.tools.dotc.Main.process((options ++ files).toArray)
+    val result = dotty.tools.dotc.Main.process((options ++ warnings ++ files).toArray)
     assert(!result.hasErrors, "Generated modules must compile against the Scala libraries alone.")
 
   private def run(
@@ -222,7 +222,7 @@ class TargetTest extends CatsEffectSuite:
       )
       val linking =
         files.filter(_.endsWith("DecisionChecks.scala")).flatMap(f => linkSelector(Path.of(f)))
-      val _ = run(options ++ linking ++ files)
+      val _ = run(options ++ warnings ++ linking ++ files)
       assertEquals(run(List(exe), standalone = true), expected)
 
   private def checkCorruption(
