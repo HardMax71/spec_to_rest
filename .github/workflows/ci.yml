@@ -91,7 +91,7 @@ jobs:
           name="vow-$platform-$arch"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           tar -czf "target/$name.tar.gz" README.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
-            CONTRIBUTING.md LICENSE mkdocs.yml examples proofs editor/{README.md,*.mjs,package*.json} \
+            CONTRIBUTING.md LICENSE mkdocs.yml guides examples proofs editor/{README.md,*.mjs,package*.json} \
             modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt} \
             .jvmopts .scalafmt.conf .scalafix.conf -C target vow
           cd target
@@ -214,7 +214,7 @@ jobs:
         run: |
           mkdir -p target/guide
           git archive HEAD README.md CONTRIBUTING.md FLOWS.md JOURNAL.md LANGUAGE.md VERIFICATION.md \
-            editor/README.md examples proofs modules/{arch,driver,kernel,syntax}/src | tar -xf - -C target/guide
+            guides editor/README.md examples proofs modules/{arch,driver,kernel,syntax}/src | tar -xf - -C target/guide
           uv run --no-project --with 'mkdocs==1.6.1' --with 'mkdocs-material==9.7.1' \
             --with 'pymdown-extensions==14.0' --with 'pygments==2.21.0' mkdocs build --strict
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9

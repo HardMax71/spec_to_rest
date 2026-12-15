@@ -1,14 +1,17 @@
 # Correct a receipt without losing the original
 
-The press has five copies left on an order of twelve. Its first report was wrong. How many copies are left after the press corrects that report to two?
+A press has printed seven copies of a twelve-copy order. The operator corrects the **first** report to two copies. How many are left?
 
-It depends. If the two reports credited four and three, the answer is seven. If they credited three and four, the answer is six. A saved balance of five cannot tell you which history happened.
+| Reports before correction | Corrected counts | Still due |
+| --- | --- | --- |
+| 4 then 3 | 2 + 3 | 7 |
+| 3 then 4 | 2 + 4 | 6 |
 
-Use a journal when the process needs to refer to an earlier report. Each accepted entry records the input, the resulting state and the requests made at that point. A correction adds a new entry. The original report remains available.
+Both jobs had five copies left before the correction. A balance alone loses the distinction. A **journal** keeps each accepted input, the resulting state and its requests. An adjustment adds a new entry that identifies the old one.
 
 ## Replay a recount
 
-Run this from the extracted bundle. In a source checkout, [build the compiler](CONTRIBUTING.md) and use `./target/vow` in place of `./vow`.
+Run this in the unpacked bundle. If you [built from source](CONTRIBUTING.md#choose-a-build), use `./target/vow`.
 
 ```sh
 ./vow run examples/printing/v2.vow examples/printing/recount.vow
@@ -31,7 +34,7 @@ Try replacing `left = 8` with `left = 9` in a copy of the trace. Revision 3 stil
 
 ## Choose who can change the record
 
-The [printing process](examples/printing/v2.vow) declares `EntryId` as a key and `Produce` as a [partially fulfilled commitment](LANGUAGE.md#partial-fulfillment-and-cancellation). Its journal gives the desk control of the order size and the press control of the counts.
+The [printing process](examples/printing/v2.vow) declares `EntryId` as a key and `Produce` as a [partially fulfilled commitment](guides/commitments.md#partial-fulfillment-and-cancellation). Its journal gives the desk control of the order size and the press control of the counts.
 
 ```text
 journal Produce by EntryId {
@@ -41,6 +44,8 @@ journal Produce by EntryId {
 }
 ```
 
+Place one journal after the commitments and before any examples. It needs a commitment with `partial`, a key for entry IDs and a declared source for each operation. The quantity range must start at one. Use separate quantity fields for other commitments.
+
 Every post has its own ID and an expected revision. The revision is the number of accepted posts so far for this case. It starts at zero. In this example `@recount` identifies the correction, and `@first` identifies the progress report it changes.
 
 ```text
@@ -48,6 +53,27 @@ Every post has its own ID and an expected revision. The revision is the number o
 ```
 
 An amendment changes the total while keeping all credits. A correction replaces one credit. A reversal reduces that credit to zero and retires the receipt ID. All three leave the case in the same pending state, preserve any deadline and produce no requests. None can undo work already performed outside the process.
+
+## Test an adjustment
+
+In a named history, start with an empty journal. Give each post an ID, an expected revision and the full expected answer. For example, append this to a copy of the printing process.
+
+```text
+history Recheck {
+  @start at 0 Desk.Start(job = @Book, planned = 12)
+    -> Printing(job = @Book, planned = 12, left = 12)
+  @first at 1 Press.Count(job = @Book, left = 8)
+    -> Printing(job = @Book, planned = 12, left = 8)
+  @fix at 2 correct @first by Press to 2
+    -> Printing(job = @Book, planned = 12, left = 10)
+}
+```
+
+For a separate [history file](examples/printing/recount.vow), use `history { ... }` with no name. Expected answers are optional there. A plain sequence of events cannot restore the credit attached to a receipt.
+
+`V132` identifies an invalid journal or unknown source. `V133` means a revision is outside the nonnegative signed 64-bit range.
+
+## Diagnose a rejected post
 
 Run the named `Recount` history to see the failure cases and the final packing request.
 
@@ -77,11 +103,11 @@ jobs=examples/printing
 ./vow emit-migration "$jobs/v1.vow" "$jobs/v2.vow" "$jobs/upgrade.vow" -o out
 ```
 
-[PrintDemo.scala](examples/printing/PrintDemo.scala) restores a version 1 job, upgrades it, corrects the first report and checks the result after another restart. To run it with Scala Native, use the [development toolchain](CONTRIBUTING.md).
+[PrintDemo.scala](examples/printing/PrintDemo.scala) restores a version 1 job, upgrades it, corrects the first report and checks the result after another restart. Use the same [Scala Native toolchain](guides/scala.md#run-a-test-application) as the refund demo.
 
 ```sh
 scala-cli --power package --native --native-version 0.5.10 \
-  --scala 3.6.3 --server=false --jvm system \
+  --scala 3.6.3 -deprecation -feature -Wunused:all -Werror --server=false --jvm system \
   out/PrintRunDecision.scala out/PrintRunMigrationV1ToV2.scala \
   examples/printing/PrintDemo.scala -o out/print-demo
 ./out/print-demo
@@ -101,4 +127,6 @@ The [migration](examples/printing/upgrade.vow) renames `Active` to `Printing` an
 
 Use `Previous.Journal.restore` with the old inputs, then `Upgrade.journal` with the restored book. The converter translates each post, replays it and compares the resulting state and ordered requests with the translated old results. Use `Upgrade.post` for an individual queued input. Stop on failure and keep the original version. Save a successful upgrade together with its version and existing delivery records.
 
-Read [what the verifier establishes](VERIFICATION.md#checking-corrections) before relying on a history as evidence.
+Read [what the verifier establishes](guides/decision-checks.md#checking-corrections) before relying on a history as evidence.
+
+When a corrected receipt can release stock in another process, [connect a journal to a flow](guides/host.md#connect-a-receipt-journal).

@@ -1,0 +1,139 @@
+# Change a process safely
+
+Choose the command by the question you need to answer.
+
+| Question | Command |
+| --- | --- |
+| Which old cases would get a different answer? | `diff OLD NEW` |
+| Can I translate old records without changing any old decision? | `diff OLD NEW --migration MAP` |
+| How do I convert records in my application? | `emit-migration OLD NEW MAP` |
+| Did the wiring between processes change? | [Compare flows or upgrade a case file](workers.md#change-the-participants-in-a-live-case) |
+
+## Review a policy change
+
+A desk used to approve two places at once. The new policy permits one. Compare [yesterday's policy](../examples/freight/v1.vow) with [today's](../examples/freight/v2.vow).
+
+```sh
+./vow diff examples/freight/v1.vow examples/freight/v2.vow
+```
+
+The report includes a concrete case and, when available, a short history that reached it.
+
+```text
+CHANGE | Review(places=2, cents=1, revision=1) / Desk.Approve(revision=1)
+  Prior history: Desk.Open(places=2, cents=1)
+  Before: Waiting(places=2, cents=1, revision=1) emit Booking.Reserve(places=2, revision=1)
+  After:  reject NotApplicable
+```
+
+An ordinary policy change can exit successfully. Read `CHANGE` and `REVIEW`. Old expectations still apply even if the new file removes them. For example, the desk still has to honor an earlier reservation when a matching reply arrives after a timeout. The expectation in `Checking` protects that case.
+
+## Migrations
+
+A library adds renewals. Yesterday's loans have no renewal count, a reader may already have sent a return, and staff may be waiting for a restocking request. This [mapping](../examples/loans/upgrade.vow) covers all three.
+
+```text
+edition 1
+module Library.Loans version 1 -> 2
+
+process Loan {
+  state Borrowed(book, days) -> Active(period = days, copy = book, renewals = 0)
+  source Desk.Return(book) -> Desk.CheckIn(copy = book)
+  sink Shelf.Store(book) -> Inventory.Restock(copy = book)
+}
+```
+
+The header names both versions in increasing order. Both files must declare the same module, process and key type. The compiler checks each file separately before checking the mapping.
+
+- Use `state` for persisted states, `source` for old events and `sink` for pending requests. Each rule maps one old alternative to one new alternative in the same category.
+- Omit a rule when the name, declaring port, field names, order and named types are unchanged. Here `Closed` and `Desk.Open` carry over automatically. An empty process body requests this check for every alternative.
+- Bind every old field once. Use `book as id` to rename a binding. Supply every new field once. A bare name copies the same field. Use `copy = id` to change the name or `renewals = 0` to set a numeric default.
+- Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. Keys and instants must come from fields of the same named type.
+- Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
+- Give distinct old alternatives distinct destinations. You can initialize additional fields with a conditional or a calculation. The [packing migration](../examples/packing/upgrade.vow) derives the new route from the old unit count. Calculations must fit for every possible old record. The original fields must still be copied intact. A migration cannot perform external lookups or combine multiple cases.
+
+A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside protected commitments, expectations and examples when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](preservation.md#checking-a-migration)
+
+## Upgrade cases already in progress
+
+Run the comparison before generating a converter.
+
+```sh
+loans=examples/loans
+./vow diff "$loans/v1.vow" "$loans/v2.vow" --migration "$loans/upgrade.vow"
+./vow build "$loans/v2.vow"
+./vow emit-migration "$loans/v1.vow" "$loans/v2.vow" "$loans/upgrade.vow"
+```
+
+`PRESERVED` means an old event still produces the same decision after translating the records. Try changing just the migration to `renewals = 1`. The two programs still pass individually, but opening a loan now gives different results depending on when the upgrade happens. The compiler shows both outcomes and refuses to write the converter.
+
+### Test the converter
+
+Use the [Scala Native build tools](scala.md#run-a-test-application). Compile the checks with both the new decision and the converter.
+
+```sh
+scala-cli --power package --native --native-version 0.5.10 \
+  --scala 3.6.3 -deprecation -feature -Wunused:all -Werror --server=false --jvm system \
+  out/LoanDecision.scala out/LoanMigrationV1ToV2.scala \
+  out/LoanMigrationV1ToV2Checks.scala -o out/check-loans
+./out/check-loans
+```
+
+```text
+OK Library.Loans.Loan v1 -> v2 | 30 migration tests passed
+```
+
+The tests check the translated records directly, including requests already waiting for delivery. They also feed translated inputs to the compiled decision and compare the results with the old rules.
+
+For the application, compile `LoanDecision.scala` and `LoanMigrationV1ToV2.scala` together. [LoanDemo](../examples/loans/LoanDemo.scala) shows how to translate stored values and process a return. Your application controls when records are read, converted and saved. [Migration rules and limits](#migrations)
+
+### Using a converter
+
+The converter includes `Previous` constructors for the old data, so you can decode a saved loan without linking the old decision. For a journal, `Previous` also includes the old decision to replay accepted inputs.
+
+```scala
+import vow.generated.Library.Loans.LoanMigrationV1ToV2 as Upgrade
+
+val active =
+  for
+    book <- Upgrade.Previous.BookId("B12")
+    days <- Upgrade.Previous.Days(14)
+    loan <- Upgrade.state(Upgrade.Previous.State.Borrowed(book, days))
+  yield loan
+```
+
+Use `key`, `state`, `event` and `request` to convert values. There is no `request` method if the old process has no sinks. Each returns an `Option`. Stop on `None` and keep the original record. In particular, never pass a failed state conversion to `decide` as a fresh case.
+
+Check the stored version against `fromVersion` before decoding. The converter checks the target decision's version, verification label and source hash. Build both files together from the same revision. A comment or line ending change also produces a new hash.
+
+The converter performs no I/O. The host must preserve case identity, pending request IDs, order and delivery status, and commit the converted data and version together. Translating an old request does not authorize sending it again.
+
+## Preserving a commitment
+
+Keep its name, protected fields in declaration order, issue event and receipt event stable. The [credit migration](../examples/credits/upgrade.vow) maps an old pending state to a renamed one. Its new fields must still carry the original terms. A change that silently removes a duty, creates one on existing records or substitutes a different receipt reports `BROKEN COMMITMENT` and blocks converter generation. The compiler checks these conditions even when every handler produces the same output as before.
+
+For a deadline, preserve the boundary, clock event and reading, trusted receipt field and recorded outcomes. The [delivery upgrade](../examples/deliveries/upgrade.vow) renames the overdue state and reorders its fields. Swapping the signature and observation times would change the business meaning even though both have type `Time`. The compiler rejects that mapping.
+
+The [order upgrade](../examples/orders/upgrade.vow) renames the state awaiting credit and reorders its fields. It must preserve the order, original total and current balance separately. The comparison also protects the progress source, cancellation eligibility and authority, compensation name and evidence, and which states record each outcome.
+
+A journal upgrade must preserve its commitment, ID type, source names and identities, and authority for each operation. Keep every event on its original source. Map each adjustable quantity exactly once in pending states. A second copy could fall out of date after a correction. The compiler blocks dropping a journal or adding one to an existing duty with no receipt history. See [how to upgrade a live case](../JOURNAL.md#upgrade-a-live-case).
+
+## Adding a choice
+
+[Version 1](../examples/notices/v1.vow) supports `Email` and `Letter`. [Version 2](../examples/notices/v2.vow) adds `App` and records a format. The [migration](../examples/notices/upgrade.vow) preserves the channel and supplies `Full` for both saved states and queued requests.
+
+```text
+state Pending(channel) -> Pending(channel, format = Full)
+sink Outbox.Send(channel) -> Outbox.Send(channel, format = Full)
+```
+
+Preserve decimal scale when widening a range. Optional choices and sequences can gain members, and sequence bounds can increase. Changing an optional choice into a sequence changes the type.
+
+Reordering members preserves their meaning. Adding a member changes the public schema and requires a migration for comparison. An empty mapping body suffices when every old record carries over unchanged. Removing or renaming a member in a stored state, event or request fails with `V307`, even if none of the examples used that member.
+
+Try the expanded channel list with `./vow run examples/notices/v2.vow`. To check the old queued requests too, run the following comparison.
+
+```sh
+./vow diff examples/notices/v1.vow examples/notices/v2.vow \
+  --migration examples/notices/upgrade.vow
+```

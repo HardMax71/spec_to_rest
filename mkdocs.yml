@@ -29,14 +29,27 @@ theme:
         name: Light mode
 nav:
   - Getting started: README.md
-  - Write and check rules:
-      - Language and commands: LANGUAGE.md
-      - Connected processes: FLOWS.md
+  - Command reference: guides/commands.md
+  - Write rules:
+      - A first process: LANGUAGE.md
+      - Commitments and deadlines: guides/commitments.md
       - Receipt corrections: JOURNAL.md
-  - Development:
       - Editor setup: editor/README.md
-      - Verification: VERIFICATION.md
-      - Build from source: CONTRIBUTING.md
+  - Connect processes:
+      - Flows and shared resources: FLOWS.md
+      - Case files and workers: guides/workers.md
+  - Build an application:
+      - Generated Scala: guides/scala.md
+      - Embed a flow: guides/host.md
+      - Compare and migrate: guides/migrations.md
+  - Verification:
+      - What a result means: VERIFICATION.md
+      - Process checks: guides/decision-checks.md
+      - Generated code: guides/code-checks.md
+      - Flow completion: guides/flow-checks.md
+      - Inputs and time: guides/inputs.md
+      - Upgrades and commits: guides/preservation.md
+  - Build from source: CONTRIBUTING.md
 markdown_extensions:
   - pymdownx.superfences
   - pymdownx.highlight
