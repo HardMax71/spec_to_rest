@@ -105,11 +105,8 @@ private[vow] object Flow:
                           output.fields.size == input.fields.size && output.fields.forall: f =>
                             input.fields.contains(f) && from.schema.domains(f.kind) == to.schema
                               .domains(f.kind) &&
-                              (l.sender.text == l.receiver
-                                .text || (f.kind.contains('.') && from.dependencies.exists(p =>
-                                p.module == f.kind.take(f.kind.lastIndexOf('.')) && to.dependencies
-                                  .exists(_.render == p.render)
-                              ))),
+                              (l.sender.text == l.receiver.text ||
+                                from.pinFor(f.kind).exists(p => to.dependencies.contains(p))),
                           (),
                           failure(
                             l.input,
@@ -264,6 +261,13 @@ final private[vow] class Flow private (
       state.get(id).fold(id + ".start")(s => render(Message(id, s), labels))
     ).mkString(", ")
 
+  private[vow] lazy val publicInputs: List[(String, Shape)] =
+    (open ++ offers.map(m => m.actor -> m.data.shape)).toList.sortBy((id, s) => (id, s.name))
+
+  private[vow] lazy val publicRequests: List[(String, Shape)] =
+    actors.toList.sortBy(_._1).flatMap: (id, actor) =>
+      actor.plan.schema.requests.filterNot(s => links.contains(id -> s)).map(id -> _)
+
   private[vow] def contracts: Set[String] =
     def publicPort(id: String, shape: Shape, role: String): String =
       val plan = actors(id).plan
@@ -272,14 +276,8 @@ final private[vow] class Flow private (
         f.name + ":" + owner + "=" + plan.schema.domains(f.kind).describe
       val source = shape.owner.getOrElse(plan.module.text)
       s"$role $id ${shape.name} $source " + fields.mkString(",")
-    val inputs =
-      (open ++ offers.map(m => m.actor -> m.data.shape)).map((id, s) => publicPort(id, s, "input"))
-    val outputs = actors.toList.flatMap: (id, actor) =>
-      actor.plan.schema.requests.filterNot(s => links.contains(id -> s)).map(publicPort(
-        id,
-        _,
-        "request"
-      ))
+    val inputs  = publicInputs.map((id, shape) => publicPort(id, shape, "input")).toSet
+    val outputs = publicRequests.map((id, shape) => publicPort(id, shape, "request"))
     val protectedActors = actors.collect:
       case (id, actor) if actor.plan.commitments.nonEmpty =>
         "protected " + id + " " + actor.fingerprint

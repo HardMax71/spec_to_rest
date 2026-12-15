@@ -59,9 +59,11 @@ The generated [opaque types](https://docs.scala-lang.org/scala3/reference/other-
 | Named choice | Generated enum, such as `NoticeDecision.Channel.Letter`. Store its name because positions may change. |
 | Optional or bounded sequence | `Option` or `List` of the generated item enum. The outer constructor checks validity. |
 
-The generated decision contains every type it uses. You can compile it without the library files. A selected type uses its local name, subject to the usual Scala name escapes. A type available only through a port gets a qualified name such as `Imported_Store_Types_Cents`. Each generated decision owns its opaque Scala types. A host passing data between decisions must construct values for the receiving decision.
+The generated decision contains every type it uses. You can compile it without the library files. A selected type uses its local name, subject to the usual Scala name escapes. A type available only through a port gets a qualified name such as `Imported_Store_Types_Cents`. Each standalone decision owns its opaque types. When passing data between separately generated decisions, construct values for the receiving decision.
 
-Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Events and requests join the port and alternative with an underscore.
+Fields keep their source names. The generator prefixes conflicting field names with `f_` and conflicting type names with `T_`. Standalone decisions join the port and alternative with an underscore, as in `Event.Inspector_Passed`.
+
+Inside a [generated flow](host.md#read-the-generated-api), participants that import the same type from the same pinned library share one Scala type. The flow exposes public ports as cases such as `Event.DeskSubmit`. It routes internal messages itself.
 
 To reschedule a deadline, read the saved due time. To list open obligations, call `pending` on the committed state. For a journaled case, [append through the journal](journal.md#use-the-generated-code) to retain receipt identities.
 

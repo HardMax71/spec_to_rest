@@ -1,11 +1,11 @@
 package vow
 
-import vow.Flow.Message
-import vow.Flow.State
+import vow.FlowNames.Variants
+import vow.FlowNames.call
+import vow.FlowNames.indent
+import vow.FlowNames.list
 import vow.ScalaTarget.Module
-import vow.ScalaTarget.Names
 import vow.ScalaTarget.fieldName
-import vow.ScalaTarget.tag
 
 final private[vow] class ScalaFlowMigration(
     prior: Flow,
@@ -31,85 +31,66 @@ final private[vow] class ScalaFlowMigration(
   def files: List[Module] =
     List(Module(name + ".scala", converter), Module(name + "Checks.scala", checks))
 
-  private def adapt(id: String, shape: Shape, group: String, wrapper: String): String =
-    val owner   = "P_" + id
-    val origin  = prior.actors(id).plan
-    val toNames = new Names(next.actors(id).plan, owner)
-    val source  = s"Previous.$owner.$group.${tag(shape)}"
-    val read    = if shape.fields.isEmpty then source else s"r: $source"
-    val make    = s"Current.$owner.$group.${tag(shape)}"
-    def action(field: Field): String =
-      val value  = s"r.${fieldName(field)}"
-      val prefix = s"Current.$owner."
-      val apply  = prefix + toNames.typeName(field.kind)
-      origin.schema.domains(field.kind) match
-        case Domain.Choice(_) => s"Some($apply.fromOrdinal($value.ordinal))"
-        case Domain.Series(_, _, _) =>
-          s"$apply($value.map(x => $prefix${toNames.itemName(field.kind)}.fromOrdinal(x.ordinal)))"
-        case _ => s"$apply($value)"
-    val call = if shape.fields.isEmpty then s"Some(Current.$group.$wrapper($make))"
+  private val beforeNames = new FlowNames(prior)
+  private val afterNames  = new FlowNames(next)
+
+  private def adapt(
+      source: Variants,
+      targetGroup: Variants,
+      id: String,
+      shape: Shape
+  ): String =
+    val toNames = afterNames.names(id)
+    val read    = "Previous." + source.variant(id, shape)
+    val make    = "Current." + targetGroup.variant(id, shape)
+    if shape.fields.isEmpty then s"        case $read => Some($make)"
     else
-      val fields     = shape.fields.zipWithIndex
-      val readFields = fields.map((f, i) => s"v$i <- ${action(f)}").mkString("; ")
-      val args       = fields.map((_, i) => s"v$i").mkString(", ")
-      s"for { $readFields } yield Current.$group.$wrapper($make($args))"
-    s"        case Previous.$group.$wrapper($read) => $call"
+      def action(field: Field): String =
+        val value = s"r.${fieldName(field)}"
+        val apply = "Current." + toNames.typeName(field.kind)
+        prior.actors(id).plan.schema.domains(field.kind) match
+          case Domain.Choice(_) => s"Some($apply.fromOrdinal($value.ordinal))"
+          case Domain.Series(_, _, _) =>
+            val item = "Current." + toNames.itemName(field.kind)
+            s"$apply($value.map(x => $item.fromOrdinal(x.ordinal)))"
+          case _ => s"$apply($value)"
+      val fields = shape.fields.map(field => "next" + field.name.capitalize -> action(field))
+      val reads  = fields.map((local, expr) => s"            $local <- $expr")
+      val result = call(make, fields.map(_._1))
+      s"""        case r: $read =>
+         |          for
+         |${reads.mkString("\n")}
+         |          yield $result""".stripMargin
 
   private def translate(events: Boolean): String =
-    val (method, group, prefix) =
-      if events then ("event", "Event", "To_") else ("request", "Request", "From_")
-    val all = prior.actors.toList.sortBy(_._1).flatMap: (id, actor) =>
-      val schema = actor.plan.schema
-      val records = if events then schema.inputs
-      else if schema.requests.exists(r => !prior.links.contains(id -> r)) then schema.requests
-      else Nil
-      records.map(id -> _)
-    val public = all.filter: (id, shape) =>
-      if events then
-        prior.open(id -> shape) || prior.offers.exists(m => m.actor == id && m.data.shape == shape)
-      else !prior.links.contains(id -> shape)
-    val cases    = public.map((id, shape) => adapt(id, shape, group, prefix + id))
-    val fallback = Option.when(cases.size != all.size)("        case _ => None")
-    val guard    = if events then " || !Previous.allows(input)" else ""
-    val body = if all.isEmpty then "None"
+    val (method, source, targetGroup) =
+      if events then ("event", beforeNames.events, afterNames.events)
+      else ("request", beforeNames.requests, afterNames.requests)
+    val group = source.group
+    val cases = source.ports.map((id, shape) => adapt(source, targetGroup, id, shape))
+    val guard = if events then " || !Previous.allows(input)" else ""
+    val body = if cases.isEmpty then "None"
     else
-      (s"if !compatible$guard then None\n    else\n      input match" :: (cases ++ fallback))
-        .mkString("\n")
+      s"if !compatible$guard then None\n    else\n      input match\n" + cases.mkString("\n")
     s"  def $method(input: Previous.$group): Option[Current.$group] =\n    $body"
 
   private def suite =
     new ScalaChecks.Suite(prior.actors.values.head.plan, name)
 
-  final private class Data(values: ScalaChecks.Suite, alias: String, flow: Flow):
-    private def record(actor: String, group: String, data: Record): String =
-      val owner = "P_" + actor
-      new values.Data(flow.actors(actor).plan, owner, alias + "." + owner, flow.keys).record(
-        group,
-        data
-      )
-
-    def state(saved: State): String =
-      val fields = saved.toList.sortBy(_._1).map: (id, r) =>
-        s"s_$id = Some(${record(id, "State", r)})"
-      fields.mkString(alias + ".State(", ", ", ")")
-
-    def event(message: Message): String =
-      val id = message.actor
-      s"$alias.Event.To_$id(${record(id, "Event", message.data)})"
-
   private def snapshots: String =
     if unique.isEmpty then "  def state(saved: Previous.State): Option[Current.State] =\n    None"
     else
       val values  = suite
-      val old     = new Data(values, "Previous", relation.previous)
-      val current = new Data(values, "Current", next)
+      val old     = new FlowSamples(values, beforeNames, "Previous", relation.previous.keys)
+      val current = new FlowSamples(values, afterNames, "Current", next.keys)
       val parts = unique.grouped(12).zipWithIndex.map: (rows, i) =>
-        val entries = rows.map(r => old.state(r.before) + " -> " + current.state(r.after))
-        s"  private def part$i: Map[Previous.State, Current.State] =\n    Map(" + entries.mkString(
-          ",\n      "
-        ) + ")"
+        val entries = rows.map(r => old.state(r.before) + " ->\n" + indent(current.state(r.after)))
+        s"  private def part$i: Map[Previous.State, Current.State] =\n" + indent(
+          call("Map", entries),
+          4
+        )
       .toVector
-      val table = parts.indices.map(i => s"part$i").mkString(" ++ ")
+      val table = parts.indices.map(i => s"part$i").mkString(" ++\n    ")
       s"""${values.constants}
          |${parts.mkString("\n")}
          |  private lazy val snapshots = $table
@@ -118,9 +99,7 @@ final private[vow] class ScalaFlowMigration(
          |    if compatible then snapshots.get(saved) else None""".stripMargin
 
   private def converter: String =
-    val old = new ScalaFlow(prior, from).definition("Previous").linesIterator.map(line =>
-      if line.isEmpty then "" else "  " + line
-    ).mkString("\n")
+    val old = indent(new ScalaFlow(prior, from).definition("Previous"))
     s"""package vow.generated.flows
        |
        |object $name:
@@ -140,7 +119,10 @@ final private[vow] class ScalaFlowMigration(
        |
        |$snapshots
        |
-       |  def replay(saved: Previous.State, accepted: IterableOnce[Previous.Event]): Option[Current.State] =
+       |  def replay(
+       |      saved: Previous.State,
+       |      accepted: IterableOnce[Previous.Event]
+       |  ): Option[Current.State] =
        |    if !compatible then None
        |    else
        |      val start = Option(Previous.State() -> Current.State())
@@ -165,11 +147,13 @@ final private[vow] class ScalaFlowMigration(
 
   private def checks: String =
     val values  = suite
-    val old     = new Data(values, "Previous", relation.previous)
-    val current = new Data(values, "Current", next)
+    val old     = new FlowSamples(values, beforeNames, "Previous", relation.previous.keys)
+    val current = new FlowSamples(values, afterNames, "Current", next.keys)
     val rows = relation.rows.take(32).filter(_.history.size <= 64).map: r =>
-      val inputs = r.history.map(old.event).mkString("List(", ", ", ")")
-      s"    check(${old.state(r.before)}, $inputs, ${current.state(r.after)}, ${unique.contains(r)})"
+      val inputs = list(r.history.map(old.event))
+      val args =
+        List(old.state(r.before), inputs, current.state(r.after), unique.contains(r).toString)
+      indent(call("check", args), 4)
     s"""package vow.generated.flows
        |
        |object ${name}Checks:
@@ -178,13 +162,22 @@ final private[vow] class ScalaFlowMigration(
        |  import U.Previous
        |
        |${values.constants}
-       |  private def check(saved: Previous.State, events: List[Previous.Event], expected: Current.State, direct: Boolean): Unit =
-       |    if U.replay(saved, events) != Some(expected) || U.state(saved) != Option.when(direct)(expected) ||
-       |        U.reconcile(List(expected)).isEmpty then
+       |  private def check(
+       |      saved: Previous.State,
+       |      events: List[Previous.Event],
+       |      expected: Current.State,
+       |      direct: Boolean
+       |  ): Unit =
+       |    val replayed = U.replay(saved, events) == Some(expected)
+       |    val converted = U.state(saved) == Option.when(direct)(expected)
+       |    if !replayed || !converted || U.reconcile(List(expected)).isEmpty then
        |      sys.error(s"Failed flow migration for $$saved after $$events")
        |
        |  def verify(): Unit =
-       |    if !U.compatible || U.fromHash != "$from" || U.toHash != "$to" then sys.error("Stale flow converter")
+       |    val from = "$from"
+       |    val to = "$to"
+       |    if !U.compatible || U.fromHash != from || U.toHash != to then
+       |      sys.error("Stale flow converter")
        |${rows.mkString("\n")}
        |
        |  def main(args: Array[String]): Unit =

@@ -102,7 +102,8 @@ final case class Rule(
     tests: List[Test],
     result: Action,
     alternative: Option[Action],
-    expectation: Boolean
+    expectation: Boolean,
+    bindings: Vector[String]
 )
 
 final case class Schema(
@@ -139,6 +140,10 @@ final class Plan private[vow] (
 
   private[vow] val projections: List[Projection] =
     commitments.flatMap(_.projections)
+
+  private[vow] def pinFor(kind: String): Option[Modules.Pin] =
+    val separator = kind.lastIndexOf('.')
+    if separator < 0 then None else dependencies.find(_.module == kind.take(separator))
 
   def commitmentCount: Int =
     projections.size

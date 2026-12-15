@@ -44,46 +44,67 @@ object ScalaTarget:
   private[vow] def fieldName(field: Field): String =
     if reservedFields(field.name) then s"f_${field.name}" else field.name
 
+  private val reservedBindings = reservedFields ++
+    """state input move model pending finished handle decide allows usage complete deliver
+      |forbidden bounded scala""".stripMargin.split("\\s+")
+
+  private[vow] def binding(name: String): String =
+    if reservedBindings(name) then "v_" + name else name
+
   private[vow] def tag(shape: Shape): String =
     shape.name.replace('.', '_')
 
-  final private[vow] class Names(plan: Plan, name: String):
+  private[vow] def memberName(name: String): String =
+    val field = name.head.toLower.toString + name.tail
+    if reservedFields(field) then "participant" + name else field
+
+  private[vow] def domains(entries: List[(String, Domain)]): List[String] =
+    val declarations = entries.flatMap: (t, shape) =>
+      def opaque(base: String, constructor: String): List[String] =
+        List(
+          "",
+          s"  opaque type $t <: $base = $base",
+          s"  val $t: $base => Option[$t] = $constructor"
+        )
+      shape match
+        case Domain.Instant             => opaque("scala.Long", "value => Option.when(value >= 0L)(value)")
+        case Domain.Key                 => opaque("String", "value => Option(value).filter(_.nonEmpty)")
+        case Domain.Range(low, high, _) => opaque("Int", s"bounded($low, $high)")
+        case Domain.Series(members, limit, opt) =>
+          val item = "Item_" + t
+          val base = if opt then s"Option[$item]" else s"List[$item]"
+          val create = if opt then "value => Some(value)"
+          else s"value => Option.when(value.size <= $limit)(value)"
+          List(
+            "",
+            s"  enum $item derives CanEqual:",
+            "    case " + members.mkString(", ")
+          ) ++ opaque(base, create)
+        case Domain.Choice(members) =>
+          List("", s"  enum $t derives CanEqual:", "    case " + members.mkString(", "))
+    val needsBounds = entries.map(_._2).exists:
+      case Domain.Range(_, _, _) => true
+      case _                     => false
+    if !needsBounds then declarations
+    else
+      declarations ++ List(
+        "",
+        "  private def bounded(low: Int, high: Int)(value: Int): Option[Int] =",
+        "    Option.when(low <= value && value <= high)(value)"
+      )
+
+  private[vow] val commonTypes =
+    "State Event Request Decision CanEqual Option Some None List Nil String".split(' ').toSet
+
+  private[vow] val journalTypes =
+    """JournalRules Post Entry Command Input Accepted Book Authority Journal
+      |Long Left Right Either Map Vector Iterable Boolean Int""".stripMargin.split("\\s+").toSet
+
+  final private[vow] class Names(plan: Plan, name: String, shared: Map[String, String] = Map.empty):
     private val schema = plan.schema
-    private val reservedTypes = Set(
-      "State",
-      "Event",
-      "Request",
-      "Decision",
-      "CanEqual",
-      "Option",
-      "Some",
-      "None",
-      "List",
-      "Nil",
-      "String",
-      name
-    ) ++ schema.states.map(_.name) ++ plan.projections.map(_.terms.name) ++
-      Option.when(plan.commitments.nonEmpty)("Commitment") ++
-      Option.when(plan.journal.isDefined)(Set(
-        "JournalRules",
-        "Post",
-        "Entry",
-        "Command",
-        "Input",
-        "Accepted",
-        "Book",
-        "Authority",
-        "Journal",
-        "Long",
-        "Left",
-        "Right",
-        "Either",
-        "Map",
-        "Vector",
-        "Iterable",
-        "Boolean",
-        "Int"
-      )).toList.flatten
+    private val reservedTypes = commonTypes ++ Set(name) ++ schema.states.map(_.name) ++
+      plan.projections.map(_.terms.name) ++ Option.when(plan.commitments.nonEmpty)("Commitment") ++
+      (if plan.journal.isDefined then journalTypes else Set.empty[String])
 
     def itemName(kind: String): String =
       "Item_" + typeName(kind)
@@ -93,9 +114,10 @@ object ScalaTarget:
       val values = names.map(name => item + "." + name)
       schema.domains(kind) match
         case Domain.Series(_, _, true) => values.headOption.fold("None")(name => s"Some($name)")
+        case _ if shared.nonEmpty      => FlowNames.call(s"List[$item]", values)
         case _                         => values.mkString(s"List[$item](", ", ", ")")
 
-    def expression(a: Atom, slots: Vector[String], prefix: String = ""): String =
+    def expression(a: Atom, slots: Int => String, prefix: String = ""): String =
       def read(arg: Atom): String =
         expression(arg, slots, prefix)
       a match
@@ -108,7 +130,7 @@ object ScalaTarget:
         case Atom.Select(test, yes, no) =>
           s"(if ${condition(test, slots, prefix)} then ${read(yes)} else ${read(no)})"
 
-    def condition(test: Test, slots: Vector[String], prefix: String): String =
+    def condition(test: Test, slots: Int => String, prefix: String): String =
       s"${expression(test.left, slots, prefix)} ${test.op.symbol} ${expression(test.right, slots, prefix)}"
 
     def typeName(kind: String): String =
@@ -116,12 +138,17 @@ object ScalaTarget:
         kind,
         if kind.contains('.') then "Imported_" + kind.replace('.', '_') else kind
       )
-      if reservedTypes(local) then s"T_$local" else local
+      shared.getOrElse(kind, if reservedTypes(local) then s"T_$local" else local)
 
-  final private[vow] class Renderer(plan: Plan, name: String):
+  final private[vow] class Renderer(
+      plan: Plan,
+      name: String,
+      shared: Map[String, String] = Map.empty,
+      variantName: Shape => String = tag
+  ):
     private val schema   = plan.schema
     private val handlers = plan.rules.filterNot(_.expectation)
-    private val names    = new Names(plan, name)
+    private val names    = new Names(plan, name, shared)
 
     private lazy val clauses = handlers.flatMap(branches)
 
@@ -156,7 +183,12 @@ object ScalaTarget:
       ) ++ plan.journal.toList.flatMap(ScalaJournal.emit(_, names))
 
     def declarations: List[String] =
-      domains ++ constructors("State", schema.states) ++ constructors("Event", schema.inputs) ++
+      val types = if shared.nonEmpty then Nil
+      else
+        domains(schema.domains.toList.sortBy(_._1).map((kind, domain) =>
+          names.typeName(kind) -> domain
+        ))
+      types ++ constructors("State", schema.states) ++ constructors("Event", schema.inputs) ++
         constructors("Request", schema.requests) ++ commitments
 
     private def commitments: List[String] =
@@ -167,7 +199,7 @@ object ScalaTarget:
             duty.pending.get(state).map: indices =>
               val fields = indices.map(i => s"saved.${fieldName(state.fields(i))}")
               "Commitment." + call(duty.terms, fields)
-          val variant = s"State.${tag(state)}"
+          val variant = s"State.${variantName(state)}"
           if state.fields.isEmpty then s"      case $variant => Nil"
           else if open.isEmpty then s"      case _: $variant => Nil"
           else s"      case saved: $variant => " + open.mkString("List(", ", ", ")")
@@ -177,44 +209,8 @@ object ScalaTarget:
           "    state match"
         ) ++ cases
 
-    private def domains: List[String] =
-      val declarations = schema.domains.toList.sortBy(_._1).flatMap: (kind, shape) =>
-        val t = names.typeName(kind)
-        def opaque(base: String, constructor: String): List[String] =
-          List(
-            "",
-            s"  opaque type $t <: $base = $base",
-            s"  val $t: $base => Option[$t] = $constructor"
-          )
-        shape match
-          case Domain.Instant             => opaque("scala.Long", "value => Option.when(value >= 0L)(value)")
-          case Domain.Key                 => opaque("String", "value => Option(value).filter(_.nonEmpty)")
-          case Domain.Range(low, high, _) => opaque("Int", s"bounded($low, $high)")
-          case Domain.Series(members, limit, opt) =>
-            val item = names.itemName(kind)
-            val base = if opt then s"Option[$item]" else s"List[$item]"
-            val create = if opt then "value => Some(value)"
-            else s"value => Option.when(value.size <= $limit)(value)"
-            List(
-              "",
-              s"  enum $item derives CanEqual:",
-              "    case " + members.mkString(", ")
-            ) ++ opaque(base, create)
-          case Domain.Choice(members) =>
-            List("", s"  enum $t derives CanEqual:", "    case " + members.mkString(", "))
-      val needsBounds = schema.domains.values.exists:
-        case Domain.Range(_, _, _) => true
-        case _                     => false
-      if !needsBounds then declarations
-      else
-        declarations ++ List(
-          "",
-          "  private def bounded(low: Int, high: Int)(value: Int): Option[Int] =",
-          "    Option.when(low <= value && value <= high)(value)"
-        )
-
     private def call(shape: Shape, fields: Vector[String]): String =
-      tag(shape) + (if fields.isEmpty then "" else fields.mkString("(", ", ", ")"))
+      variantName(shape) + (if fields.isEmpty then "" else fields.mkString("(", ", ", ")"))
 
     private def constructors(group: String, variants: List[Shape]): List[String] =
       if variants.isEmpty then List("", s"  sealed trait $group derives CanEqual")
@@ -231,24 +227,36 @@ object ScalaTarget:
         s"$owner.${fieldName(field)}"
 
       def select(owner: String, group: String, shape: Shape): String =
-        val variant = s"$group.${tag(shape)}"
+        val variant = s"$group.${variantName(shape)}"
         if shape.fields.isEmpty then variant else s"$owner: $variant"
 
-      val before  = route.state.fold("None")(s => s"Some(${select("saved", "State", s)})")
-      val event   = select("event", "Event", route.input)
-      val pattern = s"$before, $event"
-
-      def make(c: Construct): String =
-        call(c.shape, c.args.map(names.expression(_, slots)))
-
-      def answer(a: Action): String =
-        a match
+      val before = route.state.fold("None")(s => s"Some(${select("saved", "State", s)})")
+      val event  = select("event", "Event", route.input)
+      lower(rule, names, slots, _ => s"$before, $event"): (action, make) =>
+        action match
           case Action.Reject(code) => s"""Decision.Reject("$code")"""
           case Action.Move(state, requests) =>
             val effects = if requests.isEmpty then "Nil"
-            else requests.map(c => "Request." + make(c)).mkString("List(", ", ", ")")
-            s"Decision.Commit(State.${make(state)}, $effects)"
+            else requests.map(c => "Request." + call(c.shape, make(c))).mkString("List(", ", ", ")")
+            val next = "State." + call(state.shape, make(state))
+            if shared.isEmpty then s"Decision.Commit($next, $effects)"
+            else FlowNames.call("Decision.Commit", List(next, effects))
 
-      val tests = rule.tests.map(t => names.condition(t, slots, ""))
-      NativeDispatch.Branch(pattern, tests, answer(rule.result)) ::
-        rule.alternative.toList.map(a => NativeDispatch.Branch(pattern, Nil, answer(a)))
+  private[vow] def lower(
+      rule: Rule,
+      names: Names,
+      slots: Vector[String],
+      pattern: Vector[String] => String
+  )(answer: (Action, Construct => Vector[String]) => String): List[NativeDispatch.Branch] =
+    def branch(tests: List[Test], action: Action): NativeDispatch.Branch =
+      val used = scala.collection.mutable.BitSet.empty
+      def read(i: Int): String =
+        val _ = used.add(i)
+        slots(i)
+      def make(c: Construct): Vector[String] =
+        c.args.map(names.expression(_, read))
+      val guard    = tests.map(t => names.condition(t, read, ""))
+      val result   = answer(action, make)
+      val bindings = slots.indices.toVector.map(i => if used(i) then slots(i) else "_")
+      NativeDispatch.Branch(pattern(bindings), guard, result)
+    branch(rule.tests, rule.result) :: rule.alternative.toList.map(branch(Nil, _))

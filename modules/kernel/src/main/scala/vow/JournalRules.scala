@@ -80,15 +80,18 @@ abstract class JournalRules[S, E, R, I, Q <: scala.Int, A](
               current               <- balance(saved).toRight("NotPending")
               result                <- update(current._1, current._2)
               (total, left, updated) = result
-              _                     <- Either.cond(left > 0L && left <= total.toLong, (), "InvalidBalance")
-              next                  <- revise(saved, total, left.toInt).toRight("InvalidBalance")
+
+              _    <- Either.cond(left > 0L && left <= total.toLong, (), "InvalidBalance")
+              next <- revise(saved, total, left.toInt).toRight("InvalidBalance")
             yield commit(next, Nil, updated)
 
           def change(receipt: I, amount: scala.Int, total: scala.Int, left: scala.Int) =
             credits.get(receipt).toRight("UnknownReceipt").flatMap: prior =>
               if prior == 0 then Left("ReversedReceipt")
               else if prior == amount then Left("Unchanged")
-              else Right((total, left.toLong + prior - amount, credits.updated(receipt, amount)))
+              else
+                val remaining = left.toLong + prior - amount
+                Right((total, remaining, credits.updated(receipt, amount)))
 
           input.command match
             case Command.Receive(event) =>

@@ -48,6 +48,7 @@ object ScalaChecks:
   final private[vow] class Suite(plan: Plan, label: String):
     val decision       = plan.process + "Decision"
     private val values = mutable.LinkedHashMap.empty[String, String]
+    private val series = mutable.Map.empty[Vector[String], Int]
 
     def constants: String =
       values.values.mkString("\n")
@@ -56,19 +57,29 @@ object ScalaChecks:
         source: Plan,
         name: String,
         alias: String,
-        keys: Vector[String] = Vector.empty
+        keys: Vector[String] = Vector.empty,
+        sharedNames: Option[ScalaTarget.Names] = None
     ):
-      private val names = new ScalaTarget.Names(source, name)
+      private val names = sharedNames.getOrElse(new ScalaTarget.Names(source, name))
 
       def scalar(kind: String, value: Scalar): String =
         val t = names.typeName(kind)
         def checked(suffix: String, raw: String): String =
-          val id = s"v_${alias.replace('.', '_')}_${kind.replace('.', '_')}_$suffix"
+          val id = if sharedNames.isDefined then
+            val prefix = if alias == "F" then "sample" else ScalaTarget.memberName(alias)
+            s"$prefix${t}_${suffix.stripPrefix("key_")}"
+          else s"v_${alias.replace('.', '_')}_${kind.replace('.', '_')}_$suffix"
           val _ = values.getOrElseUpdate(
             id, {
               val make    = s"$alias.$t($raw).filter(_ == $raw)"
               val failure = s"$label did not preserve $alias.$kind sample $suffix"
-              s"""  private val $id = $make.getOrElse(sys.error("$failure"))"""
+              if sharedNames.isDefined then
+                s"""  private val $id =
+                   |    val raw = ${raw.replace("\n", "\n    ")}
+                   |    $alias.$t(raw).filter(_ == raw).getOrElse(
+                   |      sys.error(s"Expected $alias.$t to preserve sample $$raw")
+                   |    )""".stripMargin
+              else s"""  private val $id = $make.getOrElse(sys.error("$failure"))"""
             }
           )
           id
@@ -78,7 +89,10 @@ object ScalaChecks:
           case Scalar.Invalid(_)     => "sys.error(\"Invalid arithmetic in checked samples\")"
           case Scalar.Items(items) =>
             val raw = names.items(kind, items, alias + ".")
-            s"""$alias.$t($raw).getOrElse(sys.error("Invalid $kind sample"))"""
+            if sharedNames.isDefined then
+              val index = series.getOrElseUpdate(items, series.size + 1)
+              checked(s"items$index", raw)
+            else s"""$alias.$t($raw).getOrElse(sys.error("Invalid $kind sample"))"""
           case Scalar.Number(n) => checked(n.toString, n.toString)
           case Scalar.Key(index) =>
             val key    = keys.lift(index)

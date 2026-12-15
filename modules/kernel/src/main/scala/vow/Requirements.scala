@@ -63,10 +63,7 @@ private[vow] object Requirements:
       )
 
   def flow(model: Flow): String =
-    val external = model.actors.toList.flatMap: (id, actor) =>
-      actor.plan.schema.requests.filterNot(s => model.links.contains(id -> s)).map(s =>
-        s"$id.${signature(s)}"
-      )
+    val external = model.publicRequests.map((id, shape) => s"$id.${signature(shape)}")
     (render(model.name.text, capacities(model), obligations(model), external) :: model.assertions.map(
       _.text
     )).mkString("\n")
