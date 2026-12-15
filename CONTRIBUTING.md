@@ -40,9 +40,9 @@ npm ci --prefix editor --ignore-scripts
 npm --prefix editor test
 ```
 
-Pull requests and pushes to `main` run on Linux x86-64. Tags matching `v[0-9]*` add Linux ARM64 and macOS on Intel and Apple Silicon using [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Every runner builds a native executable, tests generated applications, runs the editor test and checks the unpacked examples. Keep the bundled flow examples closed and terminating so CI can [check each certificate](VERIFICATION.md#check-a-specific-flow). Put failing cases and open inputs in the driver tests.
+Pull requests and pushes to `main` run on Linux x86-64. The compiler branch `feat/vow-compiler`, manual validation and tags matching `v[0-9]*` add Linux ARM64 and macOS on Intel and Apple Silicon using [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Every runner builds a native executable, tests generated applications, runs the editor test and checks the unpacked examples. Keep the bundled flow examples closed and terminating so CI can [check each certificate](VERIFICATION.md#check-a-specific-flow). Put failing cases and open inputs in the driver tests.
 
-The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. A feature-branch push alone publishes nothing.
+The release job waits for all builds and proofs, verifies the archive checksums and uses [`gh release create --verify-tag`](https://cli.github.com/manual/gh_release_create) to publish the archives and their SHA-256 files for the existing tag. Only a matching tag push can publish a release. The [manual workflow](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch) becomes available when the workflow reaches the default branch. The worker integration test uses `node --test examples/workers/*.test.mjs` and a temporary loopback HTTP server.
 
 ## Where a change belongs
 

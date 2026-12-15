@@ -48,12 +48,28 @@ object Main extends IOApp:
       val check = Opts.subcommand("check", "Check a process and its expectations.") {
         (source, budget, stdin).mapN(Driver.check)
       }
+      val cases =
+        Opts.option[Int]("cases", "Number of competing case instances.").withDefault(1).validate(
+          "Case count must be positive."
+        )(_ > 0)
+      val verify =
+        Opts.subcommand("verify", "Check a temporal property on all reachable configurations.") {
+          (
+            Opts.argument[String]("file.flow"),
+            Opts.argument[String]("property"),
+            budget,
+            cases,
+            Opts.flag("proof", "Export an Isabelle check for a true property.").orFalse
+          )
+            .mapN(FlowFile.verify)
+        }
       val explore =
         Opts.subcommand("explore", "Check completion, blocked cases and cycles for a flow.") {
           (
             Opts.argument[String]("file.flow"),
             budget,
-            Opts.flag("proof", "Emit an Isabelle theory for a terminating closed graph.").orFalse
+            Opts.flag("proof", "Emit an Isabelle theory for a terminating closed graph.").orFalse,
+            cases
           ).mapN(FlowFile.explore)
         }
       val old     = Opts.argument[String]("old.vow")
@@ -85,9 +101,10 @@ object Main extends IOApp:
         Opts.subcommand("emit-tests", "Regenerate only the tests for a decision module.") {
           (source, budget, output).mapN(Driver.build(_, _, _, Driver.Artifact.Tests))
         }
-      fmt.orElse(Commands.cases(budget)).orElse(explore).orElse(lock).orElse(inspect).orElse(check).orElse(
-        replay
-      ).orElse(diff).orElse(build).orElse(tests)
+      fmt.orElse(Commands.cases(budget)).orElse(verify).orElse(explore).orElse(lock).orElse(inspect)
+        .orElse(check).orElse(
+          replay
+        ).orElse(diff).orElse(build).orElse(tests)
         .orElse(migrate)
     }
 

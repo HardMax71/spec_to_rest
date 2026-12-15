@@ -11,6 +11,7 @@ object Source:
   final case class Link(sender: Name, output: Name, receiver: Name, input: Name)
   final case class Injection(actor: Name, event: Pattern)
   final case class Capacity(name: Name, size: Name, holders: List[Name])
+  final case class Formula(name: Name, children: List[Formula] = Nil, index: Option[Name] = None)
   final case class Network(
       edition: Name,
       name: Name,

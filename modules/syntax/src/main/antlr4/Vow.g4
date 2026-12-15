@@ -9,6 +9,14 @@ inlet: 'accept' actor=NAME '.' eventName;
 sample: 'offer' injection;
 injection: actor=NAME '.' effect;
 delivery: injection EOF;
+temporal: proposition EOF;
+proposition: left=disjunction (op='implies' right=disjunction)?;
+disjunction: conjunction (ops+='or' conjunction)*;
+conjunction: primary (ops+='and' primary)*;
+primary: neg='not' nested=primary
+       | '(' group=proposition ')'
+       | call=NAME '(' first=proposition (',' second=proposition)? ')'
+       | (eventName | flag=('finished'|'deadlock')) ('[' index=NAT ']')?;
 unit: header declaration* process commitment* journal? example* EOF;
 library: header declaration+ EOF;
 header: 'edition' edition=NAT 'module' path 'version' revision=NAT inclusion*;
@@ -64,6 +72,7 @@ local: LOCAL | 'if' | 'then' | 'decimal' | 'optional' | 'sequence' | 'import' | 
      | 'instant' | 'deadline' | 'inclusive' | 'exclusive' | 'check' | 'at'
      | 'overdue' | 'receipt' | 'timely' | 'late'
      | 'partial' | 'remaining' | 'from' | 'into' | 'cancel' | 'compensate'
+     | 'implies' | 'or' | 'not' | 'finished' | 'deadlock'
      | 'capacity' | 'accept' | 'flow' | 'use' | 'finish' | 'link' | 'avoid' | 'offer'
      | 'journal' | 'history' | 'amend' | 'correct' | 'reverse' | 'to';
 field: local ':' NAME;

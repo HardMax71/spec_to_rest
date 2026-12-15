@@ -2,8 +2,9 @@ name: Vow
 
 on:
   pull_request:
+  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/vow-compiler]
     tags: ['v[0-9]*']
 
 permissions:
@@ -18,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: ${{ fromJSON(startsWith(github.ref, 'refs/tags/') && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15","macos-15-intel"]' || '["ubuntu-24.04"]') }}
+        runner: ${{ fromJSON((startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/feat/vow-compiler') && '["ubuntu-24.04","ubuntu-24.04-arm","macos-15","macos-15-intel"]' || '["ubuntu-24.04"]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
     steps:
@@ -42,10 +43,11 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           mkdir target/certificate
-          cp proofs/Flow.thy target/certificate/
-          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate\n' > target/certificate/ROOT
+          cp proofs/{Flow,Temporal}.thy target/certificate/
+          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate Vow_Temporal\n' > target/certificate/ROOT
           for flow in examples/*/*.flow; do
             ./target/vow explore "$flow" --proof > target/certificate/Vow_Certificate.thy
+            ./target/vow verify "$flow" 'AF(finished)' --proof > target/certificate/Vow_Temporal.thy
             docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
           done
       - name: Check coverage
@@ -95,7 +97,7 @@ jobs:
       - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2 build -j 1 -o threads=2 -D /proofs
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: [compiler, proofs]
     runs-on: ubuntu-latest
     permissions:

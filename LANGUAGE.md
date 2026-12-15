@@ -297,7 +297,8 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow inspect file.vow` | Resolve types and show fields, handlers, commitments, journal policy, expectations and default coverage without enumerating inputs. |
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
-| `vow explore file.flow [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a closed graph. |
+| `vow verify file.flow PROPERTY [--cases N] [--proof]` | Check a [temporal property](FLOWS.md#check-a-property-over-time) on a closed flow. False properties return status 1. |
+| `vow explore file.flow [--cases N] [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a closed graph. |
 | `vow diff old.flow new.flow` | Compare all reachable pairs of states for the same closed inputs. A difference returns status 1. |
 | `vow upgrade old.flow new.flow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
 | `vow run file.vow [events.trace] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |

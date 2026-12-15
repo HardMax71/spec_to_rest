@@ -58,6 +58,39 @@ Try opening case `B` in the same file immediately after `A` chooses the insert. 
 
 A flow with a capacity declaration requires `--case ID` on every case command except `upgrade`, which upgrades the entire file. IDs contain 1 to 80 ASCII letters or digits. Use one file per pool, one flow per pool and a stable external identity for the pool. Independent files cannot enforce a shared limit. The limit applies to committed states. A machine that runs without authorization or an adapter that reports a false receipt can violate the physical limit.
 
+## Check a property over time
+
+Suppose the operator always prefers covers. Can a queued insert wait forever? To check the policy, include both batches in the same model. Each batch starts fresh and can receive every offered input. The checker tries every order of accepted inputs across the two cases. Capacity can block an input until another case releases its slot.
+
+```sh
+./vow explore "$batch" --cases 2
+./vow verify "$batch" 'AG(Insert.Queued[2] implies AF(Insert.Done[2]))' --cases 2
+./vow verify "$batch" 'AG(not (Cover.Printing[1] and Insert.Printing[2]))' --cases 2
+```
+
+Both properties hold for this model. The first asks whether every path out of every queued state eventually completes the insert. The second asks whether the two jobs ever occupy the press together. Try `EF(Cover.Printing[1] and Insert.Printing[2])`. It asks for an example of that conflict and returns `V413 FALSE`.
+
+`--cases 2` covers two fixed cases, including all 33 reachable configurations of this batch model. A completed case stays completed. A third customer arriving later needs a different model. The eight-event bound counts accepted inputs across both cases. It says nothing about minutes spent waiting for the press or how soon a worker retries.
+
+### Read the query
+
+Each property starts at the fresh configuration. `A` means every possible path. `E` means at least one path. For example, `EF(finished)` asks whether a case can finish. `AF(finished)` asks whether it must finish. A retry loop can make the first true and the second false.
+
+| Query | Meaning |
+| --- | --- |
+| `AX(p)`, `EX(p)` | All or some immediate successors satisfy `p`. |
+| `AF(p)`, `EF(p)` | On all or some paths, `p` holds now or at a later step. |
+| `AG(p)`, `EG(p)` | On all or some paths, `p` holds now and at every later step. |
+| `AU(p, q)`, `EU(p, q)` | On all or some paths, `q` must occur, and `p` must hold at each earlier step. |
+| `AG(EF(finished))` | After any accepted history there is still a way to finish. |
+| `EF(deadlock)` | Some history reaches an unfinished state with no accepted input. |
+
+State names take a one-based case index, such as `Cover.Printing[1]`. You can omit it for a single case. `finished` applies to the whole pool, `finished[1]` applies to one case and `deadlock` always applies to the pool. Boolean operators bind from strongest to weakest in the order `not`, `and`, `or`, `implies`. Parenthesize nested implications.
+
+A configuration with no accepted successor repeats itself for the purposes of a query. It keeps its finish or deadlock status. The checker makes no fairness assumption. A possible retry forever counts as a path even if some other input could finish the case. Time without an accepted input, deliveries and storage transactions are outside the model.
+
+`V412` indicates a malformed property or unknown reference. `V413` reports a false property. Where a single path explains a result, the report includes inputs or a repeatable cycle. Some answers depend on an entire set of paths. `--proof` exports a [machine-checkable result](VERIFICATION.md#verify-a-temporal-query) for a true property. Flows with open inputs cannot receive a temporal verdict.
+
 ## Restart a case
 
 In a source checkout, use `./target/vow`. In a bundle, use `./vow`. Choose a new case file in a private local directory. Each line below starts a new process.

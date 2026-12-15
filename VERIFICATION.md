@@ -146,7 +146,7 @@ The handler guarantee applies to sequences of old events starting in any transla
 
 ## Flows
 
-[Flow](modules/kernel/src/main/scala/vow/Flow.scala) routes internal messages in order. [Explore](modules/kernel/src/main/scala/vow/Explore.scala) visits the reachable combinations of participant states from a fresh case. It retains a predecessor for each discovery. Rejected external events do not change the configuration. The search stops on an internal failure or forbidden result. Every unfinished configuration needs an accepted successor.
+[Flow](modules/kernel/src/main/scala/vow/Flow.scala) routes internal messages in order. [Explore](modules/kernel/src/main/scala/vow/Explore.scala) checks the reachable combinations of participant states starting from fresh cases. The graph records a path to each discovery. Rejected external events do not change the configuration. The search stops on an internal failure or forbidden result. Every unfinished configuration needs an accepted successor.
 
 Completed configurations get rank zero. A predecessor gets one plus the maximum successor rank once all its successors have ranks. If a configuration still lacks a rank, following unranked successors eventually repeats a configuration in the finite graph. The report shows a path and a repeatable cycle.
 
@@ -156,7 +156,7 @@ Completed configurations get rank zero. A predecessor gets one plus the maximum 
 
 [FlowCompare](modules/kernel/src/main/scala/vow/FlowCompare.scala) first matches public contracts and concrete offers. It matches values by their external names, so changing the order of offers does not change key identities. A protected participant must retain its source digest.
 
-The queue begins with two fresh cases. For every offer the comparison checks both results. A refusal must have the same reason. An acceptance must produce the same ordered work, completion flag and records for participants with commitments. The pair of resulting states enters the queue once, even if several histories reach it. Each test consumes the larger delivery count of the two steps. The first difference includes its input path. Running out of budget leaves the comparison unresolved.
+The queue begins with two fresh cases. For every offer the comparison checks both results. A refusal must have the same reason. An acceptance must produce the same ordered work, completion flag, shared resource usage and records for participants with commitments. The pair of resulting states enters the queue once, even if several histories reach it. Each test consumes the larger delivery count of the two steps. The first difference includes its input path. Running out of budget leaves the comparison unresolved.
 
 The `related_flow_replays` lemma in [Decision_Coverage.thy](proofs/Decision_Coverage.thy) explains why this suffices for arbitrary finite histories. If each offered step from a related pair preserves the relation and gives the same answer, replaying any sequence of offers preserves every answer. A repeated pair can be skipped. Both versions could have the same cycle or deadlock. Use `explore` separately for progress. Use [`upgrade`](FLOWS.md#change-the-participants-in-a-live-case) to check a particular log, including delivery acknowledgements and scheduled work.
 
@@ -179,6 +179,27 @@ The source digest identifies the flow and its participants. Regenerate the theor
 
 Only successful closed explorations emit theories. A flow that admits other payloads with `accept` gets `V408` and status 3. Large graphs can take substantially longer to check in Isabelle than to explore.
 
+### Verify a temporal query
+
+[Reachable](modules/kernel/src/main/scala/vow/Reachable.scala) starts from a fixed number of fresh cases. Each edge represents one accepted external input and all the internal work it causes. The model omits moves that would exceed shared capacity. A step that violates a local safety rule fails the analysis. Each attempt costs the delivery count and one additional unit for each other case. Budget exhaustion gives status 3.
+
+[Temporal](modules/kernel/src/main/scala/vow/Temporal.scala) checks [branching-time properties](FLOWS.md#read-the-query) using [computation tree logic](https://www.cs.cmu.edu/`fp/courses/15816-s10/lectures/18-modck.pdf). It computes the configurations satisfying each subformula. To check a strong until, start with the goal configurations. Add a predecessor satisfying the guard when one successor qualifies for `EU`, or all successors qualify for `AU`. Continue until the set stops growing. A cycle that can avoid the goal prevents universal progress. There is no cutoff on path length.
+
+The query requires a closed graph. Its work estimate is the number of vertices plus edges, multiplied by the number of terms after expanding the operators. A separate allowance of `--budget` covers this estimate. Split queries longer than 4096 characters or with more than 96 opening parentheses and negations combined.
+
+[Temporal.thy](proofs/Temporal.thy) defines the meaning of strong until as a least fixed point. Its independent evaluator scans the whole table until stable. The `checked_sound` theorem proves that any returned set equals the semantics of the formula. The generated theory makes Isabelle recompute that set, compare it with the compiler's answer and prove membership of the initial configuration.
+
+```sh
+set -e
+check=$(mktemp -d)
+cp proofs/Temporal.thy "$check/"
+printf 'session Query_Check = HOL +\n  theories Vow_Temporal\n' > "$check/ROOT"
+./vow verify examples/checkout/shop.flow 'AF(finished)' --proof > "$check/Vow_Temporal.thy"
+isabelle build -j 1 -o threads=2 -D "$check"
+```
+
+The theory includes the source digest, case count, successor lists, state labels and normalized formula. Review these inputs. The proof covers the exported model and formula, including cycles. It assumes the source was translated correctly and does not establish that the environment supplies any particular receipt.
+
 ## Evidence and limits
 
 - [Arithmetic.thy](proofs/Arithmetic.thy) proves that for two nonnegative integer ranges, checking all four endpoint combinations suffices to bound addition, subtraction and multiplication throughout both ranges. It also proves that the intermediate result for nonnegative 32-bit operands fits a signed 64-bit integer. This covers the arithmetic behind calculated migration fields. A calculation can still fail its declared target range.
@@ -187,4 +208,4 @@ Only successful closed explorations emit theories. A flow that admits other payl
 - [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering.
 - [TargetTest](modules/driver/src/test/scala/vow/driver/TargetTest.scala) compiles generated modules and checks the public Scala API. CI runs the same test applications on the JVM and with Scala Native, checking both outputs against the same expected results.
 
-The proofs cover mathematical lemmas. The connection to the Scala implementation is supported by tests. There is no end-to-end compiler correctness theorem. A checked build certifies the declared local rules within this edition's semantics. When embedding a generated decision, the host controls identity, transaction boundaries, delivery, authorization, retries and recovery. The [local case runtime](FLOWS.md#what-survives-failure) handles storage and pending work for one case.
+The proofs cover mathematical lemmas. The connection to the Scala implementation is supported by tests. There is no end-to-end compiler correctness theorem. A checked build certifies the declared local rules within this edition's semantics. When embedding a generated decision, the host controls identity, transaction boundaries, delivery, authorization, retries and recovery. The [local case runtime](FLOWS.md#what-survives-failure) handles storage and pending work for a single case or a shared pool.

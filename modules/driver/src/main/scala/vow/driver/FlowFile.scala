@@ -5,6 +5,7 @@ import cats.syntax.all.*
 import vow.Explore
 import vow.Flow
 import vow.FlowCompare
+import vow.Temporal
 import vow.syntax.Parser
 
 import java.nio.file.Files
@@ -55,7 +56,21 @@ private[driver] object FlowFile:
         val result = FlowCompare(old.flow, fresh.flow, budget)
         Response(result.status, result.text)
 
-  def explore(path: String, budget: Int, proof: Boolean = false): IO[Response] =
+  def verify(path: String, formula: String, budget: Int, cases: Int, proof: Boolean): IO[Response] =
+    val input = Driver.Input("property", formula)
+    open(path, budget).map:
+      case Left(problem) => problem
+      case Right(file) =>
+        Parser.temporal(formula).flatMap(Temporal(
+          file.flow,
+          cases,
+          budget,
+          _,
+          Option.when(proof)(file.digest)
+        ))
+          .fold(input.failure, result => Response(result.status, result.text))
+
+  def explore(path: String, budget: Int, proof: Boolean = false, cases: Int = 1): IO[Response] =
     open(path, budget).map:
       case Left(problem) => problem
       case Right(file) if proof && file.flow.open.nonEmpty =>
@@ -64,5 +79,5 @@ private[driver] object FlowFile:
           "V408 Cannot certify sampled inputs. Replace accept with a closed set of offers."
         )
       case Right(file) =>
-        val result = Explore(file.flow, budget, Option.when(proof)(file.digest))
+        val result = Explore(file.flow, budget, Option.when(proof)(file.digest), cases)
         Response(result.status, result.text)

@@ -92,6 +92,33 @@ object Parser:
         offers
       )
 
+  def temporal(text: String): Either[List[Problem], Source.Formula] =
+    if text.length > 4096 || text.count(_ == '(') + "\\bnot\\b".r.findAllIn(text).size > 96 then
+      Left(List(Problem("V412", Position(1, 1), "Split this query into shorter properties.")))
+    else decode(text, query = true)(_.temporal())(t => proposition(t.proposition()))
+
+  private def proposition(p: VowParser.PropositionContext): Source.Formula =
+    def primary(a: VowParser.PrimaryContext): Source.Formula =
+      if Option(a.neg).isDefined then Source.Formula(name(a.neg), List(primary(a.nested)))
+      else if Option(a.group).isDefined then proposition(a.group)
+      else if Option(a.call).isDefined then
+        Source.Formula(
+          name(a.call),
+          proposition(a.first) :: Option(a.second).map(proposition).toList
+        )
+      else
+        val term = Option(a.flag).fold(event(a.eventName()))(name)
+        Source.Formula(term, index = Option(a.index).map(name))
+    def combine(terms: List[Source.Formula], ops: List[Token]): Source.Formula =
+      terms.tail.zip(ops).foldLeft(terms.head):
+        case (acc, (term, op)) => Source.Formula(name(op), List(acc, term))
+    def either(d: VowParser.DisjunctionContext): Source.Formula =
+      val terms = d.conjunction().asScala.toList.map: c =>
+        combine(c.primary().asScala.toList.map(primary), c.ops.asScala.toList)
+      combine(terms, d.ops.asScala.toList)
+    val left = either(p.left)
+    Option(p.op).fold(left)(op => Source.Formula(name(op), List(left, either(p.right))))
+
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>
       val mappings = tree.mapping().asScala.toList.map: rule =>
@@ -114,7 +141,8 @@ object Parser:
 
   private def decode[A, B](
       text: String,
-      eventsOnly: Boolean = false
+      eventsOnly: Boolean = false,
+      query: Boolean = false
   )(parseTree: VowParser => A)(build: A => B): Either[List[Problem], B] =
     val errors = List.newBuilder[Problem]
     val listener = new BaseErrorListener:
@@ -127,7 +155,8 @@ object Parser:
           e: RecognitionException
       ): Unit =
         val hint =
-          if eventsOnly then
+          if query then "Use a state such as Actor.Ready or a property such as AF(finished)."
+          else if eventsOnly then
             "Use an optional 'in State(...)' followed by one or more Port.Event(...) entries."
           else if msg.contains("otherwise") then "Declare an explicit 'otherwise reject Reason'."
           else if line == 1 then "Start with 'edition 1' and a versioned module."
