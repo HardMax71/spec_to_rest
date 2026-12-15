@@ -1,7 +1,7 @@
 grammar Vow;
 
 network: 'edition' edition=NAT 'flow' name=NAME '{' participant+ connection* constraint* inlet* sample+ '}' EOF;
-participant: 'use' actor=NAME 'finish' states+=NAME ('|' states+=NAME)*;
+participant: 'use' file=NAME ('as' alias=NAME)? 'finish' states+=NAME ('|' states+=NAME)*;
 connection: 'link' sender=NAME '.' output=eventName '->' receiver=NAME '.' input=eventName;
 constraint: 'avoid' eventName ('and' eventName)*;
 inlet: 'accept' actor=NAME '.' eventName;

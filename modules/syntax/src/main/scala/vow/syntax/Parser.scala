@@ -67,7 +67,12 @@ object Parser:
   def network(text: String): Either[List[Problem], Source.Network] =
     decode(text)(_.network()): tree =>
       val actors = tree.participant().asScala.toList.map: p =>
-        Source.Participant(name(p.actor), p.states.asScala.toList.map(name))
+        val file = name(p.file)
+        Source.Participant(
+          file,
+          Option(p.alias).fold(file)(name),
+          p.states.asScala.toList.map(name)
+        )
       val links = tree.connection().asScala.toList.map: c =>
         Source.Link(name(c.sender), event(c.output), name(c.receiver), event(c.input))
       val forbidden = tree.constraint().asScala.toList.map: c =>

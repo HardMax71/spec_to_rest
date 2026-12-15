@@ -52,7 +52,7 @@ By induction, once issued, the original terms survive any finite prefix without 
 
 ### Progress, cancellation and compensation
 
-The [lifecycle checker](modules/kernel/src/main/scala/vow/Lifecycle.scala) checks a single authoritative balance per duty. At issue, the balance equals the original quantity. A matching partial report must lower the balance, keep the same pending state and preserve the original quantity and other protected terms. Equal and larger reports must be rejected. These checks use only comparisons and field copies, so the same representative inputs suffice. The checker includes a progress route in every pending state.
+The [lifecycle checker](modules/kernel/src/main/scala/vow/Lifecycle.scala) checks a single authoritative balance per duty. At issue, the balance equals the original quantity. A matching partial report must lower the balance, keep the same pending state and preserve the original quantity and other protected terms. Equal and larger reports must be rejected. The balance checks compare field values. Any rule that also calculates a result uses the full domain of each affected numeric type. The checker includes a progress route in every pending state.
 
 For example, the reports 8, 8, 10 and 5 on an order of 12 leave 5 outstanding. The [Isabelle lemma](proofs/Decision_Coverage.thy) `reported_balance` proves that, given the local minimum rule, the result after any finite sequence of matching reports is the minimum of the initial balance and all reports. With a positive starting balance and positive updates, a report alone cannot complete the order.
 
@@ -152,6 +152,14 @@ Completed configurations get rank zero. A predecessor gets one plus the maximum 
 
 [Flow.thy](proofs/Flow.thy) proves that a decreasing natural rank bounds every path and precludes an infinite execution. Together with progress, it implies maximal runs end in a finish state. A separate lemma describes rollback when a suffix of a batch fails. These results assume the stated transition relation and rank conditions. They do not prove the graph construction, filesystem or adapter implementation. [Flow scope and runtime assumptions](FLOWS.md#reading-exploration-results)
 
+### Comparing two flows
+
+[FlowCompare](modules/kernel/src/main/scala/vow/FlowCompare.scala) first matches public contracts and concrete offers. It matches values by their external names, so changing the order of offers does not change key identities. A protected participant must retain its source digest.
+
+The queue begins with two fresh cases. For every offer the comparison checks both results. A refusal must have the same reason. An acceptance must produce the same ordered work, completion flag and records for participants with commitments. The pair of resulting states enters the queue once, even if several histories reach it. Each test consumes the larger delivery count of the two steps. The first difference includes its input path. Running out of budget leaves the comparison unresolved.
+
+The `related_flow_replays` lemma in [Decision_Coverage.thy](proofs/Decision_Coverage.thy) explains why this suffices for arbitrary finite histories. If each offered step from a related pair preserves the relation and gives the same answer, replaying any sequence of offers preserves every answer. A repeated pair can be skipped. Both versions could have the same cycle or deadlock. Use `explore` separately for progress. Use [`upgrade`](FLOWS.md#change-the-participants-in-a-live-case) to check a particular log, including delivery acknowledgements and scheduled work.
+
 ### Check a specific flow
 
 A claim such as "at most three accepted events" depends on every reachable configuration. Ask the compiler to export the graph and its ranks, then check them with Isabelle2025-2. Run this from an extracted bundle. Use `./target/vow` in a source checkout.
@@ -173,6 +181,7 @@ Only successful closed explorations emit theories. A flow that admits other payl
 
 ## Evidence and limits
 
+- [Arithmetic.thy](proofs/Arithmetic.thy) proves that for two nonnegative integer ranges, checking all four endpoint combinations suffices to bound addition, subtraction and multiplication throughout both ranges. It also proves that the intermediate result for nonnegative 32-bit operands fits a signed 64-bit integer. This covers the arithmetic behind calculated migration fields. A calculation can still fail its declared target range.
 - [Representatives.thy](proofs/Representatives.thy) proves that ranking a finite set of natural numbers within a gap fits the chosen prefix and preserves order and equality. The lemmas `choice_rows_exact`, `choice_rows_size` and `choice_widening` establish that the product contains exactly the well-typed rows, its size is the product of the lengths, and extending each set of names retains all old rows. Its agreement theorem requires both evaluators to commute with a shared encoding that distinguishes the two results.
 - [Decision_Coverage.thy](proofs/Decision_Coverage.thy) proves general facts about coverage, disjointness and what can be recovered when a migration merges cases. Its `migrate_replay` theorem shows that if translating a single step preserves its next state and answer for every state and event, the same holds for the final state and ordered answers of any finite replay.
 - [RepresentativeTest](modules/kernel/src/test/scala/vow/RepresentativeTest.scala) compares ordering profiles against exhaustive enumeration on small domains. [ChangeTest](modules/driver/src/test/scala/vow/driver/ChangeTest.scala) exercises 220 edits, including removed work, omitted guards and harmless reordering.

@@ -24,6 +24,30 @@ The five configurations are a fresh case, a case waiting for both confirmations,
 
 Use one case per order. A non-journaled process can participate in a flow. For a process using a [receipt journal](JOURNAL.md), use its generated journal API. The flow loader rejects attempts to bypass it.
 
+## Share one resource
+
+A studio prints a cover and an insert on the same press. The operator chooses which to print first. The second job must wait for a receipt from the first. The [batch](examples/studio/batch.flow) uses two instances of [the same job](examples/studio/Job.vow).
+
+```text
+use Slot finish Complete
+use Job as Cover finish Done
+use Job as Insert finish Done
+```
+
+`Cover` and `Insert` have independent states. Links address each instance by its local name. [Slot](examples/studio/Slot.vow) decides which job may print. The rule `avoid Cover.Printing and Insert.Printing` checks that they never both hold the press after an accepted input.
+
+```sh
+batch=examples/studio/batch.flow
+log=$(mktemp -d)/press.log
+./vow explore "$batch"
+./vow post "$batch" "$log" --at 0 --id open 'Slot.Desk.Open'
+./vow post "$batch" "$log" --at 1 --id choose 'Slot.Desk.Choose(first=Insert)'
+./vow post "$batch" "$log" --at 2 --id insert 'Insert.Press.Printed'
+./vow post "$batch" "$log" --at 3 --id cover 'Cover.Press.Printed'
+```
+
+The example simulates receipts. In a live system the worker must associate each receipt with the correct job and request. The checker explores both orders and finds a bound of four accepted inputs. The lock covers one batch. If other batches use the same physical press, route them through one owner or let an external scheduler allocate capacity. Separate logs cannot enforce mutual exclusion across batches.
+
 ## Restart a case
 
 In a source checkout, use `./target/vow`. In a bundle, use `./vow`. Choose a new case file in a private local directory. Each line below starts a new process.
@@ -76,11 +100,23 @@ Only schedule a receipt if you already have trusted evidence. A timer alone cann
 
 ## Change the participants in a live case
 
-The [revised checkout](examples/checkout/record.flow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). The public inputs and delivery requests stay the same. With the completed `$order` case from [Restart a case](#restart-a-case), run the following commands while its workers are paused.
+The [revised checkout](examples/checkout/record.flow) moves the payment record into a separate [audit process](examples/checkout/Audit.vow). A successful replay of a completed order could still miss a change that only affects orders awaiting payment. First compare all possible histories for these closed offers.
 
 ```sh
 new=examples/checkout/record.flow
 ./vow explore "$new"
+./vow diff "$flow" "$new"
+```
+
+```text
+PRESERVED | Checkout | 5 reachable pairs | 3 offers | closed inputs
+```
+
+The comparison checks the same external input on both versions after every reachable pair of states. It compares refusals, ordered requests, completion and protected records. An extra or missing offer, a changed public contract or a changed participant with commitments stops the comparison. A behavioral difference includes a shortest input history that exposes it. Internal state names can differ.
+
+With the completed `$order` case from [Restart a case](#restart-a-case), pause its workers and run the following commands.
+
+```sh
 ./vow upgrade "$flow" "$new" "$order" --out "$order.next"
 ./vow pending "$new" "$order.next"
 ```
@@ -99,6 +135,6 @@ Every invocation replays the log and checks the flow and source hashes plus a ch
 
 ## Reading exploration results
 
-`V403` means the analysis ran out of budget. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means an `accept` clause prevents exporting a [closed graph certificate](VERIFICATION.md#check-a-specific-flow). An unreachable state is relative to the offered inputs and settled configurations.
+`V403` means the analysis ran out of budget. `V404` reports a forbidden combination and `V405` a rejected internal message. `V406` shows an unfinished configuration with no accepted offer. `V407` gives a repeatable cycle that can prevent completion. `V408` means an `accept` clause prevents a full flow comparison or a [closed graph certificate](VERIFICATION.md#check-a-specific-flow). `V409` reports a difference between two flows. An unreachable state is relative to the offered inputs and settled configurations.
 
 The bound counts accepted external events. The analysis assumes an enabled step is taken while one exists. Rejections, elapsed time, timer delivery, acknowledgements and network behavior are outside that bound. Read [the verification notes](VERIFICATION.md#flows) before extending it to a real deployment.

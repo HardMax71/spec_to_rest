@@ -64,6 +64,25 @@ lemma migrate_replay:
   by (induction es arbitrary: s) (simp_all add: step Let_def)
 
 
+lemma related_flow_replays:
+  assumes start: "R x y"
+    and offered: "set inputs \<subseteq> offers"
+    and step: "\<And>s t e. R s t \<Longrightarrow> e \<in> offers \<Longrightarrow>
+      R (fst (old s e)) (fst (new t e)) \<and> snd (old s e) = snd (new t e)"
+  shows "R (fst (replay old x inputs)) (fst (replay new y inputs)) \<and>
+    snd (replay old x inputs) = snd (replay new y inputs)"
+  using start offered
+proof (induction inputs arbitrary: x y)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons e es)
+  have pair: "R (fst (old x e)) (fst (new y e)) \<and> snd (old x e) = snd (new y e)"
+    using step[OF Cons.prems(1), of e] Cons.prems(2) by auto
+  have rest: "set es \<subseteq> offers" using Cons.prems(2) by simp
+  show ?case using Cons.IH[OF conjunct1[OF pair] rest] pair by (simp add: Let_def)
+qed
+
 primrec visited ::
   "('s \<Rightarrow> 'e \<Rightarrow> 's \<times> 'a) \<Rightarrow> 's \<Rightarrow> 'e list \<Rightarrow> ('s \<times> 'e) set"
 where

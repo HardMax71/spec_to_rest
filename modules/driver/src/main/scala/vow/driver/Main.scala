@@ -60,9 +60,18 @@ object Main extends IOApp:
       val current = Opts.argument[String]("new.vow")
       val mapping =
         Opts.option[String]("migration", "Check a migration file for this pair of versions.").orNone
-      val diff = Opts.subcommand("diff", "Compare two releases, including unfinished work.") {
-        (old, current, budget, mapping).mapN: (a, b, limit, file) =>
-          file.fold(Driver.diff(a, b, limit))(path => Driver.migrate(a, b, limit, path, None))
+      val diff = Opts.subcommand("diff", "Compare two processes or two closed flows.") {
+        (
+          Opts.argument[String]("old.vow|old.flow"),
+          Opts.argument[String]("new.vow|new.flow"),
+          budget,
+          mapping
+        ).mapN: (a, b, limit, file) =>
+          if a.endsWith(".flow") || b.endsWith(".flow") then
+            if a.endsWith(".flow") && b.endsWith(".flow") && file.isEmpty then
+              FlowFile.compare(a, b, limit)
+            else IO.pure(Response(2, "Use vow diff old.flow new.flow without --migration."))
+          else file.fold(Driver.diff(a, b, limit))(path => Driver.migrate(a, b, limit, path, None))
       }
       val migrate =
         Opts.subcommand("emit-migration", "Generate a verified Scala 3 converter and its tests.") {

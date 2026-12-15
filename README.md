@@ -256,6 +256,7 @@ The test executable stops at the first discrepancy and shows the previous state,
 
 - [Read the language and command reference](LANGUAGE.md).
 - [Review a refund at the approval threshold](examples/refunds.vow) or [a revised manufacturing drawing](examples/manufacturing.vow).
+- [Coordinate two jobs on a shared press](FLOWS.md#share-one-resource) or [compare two versions of a flow](FLOWS.md#change-the-participants-in-a-live-case).
 - [Follow a calculation](examples/packing/v2.vow) with `./vow run examples/packing/v2.vow --explain` to see why a fee passes one guard and fails another.
 - [Inspect the verification method and its limits](VERIFICATION.md).
 - [Build from source and run the test suite](CONTRIBUTING.md).

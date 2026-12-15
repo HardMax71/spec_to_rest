@@ -298,6 +298,7 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 | `vow lock file.vow` | Record the versions and SHA-256 hashes of the resolved libraries next to the process. |
 | `vow check file.vow` | Parse, resolve types, check handlers and verify commitments, expectations and named examples. |
 | `vow explore file.flow [--proof]` | Show deadlocks, cycles or an event bound. Use `--proof` to export a [certificate](VERIFICATION.md#check-a-specific-flow) for a closed graph. |
+| `vow diff old.flow new.flow` | Compare all reachable pairs of states for the same closed inputs. A difference returns status 1. |
 | `vow upgrade old.flow new.flow case.log --out new.log` | Replay one [saved case](FLOWS.md#change-the-participants-in-a-live-case) under the proposed wiring and retain the original. |
 | `vow run file.vow [events.trace] [--explain]` | Verify the process, then show its named examples or simulate an external history in memory. |
 | `vow diff old.vow new.vow` | Check both programs, compare schemas and show representative changes for compatible states. Argument order determines the direction. |
@@ -313,7 +314,7 @@ A [flow file](FLOWS.md) links sink requests to source events. Use `vow explore f
 
 Commands that verify a process accept `--budget N`, a positive bound on the number of representative inputs per analysis. The default is 200000. Exhaustion leaves a required check unresolved and blocks production output. Raising the budget increases potential work. Named examples and journal histories share a separate allowance of the same size, counted in steps. Each external history also has that step limit. Exceeding it reports `V207`.
 
-Exit status 0 means success, including an ordinary policy change. Status 1 reports an invalid program, incompatible schema, broken commitment, failed expectation or failed migration. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
+Exit status 0 means success, including an ordinary policy change. Status 1 reports a failed check, including a flow difference, invalid case operation or formatting mismatch. Status 2 indicates incorrect command usage. Status 3 means the analysis was inconclusive. Status 4 reports a driver failure such as a missing file. Diagnostics use ASCII, a stable code and a one-based location for source errors.
 
 ## Migrations
 

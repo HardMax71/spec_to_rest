@@ -7,7 +7,7 @@ final case class Name(text: String, at: Position):
     Problem(code, at, message, hint)
 
 object Source:
-  final case class Participant(actor: Name, finish: List[Name])
+  final case class Participant(file: Name, actor: Name, finish: List[Name])
   final case class Link(sender: Name, output: Name, receiver: Name, input: Name)
   final case class Injection(actor: Name, event: Pattern)
   final case class Network(

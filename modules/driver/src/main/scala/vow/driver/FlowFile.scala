@@ -4,6 +4,7 @@ import cats.effect.IO
 import cats.syntax.all.*
 import vow.Explore
 import vow.Flow
+import vow.FlowCompare
 import vow.syntax.Parser
 
 import java.nio.file.Files
@@ -24,11 +25,11 @@ private[driver] object FlowFile:
                (),
                Response(3, "V403 Too many participants for this budget.")
              )
-        pairs <- spec.actors.traverse: participant =>
-                   val id    = participant.actor.text
+        files <- spec.actors.distinctBy(_.file.text).traverse: participant =>
+                   val id    = participant.file.text
                    val local = root.resolve(id + ".vow")
                    if Files.isSymbolicLink(local) || !Files.isRegularFile(local) then
-                     Left(source.failure(List(participant.actor.error(
+                     Left(source.failure(List(participant.file.error(
                        "V401",
                        s"Expected a local file $id.vow beside this flow."
                      ))))
@@ -40,9 +41,19 @@ private[driver] object FlowFile:
                          id -> checked,
                          workspace.failure(checked.unresolved)
                        )
+        modules = files.toMap
+        pairs   = spec.actors.map(p => p.actor.text -> modules(p.file.text))
         linked <- Flow.link(spec, pairs.toMap).leftMap(source.failure)
         pins    = pairs.map((id, checked) => id + " " + checked.plan.digest)
       yield FlowFile(linked, Parser.digest((Parser.digest(source.text) :: pins).mkString("\n")))
+
+  def compare(previous: String, current: String, budget: Int): IO[Response] =
+    (open(previous, budget), open(current, budget)).tupled.map:
+      case (Left(failure), _) => failure
+      case (_, Left(failure)) => failure
+      case (Right(old), Right(fresh)) =>
+        val result = FlowCompare(old.flow, fresh.flow, budget)
+        Response(result.status, result.text)
 
   def explore(path: String, budget: Int, proof: Boolean = false): IO[Response] =
     open(path, budget).map:
