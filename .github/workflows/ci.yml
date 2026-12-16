@@ -116,11 +116,12 @@ jobs:
         if: matrix.runner == 'ubuntu-24.04'
         with:
           version: '0.13.15'
-          enable-cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
-          cache-dependency-glob: website/runtime.txt
+          enable-cache: auto
+          cache-dependency-glob: website/uv.lock
+          cache-suffix: playground
       - name: Check the playground with the packaged compiler
         if: matrix.runner == 'ubuntu-24.04'
-        run: uv run --no-project --with-requirements website/runtime.txt python -m unittest website.test_playground
+        run: uv run --project website --locked --no-dev -m unittest website.test_playground
       - name: Package compiler, sources and guides
         id: package
         shell: bash
@@ -132,7 +133,7 @@ jobs:
           name="vow-$platform-$arch"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           tar -czf "target/$name.tar.gz" README.md LICENSE mkdocs.yml docs fly.toml \
-            website/{content,src,theme,*.py,*.txt,package*.json,Dockerfile*} \
+            website/{content,src,theme,*.py,pyproject.toml,uv.lock,package*.json,Dockerfile*} \
             skills/verify-business-rules/SKILL.md benchmarks/agents/*.vow \
             examples proofs editor/{README.md,*.mjs,package*.json} \
             modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt,Distribution.scala} \
@@ -270,13 +271,14 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.15'
-          enable-cache: ${{ !startsWith(github.ref, 'refs/tags/') }}
-          cache-dependency-glob: website/requirements.txt
+          enable-cache: auto
+          cache-dependency-glob: website/uv.lock
+          cache-suffix: docs
       - name: Build searchable documentation from the release sources
         run: |
           npm ci --prefix website --ignore-scripts --prefer-offline
           npm --prefix website run build
-          uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
+          uv run --project website --locked -m mkdocs build --strict
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         if: github.ref == 'refs/heads/main'
         with:
