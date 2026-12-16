@@ -104,24 +104,33 @@ server.onInitialize(() => ({
   }
 }))
 
-async function declarations(doc, allowPrevious = false) {
-  if (!doc?.uri.startsWith("file:") || !doc.uri.endsWith(".vow")) return []
-  const cached = symbols.get(doc)
-  const { version } = doc
-  if (cached?.version === version) return cached.words
+async function inspect(doc) {
   const result = await run("inspect", doc)
-  if (doc.version !== version) return []
-  if (result.error) {
-    if (!allowPrevious || !cached) return []
-    return cached.words.map(w => ({ ...w, detail: "Previous declarations | " + w.detail }))
-  }
-  const words = result.stdout.split("\n").flatMap(detail => {
+  if (result.error) return undefined
+  return result.stdout.split("\n").flatMap(detail => {
     const hit = /^(?:type|key|instant|state|source|sink|commitment|policy|fixed) ([\w.]+)/.exec(detail)
     const alias = /^  (\w+) = ([\w.]+)$/.exec(detail)
     if (alias) return [{ label: alias[1], detail: detail.trim() }]
     return hit ? [{ label: hit[1], detail }] : []
   })
-  symbols.set(doc, { version, words })
+}
+
+async function declarations(doc, allowPrevious = false) {
+  if (!doc?.uri.startsWith("file:") || !doc.uri.endsWith(".vow")) return []
+  const cached = symbols.get(doc)
+  const { version } = doc
+  // Background validation, hover and completion can ask for the same version concurrently.
+  const current = cached?.version === version ? cached : {
+    version, inspection: inspect(doc), words: cached?.words
+  }
+  symbols.set(doc, current)
+  const words = await current.inspection
+  if (doc.version !== version || symbols.get(doc) !== current) return []
+  if (!words) {
+    if (!allowPrevious || !current.words) return []
+    return current.words.map(w => ({ ...w, detail: "Previous declarations | " + w.detail }))
+  }
+  current.words = words
   return words
 }
 

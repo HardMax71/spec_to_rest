@@ -5,10 +5,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from "vscode-jsonrpc/node"
 
-test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, async t => {
-  const file = new URL("../examples/checkout/Sale.vow", import.meta.url)
-  const uri = file.href
-  const source = await readFile(file, "utf8")
+async function editor(t, exercise) {
   const child = spawn(process.execPath, [fileURLToPath(new URL("server.mjs", import.meta.url))], {
     stdio: ["pipe", "pipe", "inherit"],
     env: { ...process.env, VOW_BIN: process.env.VOW_BIN || fileURLToPath(new URL("../target/vow", import.meta.url)) }
@@ -31,6 +28,19 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
       })
     })
   }
+  await exercise(client, next)
+  await client.sendRequest("shutdown")
+  await client.sendNotification("exit")
+}
+
+function editorTest(name, exercise) {
+  test(name, { timeout: 30000 }, t => editor(t, exercise))
+}
+
+editorTest("unsaved code uses the compiler and pinned libraries", async (client, next) => {
+  const file = new URL("../examples/checkout/Sale.vow", import.meta.url)
+  const uri = file.href
+  const source = await readFile(file, "utf8")
   const first = next(1)
   await client.sendNotification("textDocument/didOpen", {
     textDocument: { uri, version: 1, languageId: "vow", text: source.replace("order: Order", "order: Unknown") }
@@ -74,6 +84,9 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   assert.match(matches[0].detail, /Previous declarations/)
   assert.equal(await client.sendRequest("textDocument/hover", partial), null)
   assert.equal(await readFile(file, "utf8"), source)
+})
+
+editorTest("flow diagnostics and qualified completions follow edited participants", async (client, next) => {
   const flow = new URL("../examples/checkout/shop.vow", import.meta.url)
   const wiring = await readFile(flow, "utf8")
   const linked = next(5)
@@ -97,6 +110,9 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   assert.deepEqual(qualified.map(item => item.label), ["Submit"])
   assert.equal(await readFile(flow, "utf8"), wiring)
 
+})
+
+editorTest("policy declarations update hover, completion and missing answers", async (client, next) => {
   const policyFile = new URL("../modules/driver/src/test/resources/classify.vow", import.meta.url)
   const policy = await readFile(policyFile, "utf8")
   const typed = next(7)
@@ -124,6 +140,4 @@ test("unsaved code uses the compiler and pinned libraries", { timeout: 30000 }, 
   const [missing] = await incompletePolicy
   assert.equal(missing.code, "V141")
   assert.match(missing.message, /Delay/)
-  await client.sendRequest("shutdown")
-  await client.sendNotification("exit")
 })

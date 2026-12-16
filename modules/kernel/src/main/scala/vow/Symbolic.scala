@@ -38,8 +38,9 @@ private[vow] object Symbolic:
       val inputs = route.fields.zipWithIndex.map((field, index) => field -> Atom.Slot(index))
       val saved = outcomes.filter(output => plan.schema.states.contains(output.shape)).flatMap:
         state => state.shape.fields.zip(state.args)
-      val bindings                         = (inputs ++ saved).groupMap((field, _) => field)((_, term) => term)
-      def values(field: Field): List[Atom] = bindings.getOrElse(field, Vector.empty).toList
+      val bindings = (inputs ++ saved).groupMap((field, _) => field)((_, term) => term)
+      def values(field: Field): List[Atom] =
+        bindings.getOrElse(field, Vector.empty).toList
       plan.commitments.flatMap: duty =>
         // Stored terms and receipts use the same named fields. Only balances
         // and clocks can compare distinct roles or depend on ordering.
