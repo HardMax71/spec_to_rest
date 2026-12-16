@@ -5,7 +5,7 @@ from mkdocs.plugins import event_priority
 from mkdocs.structure.files import File
 
 ROOT = Path(__file__).resolve().parents[1]
-GUIDES = ("README.md", "docs/**/*.md", "editor/README.md", "proofs/ROOT")
+GUIDES = ("docs/**/*.md", "editor/README.md", "proofs/ROOT")
 SOURCES = ("examples/**/*", "benchmarks/agents/*.vow", "proofs/**/*", "modules/*/src/**/*")
 SKILL = "skills/verify-business-rules/SKILL.md"
 SITE_PAGES = {"index.md": "Home", "playground.md": "Playground"}
@@ -41,23 +41,14 @@ def on_files(files, config):
             }:
                 continue
             source = path.relative_to(ROOT).as_posix()
-            destination = "get-started/index.html" if source == "README.md" else None
             files.append(
                 File(
                     source,
                     str(ROOT),
                     config.site_dir,
                     config.use_directory_urls,
-                    dest_uri=destination,
                 )
             )
-
-
-def on_page_markdown(markdown, page, config, files):
-    if page.file.src_uri == "README.md":
-        return markdown.replace("# Vowfox\n", "# Getting started\n", 1).replace(
-            "https://hardmax71.github.io/vowfox/#", "index.md#"
-        )
 
 
 def on_nav(nav, config, files):
@@ -82,6 +73,9 @@ def on_page_context(context, page, config, nav):
             intro = page.meta.get("description", "")
             text = f"# {page.title}\n\n{intro}\n\n{text}".strip() + "\n"
         path.write_text(text, encoding="utf-8")
+        if page.file.src_uri == "get-started.md":
+            # Keep the original Markdown URL working for existing readers.
+            Path(config.site_dir, "README.md").write_text(text, encoding="utf-8")
         context["markdown_url"] = page.file.src_uri
     if page.file.src_uri == "playground.md":
         context["examples"] = [

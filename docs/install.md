@@ -1,6 +1,6 @@
 # Install and run the compiler
 
-Use the compiler on your computer to check private rules or examples with several files. This walkthrough runs the [refund example](../README.md) and shows what happens when you change the approval rule.
+Use the compiler on your computer to check private rules or examples with several files. This walkthrough runs the [refund example](../examples/refunds.vow) and shows what happens when you change the approval rule.
 
 ## Install the compiler
 
