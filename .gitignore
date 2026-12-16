@@ -68,6 +68,7 @@ Thumbs.db
 ml_issues_contents/
 
 # Documentation preview
+website/.venv/
 website/node_modules/
 website/theme/assets/generated/
 website/__pycache__/

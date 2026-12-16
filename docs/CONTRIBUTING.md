@@ -60,6 +60,8 @@ For grammar changes, add a passing example and an error with a useful source loc
 
 ## Coverage and proofs
 
+Pull requests and builds on `main` reuse downloaded Scala dependencies, Z3 and TLC archives, npm packages and uv packages. The build rechecks the solver checksums and runs the tests and proofs each time. Release tags skip these dependency caches.
+
 For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.
 
 ```sh
@@ -89,33 +91,39 @@ The site reads the same grammar and examples as the release archive. From the re
 ```sh
 npm ci --prefix website --ignore-scripts
 npm --prefix website run build
-uv run --no-project --with-requirements website/requirements.txt python -m mkdocs serve
+uv run --project website --locked -m mkdocs serve
 ```
 
-Open [the local site](http://127.0.0.1:8000/vowfox/). Guides, templates and examples reload on save. Run `npm --prefix website run watch` in a second terminal to reload the playground when its JavaScript, styles or grammar changes. Restart the preview after changing the Python hooks. To use an unpacked release, run `export VOW_BIN="$PWD/vow"` before starting the server.
+Open [the local site](http://127.0.0.1:8000/). Guides, templates and examples reload on save. Run `npm --prefix website run watch` in a second terminal to reload the playground when its JavaScript, styles or grammar changes. Restart the preview after changing the Python hooks. To use an unpacked release, run `export VOW_BIN="$PWD/vow"` before starting the server.
 
 The playground uses CodeMirror and Web Awesome. Switch examples to keep separate drafts in the current page. **Check** sends the current file to the server. **Generate Scala** returns the generated sources and tests. The server runs only `vow check` and `vow build` in temporary directories. It never runs the generated Scala. Use sample data and limit each file to 32 KiB. Each server process accepts two simultaneous runs with a 15-second timeout.
 
-To check the API and the site, run both commands.
+The website uses one uv project. Its default environment includes the documentation tools. The Fly image installs only the server dependencies. Run these checks from the repository root.
 
 ```sh
-uv run --no-project --with-requirements website/runtime.txt python -m unittest website.test_playground
-uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
+uv run --project website --locked --no-dev -m unittest website.test_playground
+uv run --project website --locked -m mkdocs build --strict
 ```
 
-CI publishes the static build to [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) after checks pass on `main`. There you can edit and download examples to check locally. A live compiler requires a server.
+To change a Python dependency, use `uv add --project website`. Include `--dev` for documentation tools. Commit `website/pyproject.toml` and `website/uv.lock` together. The `--locked` checks fail if the manifest and lockfile disagree.
+
+The [public playground](https://vowfox-site.fly.dev/playground/) sends checks and builds to the compiler on Fly. The local preview uses the compiler on your computer. Both serve the editor and `/api/compile` from the same host.
 
 ### Test the Fly image locally
 
 Build the Linux x86-64 compiler on Linux x86-64 first. The image includes its private runtime and the static site at the domain root. Run these commands from the repository root to test on port 8080.
 
 ```sh
-VOW_SITE_URL=https://vowfox-site.fly.dev/ uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
+uv run --project website --locked -m mkdocs build --strict
 docker build -f website/Dockerfile -t vowfox-site:preview .
 docker run --rm -p 127.0.0.1:8080:8080 --memory 1g --cpus 2 vowfox-site:preview
 ```
 
-`fly.toml` configures the service and its health check. Deploying the website and publishing a compiler release are separate operations.
+### Publish the site
+
+After checks pass on `main`, the `publish-docs` job in the [Vow workflow](https://github.com/HardMax71/vowfox/actions/workflows/ci.yml) deploys the built site and the matching Linux x86-64 compiler to Fly. To redeploy, run the same workflow on `main`. No release tag is needed.
+
+The `fly-docs` environment holds `FLY_API_TOKEN`, a [deploy token](https://fly.io/docs/launch/continuous-deployment-with-github-actions/) for `vowfox-site`. Rotate it before it expires. The service stops when idle, so the first check can take a few seconds.
 
 ### Check for documentation drift
 

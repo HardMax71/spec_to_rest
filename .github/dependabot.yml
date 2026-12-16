@@ -20,6 +20,16 @@ updates:
       website:
         patterns:
           - "*"
+  - package-ecosystem: uv
+    directory: "/website"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      website-python:
+        patterns:
+          - "*"
   - package-ecosystem: github-actions
     directory: "/"
     schedule:

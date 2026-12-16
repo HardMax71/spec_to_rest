@@ -15,7 +15,6 @@ const editor = new EditorView({ parent: find("#editor"), root: document })
 const scala = new EditorView({ parent: find("#scala"), root: document })
 const drafts = examples.map(item => item.source)
 let generated = {}
-let online = false
 let running = false
 let revision = 0
 
@@ -63,13 +62,8 @@ function changed(source) {
   drafts[selection.value] = source
   find("#copy-source").value = source
   find("#filename").textContent = item.name + (source === item.source ? "" : " *")
-  if (!online) {
-    status("Edit only")
-    showResults("Live checks are unavailable here. Download the file to check it on your computer.\n\nvow check " + item.name + "\nvow build " + item.name)
-  } else {
-    status("Ready")
-    showResults(source === item.source ? "Choose Check to test this example." : "Your changes haven't been checked yet.")
-  }
+  status("Ready")
+  showResults(source === item.source ? "Choose Check to test this example." : "Your changes haven't been checked yet.")
 }
 
 function openExample(reset = false) {
@@ -80,7 +74,7 @@ function openExample(reset = false) {
 }
 
 async function run(action) {
-  if (running || !online) return
+  if (running) return
   const button = action === "check" ? check : build
   const submitted = revision
   const { name } = examples[selection.value]
@@ -92,9 +86,10 @@ async function run(action) {
   try {
     const response = await fetch("/api/compile", {
       method: "POST",
+      credentials: "omit",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action, source, name }),
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(35000),
     })
     const { output, files } = await response.json()
     if (submitted !== revision) return
@@ -102,13 +97,14 @@ async function run(action) {
     const limited = output.startsWith("LIMITED")
     const incomplete = output.startsWith("INCONCLUSIVE") && !output.includes("\nERROR ")
     const outcome = action === "build" ? "Built" : "Passed"
-    if (limited || incomplete) status(limited ? "Limited" : "Inconclusive", "warning")
+    if (response.status === 429 || response.status >= 500) status("Unavailable", "warning")
+    else if (limited || incomplete) status(limited ? "Limited" : "Inconclusive", "warning")
     else status((response.ok ? outcome : "Failed") + " in " + elapsed + "s", response.ok ? "success" : "danger")
     showResults(output, files)
   } catch {
     if (submitted !== revision) return
     status("Unavailable", "danger")
-    showResults("Could not reach the compiler. Retry or download the file to check it locally.")
+    showResults("Could not reach the compiler. Try again in a few seconds. Your edits are still here.")
   } finally {
     running = check.disabled = build.disabled = button.loading = false
   }
@@ -136,17 +132,6 @@ async function start() {
     drafts[0] = drafts[0].replace("amount < limit", "amount <= limit")
   }
   openExample()
-  const initial = revision
-  online = !location.hostname.endsWith(".github.io") &&
-    await fetch("/api/health", { signal: AbortSignal.timeout(5000) })
-      .then(response => response.ok && response.headers.get("content-type")?.includes("application/json"))
-      .catch(() => false)
-  if (!online) {
-    find("#notice").textContent = "This preview supports editing and downloading files."
-  } else {
-    check.disabled = build.disabled = false
-    if (revision === initial) run("check")
-    else changed(editor.state.doc.toString())
-  }
+  run("check")
 }
 start()

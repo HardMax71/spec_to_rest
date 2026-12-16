@@ -56,7 +56,7 @@ def on_files(files, config):
 def on_page_markdown(markdown, page, config, files):
     if page.file.src_uri == "README.md":
         return markdown.replace("# Vowfox\n", "# Getting started\n", 1).replace(
-            "https://hardmax71.github.io/vowfox/#", "index.md#"
+            "https://vowfox-site.fly.dev/#", "index.md#"
         )
 
 

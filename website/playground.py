@@ -80,6 +80,10 @@ def handle(request):
             if os.access(COMPILER, os.X_OK)
             else reply(503, "Compiler unavailable.")
         )
+    # Fly terminates HTTPS before forwarding the request to the app.
+    origin = request.headers.get("Origin")
+    if origin not in (None, request.host_url.rstrip("/"), "https://" + request.host):
+        return reply(403, "Use the Vowfox playground to check this file.")
     if request.method != "POST" or request.mimetype != "application/json":
         return reply(400, "Send a JSON POST request.")
     request.max_content_length = 96 * 1024
