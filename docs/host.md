@@ -1,6 +1,8 @@
 # Embed a flow in your application
 
-Two orders can each have the right revision and still compete for the last press. The [printing flow](../examples/studio/batch.vow) declares who occupies it. Your application decides which orders share a physical press and makes the reservation.
+Two orders can both be ready for the same printing press. The generated code can tell you that either order needs the press. Your application, called the **host**, has to reserve it for just one of them.
+
+This walkthrough uses the [printing flow](../examples/studio/batch.vow). The flow declares which states occupy a press. Your application decides which orders share a physical press and saves each reservation with the order.
 
 ## Evaluate one case
 
@@ -9,9 +11,9 @@ Two orders can each have the right revision and still compete for the last press
 ./vow build examples/studio/batch.vow --out out
 ```
 
-The build produces `PrintBatchFlow.scala` and `PrintBatchFlowChecks.scala`. The first file needs only the Scala 3 standard library. The second contains tests. You can regenerate it separately with `emit-tests`. Keep different versions in separate output directories.
+`PrintBatchFlow.scala` contains the decision and needs only the Scala 3 standard library. `PrintBatchFlowChecks.scala` contains its tests. Regenerate just the tests with `emit-tests`. Keep each version in its own directory.
 
-A call to `decide` takes the state of **one case** and a typed event. For example, open a batch and prepare to print its cover.
+`decide` takes the state of **one case** and an event. It returns a proposed change. Calling it alone does not reserve the press. For example, open a batch and prepare to print its cover.
 
 ```scala
 import vow.generated.flows.PrintBatchFlow as Batch

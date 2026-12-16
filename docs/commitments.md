@@ -1,6 +1,8 @@
-# Track a promise until settlement
+# Track a promise until it is fulfilled
 
-A refund request can leave the building while the shop still owes the customer money. Use `expect` to check what one event does. Use `commitment` to say what must remain true until the right receipt arrives.
+A shop still owes a customer money after it sends a payment request. A **commitment** records what the shop owes and what evidence can close the case. [See the difference between a request and a receipt](handoffs.md#when-is-the-work-done).
+
+Use `expect` to check the answer to one event. Use `commitment` to protect the promise across every step, even when a different team takes over.
 
 ## Commitments
 
@@ -19,14 +21,14 @@ commitment Reimburse {
 }
 ```
 
-Place the declaration after the process and before named examples. The saved state holds the terms, so the application can recover open duties after a restart.
+Place the declaration after the process and before named examples. The state carries the terms of each promise. Your application must save that state to recover open commitments after a restart.
 
 - `issue on Desk.Approve` requires the opening event on a fresh case to establish the duty. To issue it later, write a clause such as `issue in Review on Manager.Approve`. Every well-typed input on that route must succeed. The same issue event in any other state must be rejected.
 - `keep` names one or more immutable terms. Each name must identify exactly one field of the issuing state or event. Every pending state and the receipt must have fields with those same names and types. They can have other fields in any order.
 - `pending` lists the states where the duty is outstanding. The issuing state must be outside this list. Ordinary events can move an open case between pending states, provided the terms stay equal. They cannot silently create or clear a duty.
 - `settle on Bank.Paid` requires the handler to leave the pending states when all fields in `keep` match. To record a specific outcome, write `settle on Bank.Paid into Paid`. The `Paid` state must then retain the terms. A mismatched receipt or a receipt with no open duty must be rejected. A request to a sink cannot serve as a receipt.
 
-Use an authoritative issue event. If the business can decline a request, distinguish the request from the approval. Each declaration tracks one outstanding duty per case. Several duties can be open at once. Each requires a separate receipt event. Receipt events cannot also issue duties.
+Choose an event that actually creates the obligation. If the business can decline a request, distinguish the request from the approval. Each declaration tracks one outstanding duty per case. Several duties can be open at once. Each requires a separate receipt event. Receipt events cannot also issue duties.
 
 `vow inspect` shows the inferred types. A missing, ambiguous or mistyped term gives `V128`. A violating transition gives `V210` with the state, event and required behavior. `vow run` reports pending duties after every step, including rejections.
 
@@ -68,7 +70,7 @@ Try `./vow run examples/deliveries/v2.vow`. In the first example, the courier si
 
 `V130` reports an invalid deadline declaration. `V210` shows a violating input. The host computes due dates, schedules and delivers checks, and decides which timestamps to trust. The compiler uses the supplied times as written. They may go backward, and a signature may even postdate its observation.
 
-The host must authenticate receipts, correlate the case and deduplicate deliveries. If a case can issue another duty after settlement, include a fresh identifier in the protected terms so that an old receipt cannot settle a new duty. The host also owns any business calendar and allocation of one receipt across multiple cases.
+Your application must check who sent the receipt, match it to the right case and recognize repeated deliveries. If a case can issue another duty after settlement, include a fresh identifier in the protected terms so that an old receipt cannot settle a new duty. The host also owns any business calendar and allocation of one receipt across multiple cases.
 
 ## Partial fulfillment and cancellation
 

@@ -1,8 +1,8 @@
-# Five startup workflows to stress-test
+# Test five workflows
 
-What if an invoice is paid but the bank's response never arrives? What if a robot picks a tote after you ask it to stop? Each example pairs a decision with evidence that could arrive late, twice or in the wrong order.
+Try a missing bank reply, a late cancellation or a repeated decision. Each simulation shows how a case changes as evidence arrives. For a walkthrough without commands, see [examples from different teams](examples.md).
 
-These are fictional policies inspired by public product descriptions. They use synthetic IDs. Run the commands from the unpacked bundle, or replace `./vow` with `./target/vow` in a source checkout. No command here contacts a provider.
+The policies and IDs are fictional. The company links give background on each industry. Run the commands in the [unpacked bundle](install.md) or use `./target/vow` in a source checkout. None of these commands contacts a provider.
 
 ## Accounts payable
 
@@ -14,7 +14,9 @@ A clerk enters an invoice for $87.50. The amount is below the usual $5,000 revie
 
 In [ChangedAccountAndLostReply](../examples/startups/Invoice.vow), the vendor desk must confirm the new destination. The person who entered the invoice cannot sign. The controller must be different from both that person and the manager. A known destination still needs two signatures at exactly $5,000.
 
-Once treasury releases the transfer, a timeout requests a bank query. Try sending a second release or a receipt one cent too high. The original amount and destination stay pending until the bank confirms payment or definitive failure. The host must authenticate each signer, bind the destination to an immutable account snapshot and deduplicate payment instructions. A failed transfer goes to the desk for resolution.
+If the bank stays silent after treasury releases the transfer, the desk asks for the status. Try a second release or a receipt one cent too high. The original amount and destination stay pending until the bank confirms payment or definitive failure. A failed transfer goes to the desk for resolution.
+
+The application must verify who signed, preserve the account details that they approved and prevent duplicate transfers.
 
 [FullSeam](https://www.ycombinator.com/companies/fullseam) describes accounting agents that work across existing systems. Here the agent extracts an amount. The accounting system independently checks it against the purchase order and receipt.
 
@@ -34,7 +36,9 @@ Try to prove that every approved promotion eventually goes live. **This command 
   'AG(Rollout.Promoting implies AF(Rollout.Released))' --all-inputs
 ```
 
-Both gates pass, the trial looks healthy and the owner approves. Then the window closes before the router confirms promotion. Recovery takes long enough to alert the on-call engineer. The router eventually confirms restoration of the previous build. The [flow](../examples/startups/agents/release.vow) checks that recovery remains possible and must complete once rollback starts, assuming enabled events keep arriving.
+Both reviewers approve. The trial looks healthy and the owner agrees to release. Then the window closes before the router confirms promotion. Recovery takes long enough to alert the on-call engineer. The router eventually confirms restoration of the previous build.
+
+The [flow](../examples/startups/agents/release.vow) checks that recovery remains possible and must complete once rollback starts, assuming enabled events keep arriving.
 
 The following check asks whether a second trial can start while the first still needs recovery. It uses a larger search budget for the two cases.
 

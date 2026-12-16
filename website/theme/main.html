@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block extrahead %}
+  {{ super() }}
+  <link rel="describedby" href="{{ 'llms.txt' | url }}">
+  {% if page and page.file.src_uri == "README.md" %}
+    <script>
+      if (["#1-check-the-rule", "#2-replay-one-refund", "#3-see-a-failing-case", "#4-generate-the-decision"].includes(location.hash)) {
+        location.replace("{{ 'docs/install/' | url }}" + location.hash);
+      }
+    </script>
+  {% endif %}
+{% endblock %}

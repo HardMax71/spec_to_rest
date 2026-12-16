@@ -1,18 +1,12 @@
 # Command reference
 
-Run `./vow --help` for the command list or `./vow post --help` for the arguments to one command. Examples assume the [unpacked bundle](../README.md#install-the-compiler). In a checkout use `./target/vow`.
+Use `check` to test a rule, `run` to replay a case and `diff` to compare versions. Use `build` when you want Scala code and tests.
+
+Examples start in the [unpacked compiler directory](install.md#install-the-compiler). In a source checkout, use `./target/vow` in place of `./vow`. Run `./vow --help` for the command list or `./vow post --help` for the arguments to one command.
 
 ## Read a result
 
-Start with the first line of `check`, `explore`, `verify` or `diff`. The current source build uses these labels. The v0.1 release uses the earlier wording.
-
-| Result | What to do |
-| --- | --- |
-| `PASS` | Read the scope. A bound on events gives no deadline for a reply. |
-| `REVIEW` | Compare the old and new decisions and check what the application must do differently. |
-| `LIMITED` | Follow the suggested command to go beyond the supplied examples or a syntax check. |
-| `ERROR` | Start at the reported line. Use the example input or numbered steps to reproduce the failure. |
-| `INCONCLUSIVE` | The question is still open. Check the input scope and work limit before retrying. |
+The [result guide](results.md) explains `PASS`, `REVIEW`, `LIMITED`, `ERROR` and `INCONCLUSIVE`. For scripts, check the [exit status](#exit-status-and-limits) as well. A successful command can still require review.
 
 In `examples/refunds.vow:18:12`, the last two numbers mean line 18, column 12. The carets mark the relevant text. In a flow with multiple cases, `[2]` identifies the second case. The number before it gives the step in the example.
 
@@ -91,4 +85,10 @@ Use `--propose PATH` to [prepare a conditional write](workers.md#run-workers-on-
 | 3 | Inconclusive analysis | Check the scope and budget. No guarantee follows. |
 | 4 | Driver failure, such as a missing file | Check paths and permissions. |
 
-Source diagnostics use ASCII, a stable code and one-based line and column numbers. `--budget N` is a positive work limit, default `200000`. Process analysis counts representative inputs, including the witnesses for [Z3 checks](decision-checks.md#symbolic-checks). Each Z3 session has a 30-second limit across its routes. A [TLC check](flow-checks.md#when-tlc-runs) has a 45-second limit. Named examples and journal histories share a separate allowance of that many steps. Each external history also has a step limit. `V207` means a step allowance ran out. Larger budgets can require more work.
+The compiler prints source errors in ASCII with a stable code. Lines and columns start at 1.
+
+Set `--budget N` to a positive number. The default is `200000`. Increasing the budget permits more work and can make checks take longer.
+
+- Process analysis counts representative inputs, including those supplied by [Z3](decision-checks.md#symbolic-checks).
+- Named examples and journal histories share a separate step allowance. Each external history also has a step limit. A report with `V207` indicates that a step allowance ran out.
+- Each Z3 session has 30 seconds across all its routes. Each [TLC check](flow-checks.md#when-tlc-runs) has 45 seconds. These time limits are separate from the work budget.

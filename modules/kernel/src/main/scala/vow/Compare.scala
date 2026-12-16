@@ -121,11 +121,6 @@ object Compare:
       val samples = groups.map: (_, ds) =>
         val best = ds.minBy(d => histories.get(d.cell.state).fold(Int.MaxValue)(_.size))
         (best, histories.get(best.cell.state))
-      def expectations(plan: Plan): Set[Rule] =
-        plan.rules.filter(_.expectation).map(_.copy(at = Position(0, 0))).toSet
-      val review = Option.when(!expectations(old).equals(expectations(next)))(
-        "Expectation declarations differ. Check the owner's approval."
-      )
       val versions = s"v${old.version} -> v${next.version}"
       val replayChanges = previous.replays.examples.flatMap: run =>
         run.decisions.iterator.zipWithIndex.flatMap { case (step, index) =>
@@ -171,8 +166,9 @@ object Compare:
       val fixed = Option.when(removed.nonEmpty)(
         "No longer declared fixed: " + removed.map(_.name).mkString(", ") + "."
       )
-      val reviewNotes = policies ++ obligations.toList ++ review.toList ++ fixed.toList ++ examples
-      val decisions   = samples.map((d, history) => describe(old.schema, history, d, migration))
+      val reviewNotes =
+        policies ++ obligations.toList ++ reviewExpectations(old, next) ++ fixed.toList ++ examples
+      val decisions = samples.map((d, history) => describe(old.schema, history, d, migration))
       val scope = if migration.isDefined then "for the previous version's states and events"
       else "including unfinished work"
       val changes = decisions ++ regressions.map("Previous example failed\n  " + _) ++ reviewNotes
@@ -184,6 +180,23 @@ object Compare:
             report.copy(additions = notes)
           )
         case _ => Right(report)
+
+  private def reviewExpectations(old: Plan, next: Plan): List[String] =
+    def declarations(plan: Plan): Map[Rule, Position] =
+      plan.rules.collect {
+        case rule if rule.expectation => rule.copy(at = Position(0, 0)) -> rule.at
+      }.toMap
+    val before = declarations(old)
+    val after  = declarations(next)
+    def describe(rules: Map[Rule, Position], change: String, version: String): List[String] =
+      rules.toList.sortBy((rule, at) => (at.line, at.column, rule.route.label)).map: (rule, at) =>
+        s"  $change ${rule.route.label} ($version version, line ${at.line})"
+    val removed = describe(before -- after.keySet, "Removed", "previous")
+    val added   = describe(after -- before.keySet, "Added", "new")
+    val changes = removed ++ added
+    Option.when(changes.nonEmpty)(
+      changes.mkString("Review the changes to expectations with the policy owner.\n", "\n", "")
+    ).toList
 
   private def reviewExamples(old: Plan, next: Plan): List[String] =
     def examples(plan: Plan) =

@@ -1,6 +1,8 @@
 # Which inputs can a flow distinguish?
 
-A payment receipt can match the order held by one participant and differ from the order held by another. A time can be later than an earlier reading without leaving any room for a third event. The checker has to preserve these relationships across steps.
+Suppose the shop and bank both know order A, but the warehouse has order B. A receipt for A matches only two of the three records. The checker must preserve that difference even when it replaces real order numbers with sample values.
+
+Time has a similar constraint. If two readings are one millisecond apart, the checker cannot invent a third reading strictly between them.
 
 For command examples, start with [open input ports](flows.md#check-every-admitted-input). This page explains the analysis behind `--all-inputs`.
 
@@ -16,7 +18,13 @@ A linked message can only copy a key it received or already held. A settled step
 
 A comparison uses one supply large enough to keep both versions' records distinct. This reasoning covers the observations made by the flow commands. It would need revisiting if the language added key ordering, identity generation or cross-case lookups.
 
-Choices, optionals and bounded sequences are enumerated. Integer and decimal literals and fixed offers split numeric ranges into gaps. The same count of live and incoming fields bounds the number of representatives needed in each gap when values can only be distinguished by equality or comparisons to constants. Calculations and ordering between fields of a retained numeric domain require its full range. The compiler checks the size of the product before it generates events.
+Other field types need different treatment.
+
+- For choices, optional values and bounded sequences, try every allowed value.
+- For numbers, split each range at constants and fixed offers. If the rules use only equality and comparisons to constants, use the count of live and incoming fields to bound the samples needed in each gap.
+- If the flow calculates with stored numbers or compares their order across fields, keep the full range for that numeric type.
+
+Before generating events, the compiler checks how many combinations of fields it would need.
 
 ## Ordered timestamps across events
 

@@ -1,6 +1,14 @@
 # How decisions are checked
 
-A process can see an old state that its current opening rule would never create. The checker therefore asks what happens for **any well-typed state and event**, including the start of a fresh case. A [flow](flow-checks.md) asks a different question about states reachable from the start.
+A shop can still have refunds open under yesterday's policy. A process check considers every state and event that fits the declared types, including old records the current opening rule would never create. It also checks how a fresh case starts.
+
+A [flow check](flow-checks.md) starts from fresh cases and follows the steps the rules allow. That difference matters when a report shows a case you cannot reproduce from the start.
+
+## Checking the refund limit
+
+In [refunds.vow](../examples/refunds.vow), a refund that passes inspection at the limit must go to review. The compiler asks Z3, a tool for solving constraints, for inputs that exercise the comparisons in both the rule and the expectation. One example is a one-cent refund with a one-cent limit.
+
+For that one-cent case, `amount < limit` is false, so the refund goes to review. Change the rule to `amount <= limit` and the same refund triggers a payment request. The expectation still requires review. The compiler reports `V204` and shows the input, the expected decision and the actual decision.
 
 ## Static checks
 
@@ -18,7 +26,15 @@ Expectations constrain the actual result even when a handler is missing and the 
 
 ## Why the input space is finite
 
-Two refund amounts can each range from 1 to 50,000. The decision only observes whether the first amount is less than the second and whether they are equal. Those comparisons distinguish three cases. One example of each covers the rule even though there are 2.5 billion pairs.
+The refund amount and the approval limit each range from 1 to 50,000 cents. That gives 2.5 billion pairs. For a successful inspection, two comparisons separate all those pairs into three groups.
+
+| Amount compared with limit | Rule allows automatic payment | Expectation requires review |
+| --- | --- | --- |
+| Below | Yes | The expectation does not apply. |
+| Equal | No | Yes |
+| Above | No | The expectation does not apply. |
+
+The rule sends both equal and higher amounts to review. The written expectation specifically protects equality. One example from each group covers these comparisons for a successful inspection. The [full report](install.md#1-check-the-rule) also counts inputs for the other events.
 
 The [encoder](../modules/driver/src/main/scala/vow/driver/SmtQuery.scala) gives each field a variable in a finite domain.
 
@@ -58,11 +74,11 @@ The generated tests exercise each recorded step from its expected prior state. T
 
 ## Why a commitment survives a sequence
 
-The [commitment checker](../modules/kernel/src/main/scala/vow/Commitment.scala) reads an open duty from a saved state as its name and a tuple of protected terms. Each duty has its own pending states. For a commitment with a single settlement receipt, the checker applies the following local conditions to every representative input.
+The [commitment checker](../modules/kernel/src/main/scala/vow/Commitment.scala) reads the name and protected terms of an open commitment from the saved state. For a credit, those terms might be the account and amount. Each duty has its own pending states. For a commitment with a single settlement receipt, the checker applies the following local conditions to every representative input.
 
-1. The declared issue must commit a pending state with the terms from the issuing state and event. Other attempts to issue must be rejected.
-2. A matching receipt must commit a state without that duty. Wrong terms, receipts before issue and duplicate receipts while closed require rejection.
-3. Every other step must preserve the open duty and its exact terms, or preserve its absence. Rejection retains the prior state.
+1. Issuing a commitment must save a pending state with the agreed terms. Reject attempts to issue it outside the declared route.
+2. A matching receipt must close the commitment. Reject mismatched receipts, receipts before issue and duplicates after closure.
+3. Every other step must leave the commitment unchanged. A refusal keeps the prior state.
 
 The checker includes the issue route and the receipt route for **every** pending state even if the author omitted a handler. Default rejection cannot satisfy a required issue or settlement. Other omitted routes reject and therefore preserve the duty. Comparing terms needs only the typed equalities covered by the representative inputs. The checker includes hypothetical saved states, so a counterexample need not be reachable from the opening event.
 

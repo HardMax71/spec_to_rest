@@ -51,8 +51,11 @@ docs/out/
 *.swo
 *~
 
-# Claude Code local state
-.claude/
+# Keep local Claude Code state private except for the shared skill link.
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify-business-rules
 
 # OS
 .DS_Store
@@ -63,3 +66,8 @@ Thumbs.db
 
 .vowfox/
 ml_issues_contents/
+
+# Documentation preview
+website/node_modules/
+website/theme/assets/generated/
+website/__pycache__/

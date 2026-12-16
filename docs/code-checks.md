@@ -1,6 +1,8 @@
 # Check generated code
 
-The [refund walkthrough](scala.md) runs generated Scala against expected answers. To check a specific build in more depth, export evidence for Isabelle2025-2.
+The [refund walkthrough](scala.md) tests whether the generated program sends a refund at the limit to a manager. What if you need to check a branch that none of the tests reach?
+
+Start with the generated tests. For a structural check of a specific build, export evidence and run Isabelle2025-2 on the build machine. Each check below answers a different question.
 
 | Check | What to inspect |
 | --- | --- |
@@ -17,7 +19,11 @@ The [source adapter](../modules/kernel/src/main/scala/vow/DecisionSource.scala) 
 
 ## Checking generated code
 
-The [test generator](../modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the decision on each representative input. When the finite input sample fits the budget, the suite keeps it for independent regression coverage. Larger suites use the [witnesses from Z3](decision-checks.md#symbolic-checks). It writes the answers into a separate Scala file. For a state and event pair without a handler or expectation, the only possible answer is the declared default. The suite exercises one valid input for each such pair, including events on a new case.
+The [test generator](../modules/kernel/src/main/scala/vow/ScalaChecks.scala) asks the reference evaluator for the expected decision on each input. It writes those answers into a separate Scala file.
+
+- If the finite sample fits the budget, the suite keeps the full sample for regression tests.
+- Larger suites use the [inputs found by Z3](decision-checks.md#symbolic-checks).
+- If a state and event have neither a handler nor an expectation, only the declared default can apply. The suite tries one valid input per such pair, including events on a fresh case.
 
 For processes with commitments, the generated suites also compare the outstanding duties read by `pending` on each saved input against those computed by the reference evaluator. Migration replays run the same check on converted states.
 
@@ -69,7 +75,11 @@ The build writes a copy of the input and a [proof file](../modules/kernel/src/ma
 
 [Frontend.thy](../proofs/Frontend.thy) reads the process from `start` through `otherwise reject` and the closing brace. It compares the tokens with the exported syntax, ignoring whitespace and comments. Using the linked field layouts, it independently binds state and event fields, resolves aliases, puts arguments in declaration order and translates expressions and requests.
 
-For a grouped handler, the reader reconstructs correlation failures, eligibility checks and each answer, including shared state patterns. A separate theorem compares fixed declarations and local policy tokens with the snapshot and checks the generated Scala policy methods against the policy trees. The `source_schema` theorem checks the field names, types and order of each state and each locally declared event and request against the source. It checks that every state carries its fixed fields. The `public_schema` theorem checks that the Scala declarations match the same layouts.
+For a grouped handler, the reader reconstructs how mismatches and eligibility checks select each answer. It handles shared state patterns too.
+
+- A separate theorem compares fixed declarations and local policy tokens with the snapshot. It also checks the generated Scala policy methods against the policy trees.
+- The `source_schema` theorem checks field names, types and order against the source for every state and locally declared event or request. It checks that every state carries its fixed fields.
+- The `public_schema` theorem checks that the Scala declarations match those layouts.
 
 Imported channels are checked by their local import names. Their definitions, the linked type domains and the mapping of source names to Scala names remain trusted inputs.
 
@@ -83,7 +93,7 @@ You can also change `fee < 0.10` to `fee <= 0.10` in the snapshot. The source ch
 
 ## Check inline expectations
 
-A compiler can translate the wrong business rule perfectly. The [refund example](../examples/refunds.vow) requires review when the amount equals the limit. Changing `<` to `<=` in the handler would pay that refund. The ordinary check reports the conflict. You can also ask Isabelle to check the decision against the written requirement independently.
+A compiler can translate the wrong business rule perfectly. The [refund example](../examples/refunds.vow) requires review when the amount equals the limit. Changing `<` to `<=` in the handler would request payment without review. The ordinary check reports the conflict. You can also ask Isabelle to check the decision against the written requirement independently.
 
 ```sh
 set -e
@@ -97,7 +107,11 @@ isabelle build -j 1 -o threads=2 -D "$check"
 
 Only processes with inline expectations get an `_Expectations.thy` file. It checks the number of claims after expanding shared state patterns. For every claim, [Expectations.thy](../proofs/Expectations.thy) checks the selected symbolic action under the stated conditions. This includes the rejection code or the next state and all request expressions in order. An explicit `else` also has to hold when a condition fails.
 
-The proof assumes that comparisons use a consistent ordering of values and that members of an enumeration are distinct. It can rule out `amount < limit` when `amount == limit`. It can also use a failed test to reason about the next branch. It compares result expressions directly. An expectation that returns `x` and a handler that returns `x * 1` can agree on every input and still require an extra algebraic proof. In that case `build --proof` reports `INCONCLUSIVE V215` before writing any files. The ordinary build and tests remain available. The ordinary checker separately checks for guards that can never match.
+The proof assumes that comparisons use a consistent ordering of values and that members of an enumeration are distinct. It can rule out `amount < limit` when `amount == limit`. It can also use a failed test to reason about the next branch.
+
+The proof compares result expressions directly. A rule returning `x * 1` and an expectation returning `x` agree on every input. Proving that equality can still require extra algebra. In that case `build --proof` reports `INCONCLUSIVE V215` before writing any files.
+
+You can still use the ordinary build and tests. The ordinary checker separately checks for conditions that can never hold.
 
 Named examples and histories remain replay tests. A missing or mistaken requirement needs review by the people who own the business process.
 
