@@ -2,8 +2,6 @@ import { EditorView } from "@codemirror/view"
 import { scalaState, showDiagnostic, sourceState } from "./editor"
 
 const find = selector => document.querySelector(selector)
-const onPages = location.origin === "https://hardmax71.github.io" && location.pathname.startsWith("/vowfox/")
-const compiler = onPages ? "https://vowfox-site.fly.dev/api/compile" : "/api/compile"
 const examples = JSON.parse(find("#examples").textContent)
 const selection = find("#example")
 const report = find("#result")
@@ -86,7 +84,7 @@ async function run(action) {
   showResults("vow " + action + " " + name)
   const start = performance.now()
   try {
-    const response = await fetch(compiler, {
+    const response = await fetch("/api/compile", {
       method: "POST",
       credentials: "omit",
       headers: { "Content-Type": "application/json" },
@@ -134,7 +132,6 @@ async function start() {
     drafts[0] = drafts[0].replace("amount < limit", "amount <= limit")
   }
   openExample()
-  if (onPages) find("#notice").textContent = "Checks and builds send this file to Vowfox on Fly.io. Use sample data only."
   run("check")
 }
 start()

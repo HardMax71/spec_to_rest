@@ -16,7 +16,7 @@ Here is the policy the shop owner wants. Assume the item passed inspection.
 
 The middle row settles the disagreement. If the rule allows automatic payment at $50, the check fails. The report shows the refund amount, the expected review and the payment request the rule would make instead. **Checking a rule sends no money.**
 
-[Try changing the refund rule](https://hardmax71.github.io/vowfox/#does-a-refund-at-the-limit-need-approval) or [read the result step by step](docs/results.md). You can do both without installing anything.
+[Try changing the refund rule](https://vowfox-site.fly.dev/#does-a-refund-at-the-limit-need-approval) or [read the result step by step](docs/results.md). You can do both without installing anything.
 
 ## Where to go next
 

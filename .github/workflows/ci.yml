@@ -279,24 +279,49 @@ jobs:
           npm ci --prefix website --ignore-scripts --prefer-offline
           npm --prefix website run build
           uv run --project website --locked -m mkdocs build --strict
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:
+          name: docs
           path: target/site
+          if-no-files-found: error
 
   publish-docs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [documentation, compiler, proofs, coverage, actionlint, zizmor]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: fly-docs
+      url: https://vowfox-site.fly.dev/
     permissions:
-      pages: write
-      id-token: write
+      contents: read
+      actions: read
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Assemble the checked site and Linux compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name docs --dir target/site
+          gh run download "$GITHUB_RUN_ID" --name vow-linux-x86_64 --dir target
+          cd target
+          sha256sum --check vow-linux-x86_64.tar.gz.sha256
+          tar -xzf vow-linux-x86_64.tar.gz runtime
+      - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
+        with:
+          version: '0.5.33'
+      - name: Deploy the docs and playground to Fly
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --local-only --ha=false --wait-timeout 4m
+      - name: Check the published playground
+        run: |
+          curl --fail --retry 4 https://vowfox-site.fly.dev/api/health
+          curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/playground/
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -319,5 +344,5 @@ jobs:
             files+=("assets/vow-$platform/vow-$platform.tar.gz"{,.sha256})
           done
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$GITHUB_REF_NAME" \
-            --notes "Self-contained compiler with bundled Z3 and TLC for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
+            --notes "Self-contained compiler with bundled Z3 and TLC for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://vowfox-site.fly.dev/)." \
             "${files[@]}"
