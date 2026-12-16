@@ -1,6 +1,6 @@
 # Build from source
 
-To try the language, [download the compiler](../README.md#install-the-compiler). To change the compiler, run the following commands from the repository root.
+Build from source to change the compiler or test an unreleased feature. Run the commands from the repository root. To work with released features, [download the compiler](install.md#install-the-compiler).
 
 ## Choose a build
 
@@ -11,6 +11,8 @@ To try the language, [download the compiler](../README.md#install-the-compiler).
 | Test the compiler and native applications as CI does | JDK 21, sbt, Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html) | `PATH="$PWD/target/tools:$PATH" sbt -Dvow.package=target/vow driver/distribution validate` |
 
 Set `JAVA_HOME` to the selected JDK and put its `bin` directory on `PATH`. The project pins Scala 3.6.3 and sbt 1.10.7. Keep generated Scala portable and free of Java-specific APIs.
+
+For the native tests, check that `clang --version` and `clang++ --version` work in the same shell as sbt. If your system only exposes versioned names such as `clang-18`, add the directory containing the unversioned tools to `PATH`. On Debian with LLVM 18, use `export PATH="/usr/lib/llvm-18/bin:$PATH"`.
 
 `validate` runs formatting, import, duplication, architecture and test checks. Scala warnings fail the build, including tests and generated applications. The ordinary test run compiles the examples against the standard library and runs them in a separate JVM. After changing code generation, run the native checks too.
 
@@ -68,9 +70,9 @@ The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/in
 
 ## Optional Node.js tools
 
-JavaScript is confined to the editor and an example worker, including their tests. The driver and generated applications use Scala. Isabelle exports the decision compiler to Scala. The compiler and generated applications run independently of Node.js.
+The editor, example worker and website use JavaScript. The Scala compiler and generated applications run independently of Node.js.
 
-Build `target/vow` first and use Node.js 20 or later. Install npm dependencies only for the [editor](../editor/README.md#connect-your-editor). The [worker test](../examples/workers/transaction.test.mjs) uses built-in modules and starts a temporary HTTP server on the loopback interface.
+Build `target/vow` first and use Node.js 20 or later. The following commands install npm dependencies for the [editor](../editor/README.md#connect-your-editor). The [worker test](../examples/workers/transaction.test.mjs) uses built-in modules and starts a temporary HTTP server on the loopback interface.
 
 ```sh
 npm ci --prefix editor --ignore-scripts
@@ -80,19 +82,42 @@ node --test examples/workers/*.test.mjs
 
 ## Check the documentation
 
-The website and release archive use the same Markdown files. Stage the files you want to test, including new guides. The following commands copy the staged sources to a preview directory and use [uv](https://docs.astral.sh/uv/) to run MkDocs.
+Edit each guide once in Markdown. The site, the Markdown links in its footer and the release archive use the same sources. The build creates `llms.txt` from the navigation in `mkdocs.yml`. Add new guides there and keep paths to examples relative to the source file.
+
+The site reads the same grammar and examples as the release archive. From the repository root, build `target/vow` and start the preview with Node.js 20 or later and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-mkdir -p target/guide
-git archive "$(git write-tree)" README.md docs \
-  editor/README.md examples proofs modules/arch/src modules/driver/src modules/kernel/src modules/syntax/src |
-  tar -xf - -C target/guide
-uv run --no-project --with 'mkdocs==1.6.1' --with 'mkdocs-material==9.7.1' \
-  --with 'pymdown-extensions==14.0' --with 'pygments==2.21.0' \
-  --with 'mkdocs-redirects==1.2.2' mkdocs build --strict
+npm ci --prefix website --ignore-scripts
+npm --prefix website run build
+uv run --no-project --with-requirements website/requirements.txt python -m mkdocs serve
 ```
 
-For a live preview, replace `build --strict` with `serve`. Refresh the staged copy after changing a source file. CI builds the committed files. A successful build on `main` publishes [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). Publishing the compiler requires a separate version tag.
+Open [the local site](http://127.0.0.1:8000/vowfox/). Guides, templates and examples reload on save. Run `npm --prefix website run watch` in a second terminal to reload the playground when its JavaScript, styles or grammar changes. Restart the preview after changing the Python hooks. To use an unpacked release, run `export VOW_BIN="$PWD/vow"` before starting the server.
+
+The playground uses CodeMirror and Web Awesome. Switch examples to keep separate drafts in the current page. **Check** sends the current file to the server. **Generate Scala** returns the generated sources and tests. The server runs only `vow check` and `vow build` in temporary directories. It never runs the generated Scala. Use sample data and limit each file to 32 KiB. Each server process accepts two simultaneous runs with a 15-second timeout.
+
+To check the API and the site, run both commands.
+
+```sh
+uv run --no-project --with-requirements website/runtime.txt python -m unittest website.test_playground
+uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
+```
+
+CI publishes the static build to [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) after checks pass on `main`. There you can edit and download examples to check locally. A live compiler requires a server.
+
+### Test the Fly image locally
+
+Build the Linux x86-64 compiler on Linux x86-64 first. The image includes its private runtime and the static site at the domain root. Run these commands from the repository root to test on port 8080.
+
+```sh
+VOW_SITE_URL=https://vowfox-site.fly.dev/ uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
+docker build -f website/Dockerfile -t vowfox-site:preview .
+docker run --rm -p 127.0.0.1:8080:8080 --memory 1g --cpus 2 vowfox-site:preview
+```
+
+`fly.toml` configures the service and its health check. Deploying the website and publishing a compiler release are separate operations.
+
+### Check for documentation drift
 
 Run [Amiss](https://github.com/HardMax71/amiss/releases) against staged changes from the repository root. The following command uses the v0.36.0 CLI in a SHA-1 checkout.
 
@@ -116,4 +141,4 @@ The release job waits for all builds and proofs, verifies the archive checksums 
 
 ## Earlier releases
 
-The earlier REST generator is available in Git history at `ee3dfcf8`. Its proofs, fixtures and deployment contracts apply to the previous language. Keep its assumptions out of the edition 1 kernel.
+The [earlier REST generator](https://github.com/HardMax71/vowfox/tree/ee3dfcf8) used `.spec` files. Rewrite each decision in `.vow` to use edition 1. Its proofs, fixtures and deployment contracts apply to the previous language. Keep its assumptions out of the edition 1 kernel.

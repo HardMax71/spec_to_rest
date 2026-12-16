@@ -1,10 +1,12 @@
 # Use a decision in Scala
 
-`vow build` writes source and tests. You supply the entry point, persistence and delivery. Here you will compile the [refund example](../examples/RefundDemo.scala) into a native executable. For multiple processes, see [embedding a flow](host.md).
+Build a small program that answers one question. When a $50 refund passes inspection and the limit is $50, does the shop need a manager?
+
+`vow build` generates the decision and its tests. The [refund demo](../examples/RefundDemo.scala) calls that decision and prints the answer. In a real application you also save the result and deliver any requests. To combine several processes, [embed a flow](host.md).
 
 ## Run a test application
 
-Install Scala CLI, a JDK and [Clang for Scala Native](https://scala-native.org/en/stable/user/setup.html) on the build machine. Run the commands from the unpacked bundle. The resulting program needs no JVM.
+To compile the demo, install Scala CLI, a JDK and [Clang for Scala Native](https://scala-native.org/en/stable/user/setup.html) on the build machine. Generating the source alone needs only the [compiler bundle](install.md). Run the commands from the unpacked bundle. The resulting program needs no JVM.
 
 ```sh
 ./vow build examples/refunds.vow -o out
@@ -18,7 +20,7 @@ scala-cli --power package --native --native-version 0.5.10 \
 Commit(Review(5000),List())
 ```
 
-The claim needs review. The empty list means the application has no work to deliver.
+`Review(5000)` means a manager must review the refund of 5,000 cents. The empty list means there is no payment request to deliver.
 
 ## Calling a decision from Scala
 

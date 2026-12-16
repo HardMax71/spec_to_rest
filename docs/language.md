@@ -1,10 +1,14 @@
 # Write a process
 
-A process answers one question at a time. Given the saved state of one case and an incoming event, should the application accept it? If so, what should it save and what work should it request?
+A **process** decides what to do when something happens to one case. A refund claim, for example, can be waiting for inspection when a manager tries to approve it. The rule must decide whether to accept the approval, what to remember and whether to request payment.
+
+[Describe the decision first](review.md). Then write the rule and the outcome you expect in a `.vow` file. The compiler checks that they agree.
 
 ## A complete process
 
-Here is the whole [refund process](../examples/refunds.vow) from the [first walkthrough](../README.md). Run `./vow inspect examples/refunds.vow` to see its types and handlers without running the full check.
+Read the [refund process](../examples/refunds.vow) from `start` first. The lines above it name the facts the shop can receive (`source`), the work it can request (`sink`) and the stages a claim can reach (`state`). Amounts are in cents, so $50 is `5000`.
+
+After [installation](install.md), run `./vow inspect examples/refunds.vow` to see field types and rules without running the full check.
 
 ```text
 edition 1
@@ -34,7 +38,7 @@ process Refund by Claim {
 }
 ```
 
-Read it from the desk's point of view.
+### Follow one claim
 
 1. `Desk.Open` starts a claim. Save the amount **and the limit at opening** so a later policy change cannot move the threshold.
 2. In `Pending`, a failed inspection ends in `Declined`. A pass below the limit requests payment. Every other pass needs review.
@@ -159,7 +163,7 @@ The table shows up to 32 paths. The type checker checks every branch. Run `vow c
 
 ## Named examples and event histories
 
-A handler's `expect` states a rule for every matching input. A named `expect` after the process records a concrete sequence for one case. Here the approval is delivered twice. The second delivery must leave the case closed to further payments.
+A handler is the rule that responds to an event. An `expect` inside the process checks every matching input. A named `expect` after the process records a concrete sequence for one case. Here the approval is delivered twice. The second delivery must leave the case closed to further payments.
 
 ```text
 expect RepeatedApproval {
@@ -213,10 +217,10 @@ Try it with the [refund history](../examples/refund-events.vow).
 
 ## Types and names
 
-Write one process per `.vow` file. Names start with an ASCII letter and contain only ASCII letters and digits. Capitalize types, ports and alternatives. Start fields and local bindings with lowercase letters. Use `//` for a comment. Whitespace between tokens has no effect on a decision. See the [grammar](../modules/syntax/src/main/antlr4/Vow.g4).
+A process file defines one process. A [library](#local-libraries) defines shared declarations without a process. Names start with an ASCII letter and contain only ASCII letters and digits. Capitalize types, ports and alternatives. Start fields and local bindings with lowercase letters. Use `//` for a comment. Whitespace between tokens has no effect on a decision. See the [grammar](../modules/syntax/src/main/antlr4/Vow.g4).
 
 - `edition 1` selects the grammar. Module versions are positive integers. A dotted module name and the process name identify the decision across releases.
-- `key Claim` introduces a distinct identity type. Its constructor accepts nonempty strings. Keys of the same type support equality and inequality. The host chooses which case an event concerns and supplies its saved state.
+- `key Claim` introduces a distinct identity type. The generated Scala constructor accepts nonempty strings. In a `.vow` example use the [key literal syntax](#named-examples-and-event-histories). Keys of the same type support equality and inequality. The host chooses which case an event concerns and supplies its saved state.
 - `instant Time` declares a distinct type of Unix timestamps in milliseconds, from `0ms` to `9223372036854775807ms`. Compare two fields of the same instant type with any comparison operator. Use concrete timestamps only in examples and histories. The host supplies all timestamps used by the decision.
 - `Int[1..50000]` includes both endpoints. Bounds and literals are nonnegative 32-bit integers. Two named ranges have distinct types even when their bounds coincide. An integer literal takes its type from a field and must lie in range.
 - `source` lists the events the host can supply. `sink` lists requests the host can receive. A declaration gives the field names, types and public field order.

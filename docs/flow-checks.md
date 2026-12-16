@@ -1,6 +1,11 @@
 # How flow completion is checked
 
-A checkout may finish in three accepted inputs. Proving that bound takes two checks. Every unfinished configuration needs an available next step, and every accepted step must get closer to completion. The first rules out deadlocks. The second rules out endless cycles.
+The [checkout example](flows.md#check-both-orders-of-arrival) finishes within three accepted events. The order opens, then payment and stock confirmations arrive in either order. To prove that bound, the checker asks two questions.
+
+1. Can every unfinished case take another step? This rules out a deadlock.
+2. Does each accepted step reduce the number of steps left in the longest possible run? This rules out an endless loop.
+
+The check assumes an available step eventually happens. A real bank can leave the shop waiting.
 
 ## Flows
 
@@ -77,7 +82,9 @@ The query requires a closed graph. The branching-time checker estimates work usi
 
 ### When TLC runs
 
-The driver calls the [bundled TLC launcher](CONTRIBUTING.md#verification-tools) with a [TLA+ model](../modules/kernel/src/main/scala/vow/Tla.scala) for a single temporal operator over state conditions. This covers `AX`, `EX`, `AF`, `EF`, `AG`, `EG`, `AU` and `EU`, including a negated query. Flow assertions take the same path. A nested question such as `AG(EF(finished))` asks whether a way out exists from **each** reachable configuration. The branching-time checker answers that directly. In a development checkout it can also handle queries when TLC is absent. Some clock models use a separate [time argument](inputs.md).
+For a property with one [temporal operator](flows.md#read-the-query), the driver sends a [TLA+ model](../modules/kernel/src/main/scala/vow/Tla.scala) to [TLC](CONTRIBUTING.md#verification-tools). This covers `AX`, `EX`, `AF`, `EF`, `AG`, `EG`, `AU` and `EU`, including a negated query. The same applies to properties declared inside a flow.
+
+A nested question such as `AG(EF(finished))` asks whether there is still a way to finish from **each** reachable configuration. The branching-time checker answers that directly. In a development checkout it can also handle queries when TLC is absent. Some clock models use a separate [time argument](inputs.md).
 
 The model starts each case at the first state of a single-case graph. A step advances one case and checks the combined capacity limits. Even a retry that returns to the same state changes a Boolean marker. This lets TLC distinguish the retry from arbitrarily waiting without an event. If no move is possible the state repeats forever. The model requires progress while moves exist, without requiring any particular case or event to get a turn.
 

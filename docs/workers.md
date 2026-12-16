@@ -1,6 +1,8 @@
 # Run a case and deliver work
 
-Use a local file to see how an order survives restarts, retries and a change of rules. Each command below starts a new process. Keep the same shell so the paths still refer to the same order.
+A customer submits an order. The warehouse confirms stock, the bank confirms payment and the shop asks a courier to deliver. In this walkthrough you play each role. The commands save the case to a local file so you can stop and resume the order.
+
+Each command starts a new program. Keep the same shell so the paths still refer to the same order.
 
 In production, your application can [call generated Scala](host.md) with its own store. The local file is useful for small cases and replay.
 
@@ -32,7 +34,7 @@ A person, a script or a separate service can deliver those requests. After deliv
 ./vow pending "$flow" "$order"
 ```
 
-The order is `FINISHED`, but `paid.1` is still waiting for the courier. Three actions that sound similar have different consequences.
+The order is `FINISHED`. That means all the decisions have been made. The courier request `paid.1` still needs delivery. Compare these three actions.
 
 | Action | What changes |
 | --- | --- |
@@ -44,12 +46,12 @@ Leave `paid.1` pending for the claim example.
 
 ## Connect a worker
 
-This example exercises delivery using the local case commands. Your application supplies the scheduler, clock, credentials and integration code.
+A **worker** picks up a request, delivers it and records the outcome. The local case commands track that work. Your application supplies the scheduler, clock, credentials and connection to the recipient.
 
 Call the executable with argument arrays. Treat case files as private data. Never interpolate untrusted values into a shell command. Use a single case path and a stable external case identifier across workers.
 
 1. Read `pending --ready` with the flow and case paths. Each `REQUEST` line gives the case-local request ID, earliest delivery time in Unix milliseconds and the typed payload. A `TIMER` line describes a scheduled event.
-2. Use the pool, case identifier and request ID together as the external idempotency key. A crash between delivery and `ack` can cause another delivery attempt. Use an idempotent recipient. Reading pending work does not reserve it.
+2. Send the pool, case identifier and request ID together as an idempotency key. A crash after delivery but before `ack` can cause a retry. The recipient must recognize that key and avoid doing the work twice. Reading pending work leaves it available to other workers.
 3. After a temporary failure, call `defer` with the request ID and `--due` time. Run `ack` only after delivery. Repeated acknowledgements are safe.
 4. Authenticate the sender in your adapter. Submit a typed response using `post` with a stable alphanumeric ID and the expected revision. Only accepted inputs advance the revision. Repeating an accepted input with its original revision returns `DUPLICATE`. A changed input under that ID fails. After `StaleRevision`, reload and decide if the event still applies.
 

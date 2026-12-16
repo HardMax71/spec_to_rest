@@ -1,14 +1,26 @@
 # What survives an upgrade?
 
-A process migration checks **all old typed records**. A flow comparison checks **pairs of states reached by the same inputs**. A local `upgrade` replays **one saved history**. Choose the [migration workflow](migrations.md) that matches the change.
+Suppose a library adds renewals. A test of one reader's return can tell you whether that loan converts correctly. To know what happens to every existing loan, you need a wider check.
+
+| Check | What it covers |
+| --- | --- |
+| Process migration | All records that fit the old types, including old states the current rules can no longer reach. |
+| Flow comparison | Pairs of states the two flows reach from the same inputs, within the selected scope. |
+| Local `upgrade` | One saved history replayed under the new rules. |
+
+[Choose a command](migrations.md) for the change you want to make.
 
 ## Comparing releases
 
 [The comparison](../modules/kernel/src/main/scala/vow/Compare.scala) first checks module and process identity, the key, type definitions, imported type aliases, declaring ports, constructor names, field names, types and order. Without a migration file, a schema difference stops the comparison with `V303`. Renumbering a module version alone leaves behavior unchanged.
 
-For compatible shapes, compare both decisions on the same representatives. Routes defaulting to the same explicit refusal in both versions need no enumeration. A changed decision covered by a previous expectation is a broken commitment, even if the new version removed the expectation. A change to the set of expectations is also reported for review.
+When the formats match, the compiler compares both decisions on the same sample inputs. If both versions use the same default refusal for a state and event, there is no need to test every value on that route.
 
-The report groups examples by state, event and whether a previous expectation broke. It searches the old representative graph breadth first for a short history leading to the example. If none is found, the report labels the state as hypothetical. A missing sample path does not prove a state unreachable. The graph supplies examples. The local comparison covers all typed states, including old work.
+Breaking an old expectation fails the comparison, even if the new version removed it. Changing the list of expectations without breaking an old one still calls for review. The report names the state and event and points to the line in each version. Changing a condition can appear as a removal and an addition. Moving the same expectation to a different line has no effect.
+
+The report groups examples by state, event and whether a previous expectation failed. A breadth-first search of the old version looks for a short sequence that leads to the example.
+
+**Hypothetical** means the search found no such sequence among its samples. The state may still be reachable. The decision comparison covers every state the types allow, including unfinished work.
 
 This command cannot decide whether a change is authorized, recover a missing receipt, establish global inventory safety or prove that an external worker eventually acts. It reads no production database. Compare a proposed release separately against real cases and independently authored obligations.
 

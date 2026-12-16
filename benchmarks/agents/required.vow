@@ -1,0 +1,26 @@
+edition 1
+module Shop.Returns version 1
+key Claim
+type Cents = Int[1..50000]
+
+source Desk = Open(amount: Cents, limit: Cents)
+source Inspector = Passed | Failed
+source Manager = Approve | Refuse
+sink Refunds = Pay(amount: Cents)
+
+process Refund by Claim {
+  state Pending(amount: Cents, limit: Cents) | Review(amount: Cents) | Requested | Declined
+  start Desk.Open(amount, limit) -> Pending(amount, limit)
+  in Pending(amount, limit) {
+    on Inspector.Passed when amount < limit and amount < 20000 -> Requested emit Refunds.Pay(amount)
+      else -> Review(amount)
+    on Inspector.Failed -> Declined
+    expect Inspector.Passed when amount == limit -> Review(amount)
+    expect Inspector.Passed when amount >= 20000 -> Review(amount)
+  }
+  in Review(amount) {
+    on Manager.Approve -> Requested emit Refunds.Pay(amount)
+    on Manager.Refuse -> Declined
+  }
+  otherwise reject OutOfOrder
+}

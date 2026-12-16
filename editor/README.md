@@ -1,6 +1,8 @@
 # Check rules while editing
 
-The optional language server gives you diagnostics, formatting, hover information and completions in an editor that supports the Language Server Protocol (LSP). It sends unsaved text to your local `vow` compiler. It never writes a source file or refreshes a lock.
+You can spot a misspelled type, look up a field or complete an event name while editing a `.vow` file. Install the optional language server if your editor supports the Language Server Protocol (LSP).
+
+The server sends unsaved text to your [local compiler](../docs/install.md). It can suggest formatting changes. It never writes a source file or updates a dependency lock.
 
 ## Connect your editor
 

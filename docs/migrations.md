@@ -1,17 +1,17 @@
 # Change a process safely
 
-Choose the command by the question you need to answer.
+Changing a rule can affect cases already in progress. First [decide which outcomes should change](changes.md). Then compare the versions before converting any records.
 
 | Question | Command |
 | --- | --- |
-| Which old cases would get a different answer? | `diff OLD NEW` |
+| Can an old case get a different answer? | `diff OLD NEW` |
 | Can I translate old records without changing any old decision? | `diff OLD NEW --migration MAP` |
 | How do I convert records in my application? | `emit-migration OLD NEW MAP` |
 | Did the wiring between processes change? | [Compare flows or upgrade a case file](workers.md#change-the-participants-in-a-live-case) |
 
 ## Review a policy change
 
-A desk used to approve two places at once. The new policy permits one. Compare [yesterday's policy](../examples/freight/v1.vow) with [today's](../examples/freight/v2.vow).
+A booking desk used to approve requests for one or two places. The new policy permits only one. Compare [yesterday's policy](../examples/freight/v1.vow) with [today's](../examples/freight/v2.vow).
 
 ```sh
 ./vow diff examples/freight/v1.vow examples/freight/v2.vow
@@ -33,7 +33,8 @@ How to reach this state in the previous version
   Before    Move to Waiting(places=2, cents=1, revision=1) and request Booking.Reserve(places=2, revision=1)
   After     Reject with NotApplicable
 
-Expectation declarations differ. Check the owner's approval.
+Review the changes to expectations with the policy owner.
+  Added Review / Desk.Approve (new version, line 33)
 
 Checked 15 representative inputs including unfinished work.
 ```
@@ -42,7 +43,9 @@ Checked 15 representative inputs including unfinished work.
 
 ## Migrations
 
-A library adds renewals. Yesterday's loans have no renewal count, a reader may already have sent a return, and staff may be waiting for a restocking request. This [mapping](../examples/loans/upgrade.vow) covers all three.
+A **migration** translates saved states, incoming events and pending requests into the new format. The compiler checks the translation before generating a converter. Your application applies it to the records.
+
+A library adds renewals. Existing loans have no renewal count. A reader may already have sent a return, and staff may be waiting for a restocking request. The [loan migration](../examples/loans/upgrade.vow) covers all three.
 
 ```text
 edition 1
@@ -63,6 +66,8 @@ The header names both versions in increasing order. Both files must declare the 
 - Copy every old field to at least one field of the same named type. The new domain must contain the old one. Integer constants must fit the target range. Keys and instants must come from fields of the same named type.
 - Changing a type alias changes the generated Scala API. Supply a migration even when all alternatives can carry over automatically. Changing the library that declares a port requires explicit mappings for its alternatives. Moving a type to a different module changes its identity. Edition 1 cannot convert between distinct named types.
 - Give distinct old alternatives distinct destinations. You can initialize additional fields with a conditional or a calculation. The [packing migration](../examples/packing/upgrade.vow) derives the new route from the old unit count. Calculations must fit for every possible old record. The original fields must still be copied intact. A migration cannot perform external lookups or combine multiple cases.
+
+### Separate record changes from policy changes
 
 A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside protected commitments, expectations and examples when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](preservation.md#checking-a-migration)
 

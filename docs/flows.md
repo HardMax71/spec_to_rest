@@ -1,8 +1,8 @@
 # Coordinate payment and stock
 
-A sale needs two confirmations. Stock may be reserved before payment arrives, or payment may arrive first. Either way, the courier should get exactly one dispatch request after both arrive.
+The [checkout example](handoffs.md) needs two confirmations. The bank may confirm payment before the warehouse reserves stock, or the warehouse may reply first. In either order, the sale should produce exactly one dispatch request once both replies arrive.
 
-A **flow** connects processes. A **case** holds one order's participant states. A **pool** is the set of cases sharing a resource limit.
+A **flow** connects processes. In this example the sale, payment and stock processes each remember their part of one order. Together those records form a **case**. A **pool** is a set of cases that share a resource limit.
 
 ## Check both orders of arrival
 
@@ -205,7 +205,7 @@ A configuration with no accepted successor repeats itself for the purposes of a 
 
 | Code | What to check |
 | --- | --- |
-| `V403` | The analysis ran out of budget. Inspect large input ranges and timestamp comparisons. |
+| `V403` | The analysis could not finish. Check whether the report mentions the work budget, input ranges, time comparisons or a TLC failure. |
 | `V404` | A step violates a constraint or exceeds capacity by itself. |
 | `V405` | An internal message was rejected. Check both ends of the link. |
 | `V406` | An unfinished case has no accepted next step. Replay the history and check the available inputs. |
@@ -213,7 +213,7 @@ A configuration with no accepted successor repeats itself for the purposes of a 
 | `V408` | The command needs complete inputs or has no samples. Use `--all-inputs` for open ports. |
 | `V409` | Two flows differ. Review the external contract and the first differing step. |
 
-An unreachable state is relative to the inputs and completed steps explored. [How flow verification works](flow-checks.md#flows)
+If the report says a state is unreachable, check which inputs and completed steps the search covered. [How flow verification works](flow-checks.md#flows)
 
 ## Run the flow
 

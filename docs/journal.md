@@ -1,13 +1,15 @@
 # Correct a receipt without losing the original
 
-A press has printed seven copies of a twelve-copy order. The operator corrects the **first** report to two copies. How many are left?
+A printer reports seven copies of a twelve-copy order in two batches. The operator then corrects the **first** batch to two copies. How many copies are still due?
+
+The answer depends on the original reports. Keep the order size at twelve for this comparison.
 
 | Reports before correction | Corrected counts | Still due |
 | --- | --- | --- |
 | 4 then 3 | 2 + 3 | 7 |
 | 3 then 4 | 2 + 4 | 6 |
 
-Both jobs had five copies left before the correction. A balance alone loses the distinction. A **journal** keeps each accepted input, the resulting state and its requests. An adjustment adds a new entry that identifies the old one.
+Before the correction both jobs showed five copies left. The balance alone cannot tell you which count to replace. A **journal** keeps each accepted input, the resulting state and its requests. An adjustment adds a new entry that identifies the old one.
 
 ## Replay a recount
 
@@ -17,7 +19,7 @@ Run this in the unpacked bundle. If you [built from source](CONTRIBUTING.md#choo
 ./vow run examples/printing/v2.vow examples/printing/recount.vow
 ```
 
-In [this trace](../examples/printing/recount.vow), the customer also reduces the order, then the press withdraws its second report. The report columns show how many copies each report currently counts toward the order.
+In [this replay](../examples/printing/recount.vow), the printer reports four copies, then three. The customer cuts the order to ten before the correction. Finally, the printer withdraws its second report. The report columns show how many copies each report currently counts toward the order.
 
 | Revision | Accepted input | First report | Second report | Ordered | Left |
 | ---: | --- | ---: | ---: | ---: | ---: |
@@ -52,7 +54,13 @@ Every post has its own ID and an expected revision. The revision is the number o
 @recount at 4 correct @first by Press to 2
 ```
 
-An amendment changes the total while keeping all credits. A correction replaces one credit. A reversal reduces that credit to zero and retires the receipt ID. All three leave the case in the same pending state, preserve any deadline and produce no requests. None can undo work already performed outside the process.
+Choose the operation by what changed.
+
+- **Amend** the total when the customer changes the order. Keep all existing credits.
+- **Correct** a single credit when the reported quantity was wrong.
+- **Reverse** a credit to set it to zero and retire the receipt ID.
+
+All three leave the case in the same pending state, preserve any deadline and produce no requests. None can undo work already performed outside the process.
 
 ## Test an adjustment
 
