@@ -15,30 +15,9 @@ private[vow] object ScalaMigration:
     val priorKey = previous.typeName(key)
     val used = (old.schema.states ++ old.schema.inputs ++ old.schema.requests)
       .flatMap(_.fields.map(_.kind)).toSet
-    val choices = old.schema.domains.collect:
-      case (kind, Domain.Choice(members)) if used(kind) => kind -> members
-    val series = old.schema.domains.collect:
-      case (kind, Domain.Series(members, _, _)) if used(kind) => kind -> members
-    val items = series.toList.sortBy(_._1).flatMap: (kind, members) =>
-      val from       = "Previous." + previous.itemName(kind)
-      val to         = "Current." + names.itemName(kind)
-      val targetType = names.typeName(kind)
-      List(
-        "",
-        s"  private def convert_$targetType(value: Previous.${previous.typeName(kind)}): Option[Current.$targetType] =",
-        s"    def item(entry: $from): $to =",
-        "      entry match"
-      ) ++
-        members.map(m => s"        case $from.$m => $to.$m") ++
-        List(s"    Current.$targetType(value.map(item))")
-    val conversions = choices.toList.sortBy(_._1).flatMap: (kind, members) =>
-      val from = s"Previous.${previous.typeName(kind)}"
-      val to   = s"Current.${names.typeName(kind)}"
-      List(
-        "",
-        s"  private def convert_${names.typeName(kind)}(value: $from): Option[$to] =",
-        "    value match"
-      ) ++ members.map(member => s"      case $from.$member => Some($to.$member)")
+    val fields = new Fields(previous, names, next.schema)
+    val choices = old.schema.orderedDomains.flatMap: (kind, domain) =>
+      if used(kind) then fields.mapping(kind, domain) else None
     val pkg = "vow.generated." + next.module.text
     val declarations = ScalaTarget.declarations(old, "Previous").map(line =>
       if line.isEmpty then line else "  " + line.replace("\n", "\n  ")
@@ -63,44 +42,74 @@ private[vow] object ScalaMigration:
       "",
       s"  def key(value: Previous.$priorKey): Option[Current.${names.typeName(key)}] =",
       s"    if compatible then Current.${names.typeName(key)}(value) else None"
-    ) ++ conversions ++ items ++ method(
-      "state",
-      "State",
-      old.schema.states,
-      mapping.states,
-      names,
-      choices.keySet ++ series.keySet,
-      previous
-    ) ++
-      method(
-        "event",
-        "Event",
-        old.schema.inputs,
-        mapping.inputs,
-        names,
-        choices.keySet ++ series.keySet,
-        previous
-      ) ++
-      method(
-        "request",
-        "Request",
-        old.schema.requests,
-        mapping.requests,
-        names,
-        choices.keySet ++ series.keySet,
-        previous
-      ) ++
+    ) ++ choices.flatMap(definition => List("", definition)) ++
+      method("state", "State", old.schema.states, mapping.states, fields) ++
+      method("event", "Event", old.schema.inputs, mapping.inputs, fields) ++
+      method("request", "Request", old.schema.requests, mapping.requests, fields) ++
       old.journal.toList.flatMap(ScalaJournal.migration(_, names, old.schema.requests.nonEmpty))
     ScalaTarget.Module(name + ".scala", lines.mkString("", "\n", "\n"))
+
+  enum Argument:
+    case Value(expression: String)
+    case Checked(name: String, validation: String)
+
+  def construct(target: String, fields: Vector[Argument]): String =
+    val checks = fields.collect:
+      case Argument.Checked(name, check) => s"  $name <- $check"
+    val arguments = fields.map:
+      case Argument.Value(expression) => expression
+      case Argument.Checked(name, _)  => name
+    val result = FlowNames.construct(target, arguments)
+    if checks.isEmpty then s"Some($result)"
+    else "for\n" + checks.mkString("\n") + s"\nyield $result"
+
+  final class Fields(previous: ScalaTarget.Names, current: ScalaTarget.Names, schema: Schema):
+    def mapping(kind: String, domain: Domain): Option[String] =
+      def choices(from: String, to: String, members: Vector[String]): String =
+        val cases =
+          members.map(member => s"      case Previous.$from.$member => Current.$to.$member")
+        s"  private def migrate$to(value: Previous.$from): Current.$to =\n    value match\n" +
+          cases.mkString("\n")
+      domain match
+        case Domain.Choice(members) =>
+          Some(choices(previous.typeName(kind), current.typeName(kind), members))
+        case Domain.Series(members, _, _) =>
+          Some(choices(previous.itemName(kind), current.itemName(kind), members))
+        case _ => None
+
+    private def copied(field: Field, source: String): String =
+      schema.domains(field.kind) match
+        case Domain.Choice(_)       => s"migrate${current.typeName(field.kind)}($source)"
+        case Domain.Series(_, _, _) => s"$source.map(migrate${current.itemName(field.kind)})"
+        case _                      => source
+
+    private def argument(field: Field, value: String): Argument =
+      schema.domains(field.kind) match
+        case Domain.Choice(_) => Argument.Value(value)
+        case _ =>
+          val name = "next" + field.name.capitalize
+          Argument.Checked(name, s"Current.${current.typeName(field.kind)}($value)")
+
+    def copyField(field: Field): Argument =
+      argument(field, copied(field, "saved." + ScalaTarget.fieldName(field)))
+
+    def project(source: Shape, target: Construct): Vector[Argument] =
+      val slots = source.fields.map(field => "saved." + ScalaTarget.fieldName(field))
+      target.shape.fields.zip(target.args).map: (field, expression) =>
+        def render(value: Atom): String = value match
+          case Atom.Slot(index) => copied(field, slots(index))
+          case Atom.Select(test, yes, no) =>
+            val condition = previous.condition(test, slots, "Previous.")
+            s"if $condition then ${render(yes)} else ${render(no)}"
+          case _ => current.expression(value, slots, "Current.")
+        argument(field, render(expression))
 
   private def method(
       name: String,
       group: String,
       sources: List[Shape],
       table: Map[Shape, Construct],
-      names: ScalaTarget.Names,
-      choices: Set[String],
-      previous: ScalaTarget.Names
+      fields: Fields
   ): List[String] =
     if sources.isEmpty then Nil
     else
@@ -114,23 +123,5 @@ private[vow] object ScalaMigration:
         val old     = s"Previous.$group.${ScalaTarget.tag(source)}"
         val current = s"Current.$group.${ScalaTarget.tag(dest.shape)}"
         val pattern = if source.fields.isEmpty then old else s"saved: $old"
-        val branch  = s"      case $pattern =>"
-        if dest.args.isEmpty then List(branch, s"        Some($current)")
-        else
-          val bindings =
-            dest.shape.fields.zip(dest.args).zipWithIndex.map { case ((field, arg), i) =>
-              val kind  = names.typeName(field.kind)
-              val slots = source.fields.map(f => "saved." + ScalaTarget.fieldName(f))
-              def translate(value: Atom): String = value match
-                case Atom.Slot(index) =>
-                  val raw = s"saved.${ScalaTarget.fieldName(source.fields(index))}"
-                  if choices(field.kind) then s"convert_$kind($raw)" else s"Current.$kind($raw)"
-                case Atom.Number(n)         => s"Current.$kind($n)"
-                case Atom.Member(_, member) => s"Option(Current.$kind.$member)"
-                case Atom.Select(test, yes, no) =>
-                  s"(if ${previous.condition(test, slots, "Previous.")} then ${translate(yes)} else ${translate(no)})"
-                case _ => s"Current.$kind(${names.expression(value, slots, "Current.")})"
-              s"          v$i <- ${translate(arg)}"
-            }
-          val args = dest.args.indices.map(i => s"v$i").mkString(", ")
-          List(branch, "        for") ++ bindings :+ s"        yield $current($args)"
+        val result  = construct(current, fields.project(source, dest))
+        List(s"      case $pattern =>", FlowNames.indent(result, 8))

@@ -20,16 +20,18 @@ private[vow] object DecisionProof:
   private def test(t: Source.Test): String =
     s"(${operand(t.left)}, ${quote(t.op.text)}, ${operand(t.right)})"
 
-  private def pattern(p: Source.Pattern, binding: Boolean): String =
-    val fields = p.entries.map: (field, value) =>
-      val body = p.expressions.get(field.text) match
-        case Some(Source.Expression.Calculate(a, op, b)) =>
+  private def pattern(p: Source.Pattern[Name | Source.Expression]): String =
+    val fields = p.entries.map: entry =>
+      val field = entry.field
+      val body = entry.value match
+        case Source.Expression.Calculate(a, op, b) =>
           s"Some (Arithmetic ${operand(a)} ${quote(op.text)} ${operand(b)})"
-        case Some(Source.Expression.Select(t, a, b)) =>
+        case Source.Expression.Select(t, a, b) =>
           s"Some (Conditional ${test(t)} ${operand(a)} ${operand(b)})"
-        case None if field.at == value.at => "None"
-        case None if binding              => s"Some ${quote(value.text)}"
-        case None                         => s"Some (Value ${operand(value)})"
+        case Source.Expression.Value(value) =>
+          if field.at == value.at then "None" else s"Some (Value ${operand(value)})"
+        case alias: Name =>
+          if field.at == alias.at then "None" else s"Some ${quote(alias.text)}"
       s"(${quote(field.text)}, $body)"
     s"(${quote(p.name.text)}, ${list(fields)})"
 
@@ -37,12 +39,12 @@ private[vow] object DecisionProof:
     a match
       case Source.Action.Reject(reason) => s"(Deny ${quote(reason.text)})"
       case Source.Action.Move(state, requests) =>
-        s"(Move ${pattern(state, false)} ${list(requests.map(pattern(_, false)))})"
+        s"(Move ${pattern(state)} ${list(requests.map(pattern(_)))})"
 
   private def statement(h: Source.Handler): String =
     val other  = h.alternative.fold("None")(a => s"(Some ${action(a)})")
     val guards = list(h.tests.map(test))
-    s"Rule ${flag(h.expectation)} ${pattern(h.input, true)} $guards ${action(h.result)} $other"
+    s"Rule ${flag(h.expectation)} ${pattern(h.input)} $guards ${action(h.result)} $other"
 
   private def words(names: List[Name]): String =
     list(names.map(n => quote(n.text)))
@@ -51,24 +53,27 @@ private[vow] object DecisionProof:
     def optional(n: Option[Name]): String =
       n.fold("None")(id => s"(Some ${quote(id.text)})")
     val mismatch = optional(Option.when(d.mismatch.at != fallback.at)(d.mismatch))
-    val checks   = list(d.required.map(test))
-    val cases = d.dispatch match
-      case Some(m) =>
-        val arms = list(m.answers.map((labels, a) => s"(${words(labels)}, ${action(a)})"))
-        val kind = types(m.answers.head._1.head.at)
+    val checks   = list(d.requirement.toList.flatMap(_.tests).map(test))
+    val refusal  = optional(d.requirement.map(_.refusal))
+    val cases = d.answers match
+      case m: Source.Answers.Dispatch =>
+        val arms       = list(m.answers.map(arm => s"(${words(arm.labels)}, ${action(arm.result)})"))
+        val firstLabel = m.answers.head.labels.head
+        val kind       = types(firstLabel.at)
         s"Cases ${quote(m.subject.text)} ${words(m.args)} ${quote(kind)} $arms"
-      case None => d.branches match
-          case (_, Nil, a) :: Nil => s"Direct ${action(a)}"
-          case rows =>
-            val arms  = list(rows.map((_, gs, a) => s"(${list(gs.map(test))}, ${action(a)})"))
-            val other = d.other.fold("None")((_, a) => s"(Some ${action(a)})")
-            s"Conditions $arms $other"
-    s"Group ${pattern(d.input, true)} ${words(d.matching)} $mismatch $checks ${optional(d.refusal)} ($cases)"
+      case Source.Answers.Direct(answer) => s"Direct ${action(answer.result)}"
+      case Source.Answers.Guarded(rows, otherwise) =>
+        val arms  = list(rows.map(row => s"(${list(row.tests.map(test))}, ${action(row.result)})"))
+        val other = otherwise.fold("None")(answer => s"(Some ${action(answer.result)})")
+        s"Conditions $arms $other"
+    s"Group ${pattern(d.input)} ${words(d.matching)} $mismatch $checks $refusal ($cases)"
 
   private def policyBody(tree: Source.ChoiceTree): String =
-    val arms = list(tree.arms.map: (labels, result) =>
-      val answer = result.fold(n => "Yield " + quote(n.text), policyBody)
-      s"(${words(labels)}, $answer)"
+    val arms = list(tree.arms.map: arm =>
+      val answer = arm.result match
+        case value: Name              => "Yield " + quote(value.text)
+        case child: Source.ChoiceTree => policyBody(child)
+      s"(${words(arm.labels)}, $answer)"
     )
     s"Switch ${quote(tree.subject.text)} $arms"
 
@@ -83,10 +88,31 @@ private[vow] object DecisionProof:
     list(file.policies.zip(plan.policies).map: (source, policy) =>
       val parameters = source.params.zip(policy.parameters).map: (param, field) =>
         val binding = ScalaTarget.binding(field.name)
-        s"(${quote(field.name)}, ${quote(param._2.text)}, ${quote(binding)}, ${quote(names.typeName(field.kind))})"
+        s"(${quote(field.name)}, ${quote(param.kind.text)}, ${quote(binding)}, ${quote(names.typeName(field.kind))})"
       val result = quote(names.typeName(policy.output))
       s"(${quote(policy.name)}, ${list(parameters)}, ${quote(source.output.text)}, $result, ${policyBody(source.body)}, ${flag(used(policy.name))})"
     )
+
+  private def expectations(base: String, plan: Plan): Option[ScalaTarget.Module] =
+    val count = plan.rules.count(_.expectation)
+    Option.when(count > 0):
+      val theory = base + "_Expectations"
+      val source = raw"""theory $theory
+        |  imports Expectations $base
+        |begin
+        |
+        |lemma claim_count: "length (filter is_claim rules) = $count"
+        |  by code_simp
+        |
+        |theorem inline_claims: "checked_claims rules (snd (snd parsed))"
+        |  by code_simp
+        |
+        |lemmas expected_action = expectations_sound[OF inline_claims]
+        |lemmas expected_selection = selected_expectation[OF _ inline_claims]
+        |
+        |end
+        |""".stripMargin
+      ScalaTarget.Module(theory + ".thy", source)
 
   def apply(
       plan: Plan,
@@ -116,11 +142,13 @@ private[vow] object DecisionProof:
     val blocks = input.blocks.map: block =>
       val ordinary = block.handlers.map(h => h.input.name.at -> statement(h))
       val groups   = block.decisions.map(d => d.input.name.at -> group(d, input.fallback, types))
-      val rules    = (ordinary ++ groups).sortBy((at, _) => (at.line, at.column)).map(_._2)
-      val states   = list((block.state :: block.peers).map(pattern(_, true)))
+      val rules = (ordinary ++ groups).sortBy((at, _) => (at.line, at.column)).map((_, statement) =>
+        statement
+      )
+      val states = list((block.state :: block.peers).map(pattern))
       s"($states, ${list(rules)})"
     val fixed =
-      list(input.fixed.map((field, kind) => s"(${quote(field.text)}, ${quote(kind.text)})"))
+      list(input.fixed.map(field => s"(${quote(field.name.text)}, ${quote(field.kind.text)})"))
     val theory   = "Vow_" + name
     val snapshot = ScalaTarget.Module(theory + ".vowsrc", text)
     val source = raw"""theory $theory
@@ -141,10 +169,23 @@ private[vow] object DecisionProof:
       |  "parsed = (${statement(input.start)},
       |    ${blocks.mkString("[", ",\n     ", "]")}, ${quote(input.fallback.text)})"
       |
+      |definition rules :: "handler list" where "rules = resolve_rules states events sinks parsed"
+      |
       |external_file "${snapshot.filename}"
       |local_setup \<open>read_process "${snapshot.filename}"\<close>
       |external_file "${module.filename}"
       |local_setup \<open>read_decision "${module.filename}"\<close>
+      |
+      |theorem source_schema:
+      |  "state_declaration fixed_fields states state_words \<and>
+      |   channel_declaration imported_names events event_words \<and>
+      |   channel_declaration imported_names sinks request_words"
+      |  by (unfold state_words_def event_words_def request_words_def imported_names_def, code_simp)
+      |
+      |theorem public_schema:
+      |  "constructors ''State'' states @ constructors ''Event'' events @
+      |   constructors ''Request'' sinks = emitted_schema"
+      |  by (unfold emitted_schema_def, code_simp)
       |
       |theorem policy_translation:
       |  "concat (map declaration_tokens policies) = policy_words \<and>
@@ -152,8 +193,14 @@ private[vow] object DecisionProof:
       |   concat (map (\<lambda>(x,t). [''fixed'', x, '':'', t]) fixed_fields) = fixed_words"
       |  by (unfold policy_words_def emitted_policies_def fixed_words_def, code_simp)
       |
+      |lemma source_tokens: "program_tokens parsed = source_words"
+      |  by (unfold source_words_def, code_simp)
+      |
+      |lemma emitted_method: "render_decision (lower rules) (snd (snd parsed)) = emitted"
+      |  by (unfold rules_def emitted_def, code_simp)
+      |
       |theorem certified: "source_correct source_words states events sinks emitted"
-      |  by (rule translation[where p=parsed], unfold source_words_def emitted_def, code_simp, code_simp)
+      |  by (rule translation[OF source_tokens emitted_method[unfolded rules_def]])
       |
       |end
       |""".stripMargin
@@ -162,4 +209,4 @@ private[vow] object DecisionProof:
       ScalaTarget.Module(theory + ".thy", source),
       NativeDispatch.assembly(plan, name),
       NativeDispatch.certificate(name, plan)
-    )
+    ) ++ expectations(theory, plan)

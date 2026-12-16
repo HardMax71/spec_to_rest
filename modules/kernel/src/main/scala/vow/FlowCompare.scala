@@ -3,6 +3,7 @@ package vow
 import vow.Explore.Report
 import vow.Flow.Message
 import vow.Flow.State
+import vow.InputDomain.Refinement
 
 import scala.collection.mutable
 import scala.util.boundary
@@ -10,11 +11,12 @@ import scala.util.boundary
 private[vow] object FlowCompare:
   final private case class Answer(state: State, observed: String, cost: Int)
 
+  final case class Comparison(report: Report, relation: Relation)
   final case class Pair(before: State, after: State, history: List[Message])
   final case class Relation(previous: Flow, current: Flow, rows: Vector[Pair], complete: Boolean)
 
   def apply(oldFlow: Flow, newFlow: Flow, budget: Int, all: Boolean): Report =
-    migration(oldFlow, newFlow, budget, all, reconcile = false).fold(identity, _._1)
+    migration(oldFlow, newFlow, budget, all, reconcile = false).fold(identity, _.report)
 
   def migration(
       oldFlow: Flow,
@@ -22,7 +24,7 @@ private[vow] object FlowCompare:
       budget: Int,
       all: Boolean,
       reconcile: Boolean
-  ): Either[Report, (Report, Relation)] = boundary:
+  ): Either[Report, Comparison] = boundary:
     def stop(error: Report): Nothing =
       boundary.break(Left(error))
 
@@ -43,13 +45,13 @@ private[vow] object FlowCompare:
         stop(Report(1, (s"V409 $label changed." :: (removed ++ added)).mkString("\n")))
     identical(oldFlow.contracts, newFlow.contracts, "Public contract or protected participant")
     def inlets(flow: Flow): Set[String] =
-      flow.open.map((id, shape) => id + "." + shape.name)
+      flow.open.map(_.label)
     identical(inlets(oldFlow), inlets(newFlow), "Open inputs")
     val domain = new InputDomain(List(oldFlow, newFlow))
     def run(
         clock: Option[Timeline],
         remainingBudget: Int
-    ): Either[Report, ((Report, Relation), Int, Boolean)] =
+    ): Either[Report, Refinement[Comparison]] =
       val (prior, candidate) = if open then
         (
           domain.expand(oldFlow, remainingBudget, clock).fold(stop, identity),
@@ -69,7 +71,8 @@ private[vow] object FlowCompare:
       def visit(limit: Int): Int =
         if pending.isEmpty then limit
         else
-          val pair = pending.dequeue()
+          val pair                            = pending.dequeue()
+          val (previousState, candidateState) = pair
           val rest = inputs.foldLeft(limit): (remaining, input) =>
             def witness: String =
               (input :: paths(pair)).reverse.zipWithIndex.map((event, i) => s"  ${i + 1}. $event").mkString(
@@ -90,8 +93,8 @@ private[vow] object FlowCompare:
                   val result =
                     (status :: (work.map("request " + _) ++ kept.map("keep " + _))).mkString(", ")
                   Answer(step.state, result, step.cost)
-            val before = advance(prior, pair._1, left(input), "Before")
-            val after  = advance(candidate, pair._2, right(input), "After")
+            val before = advance(prior, previousState, left(input), "Before")
+            val after  = advance(candidate, candidateState, right(input), "After")
             if before.observed != after.observed then
               stop(Report(
                 1,
@@ -114,5 +117,7 @@ private[vow] object FlowCompare:
         0,
         s"PASS  ${prior.name.text}\n\nThe two flows give the same observable results.\nCompared ${paths.size} reachable pairs of states across ${inputs.size} inputs.\n${prior.inputScope}"
       )
-      Right(((answer, relation), leftOver, clock.forall(_.coversPairs(paths.keys))))
+      if clock.forall(_.coversPairs(paths.keys)) then
+        Right(Refinement.Complete(Comparison(answer, relation)))
+      else Right(Refinement.Retry(leftOver))
     domain.refine(budget)(run)

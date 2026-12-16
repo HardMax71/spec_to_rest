@@ -22,8 +22,9 @@ class TargetTest extends CatsEffectSuite:
     // This test also compiles and links the generated applications on cold CI runners.
     12.minutes
 
-  private val resources      = Path.of("modules/driver/src/test/resources")
-  private val nativeCompiler = sys.props.get("vow.native")
+  private val resources        = Path.of("modules/driver/src/test/resources")
+  private val routing          = resources.resolve("routing/flow.vow").toString
+  private val packagedCompiler = sys.props.get("vow.package")
 
   private def library(cls: Class[?]): String =
     Path.of(cls.getProtectionDomain.getCodeSource.getLocation.toURI).toString
@@ -79,7 +80,7 @@ class TargetTest extends CatsEffectSuite:
       inputs: List[String],
       folder: Path,
       mappings: List[Path] = Nil,
-      sources: List[Path] = Nil
+      sources: List[Fixture] = Nil
   ): List[Fixture] =
     val upgrades = mappings.map: path =>
       val spec = Parser.migration(Files.readString(path)).fold(
@@ -92,25 +93,30 @@ class TargetTest extends CatsEffectSuite:
     assertEquals(byVersion.size, upgrades.size, "Duplicate migration")
     val raw = inputs.zipWithIndex.map: (input, index) =>
       Files.writeString(folder.resolve(s"$index.vow"), input)
-    val cases = (raw ++ sources).map: file =>
+    val localFixtures = raw.map: file =>
       val checked = Workspace.open(file.toString).checked(Verify.DefaultBudget)
         .fold(response => fail(response.ascii), identity)
-      assert(checked.proved, checked.unresolved)
-      nativeCompiler.foreach: vow =>
-        val _ = run(List(vow, "check", file.toString), standalone = true)
-        if checked.runs.nonEmpty || checked.journals.nonEmpty then
-          val result = run(List(vow, "run", file.toString), standalone = true)
-          (checked.runs.map(_.label) ++ checked.journals.map(_.label)).foreach(label =>
-            assert(result.contains(label), result)
-          )
       Fixture(file, checked)
+    val cases = localFixtures ++ sources
+    cases.foreach: fixture =>
+      val file    = fixture.file
+      val checked = fixture.checked
+      assert(checked.proved, checked.unresolved)
+      packagedCompiler.foreach: vow =>
+        val _ = run(List(vow, "check", file.toString), standalone = true)
+        if checked.replays.examples.nonEmpty || checked.replays.journals.nonEmpty then
+          val result = run(List(vow, "run", file.toString), standalone = true)
+          (checked.replays.examples.map(_.label) ++ checked.replays.journals.map(_.label)).foreach(
+            label =>
+              assert(result.contains(label), result)
+          )
 
-    val result = cases.groupBy(_.identity).toList.sortBy(_._1).map: (key, versions) =>
+    val result = cases.groupBy(_.identity).toList.sortBy((key, _) => key).map: (key, versions) =>
       val ordered = versions.sortBy(_.version)
       assertEquals(ordered.map(_.version).distinct.size, ordered.size, s"Duplicate version of $key")
       ordered.tail.foldLeft(ordered.head) { (before, after) =>
         val mapping = byVersion.remove((key, before.version.toString, after.version.toString))
-        nativeCompiler.foreach: vow =>
+        packagedCompiler.foreach: vow =>
           val options = mapping.toList.flatMap((file, _) => List("--migration", file.toString))
           val _ = run(
             List(vow, "diff", before.file.toString, after.file.toString) ++ options,
@@ -136,13 +142,13 @@ class TargetTest extends CatsEffectSuite:
     val targets = List(build -> decision) ++ fixture.upgrade.toList.map: upgrade =>
       List("emit-migration", upgrade.previous.toString, input, upgrade.file.toString) -> upgrade.generated
     targets.flatMap: (command, generated) =>
-      nativeCompiler.foreach: vow =>
+      packagedCompiler.foreach: vow =>
         val _ = run((vow :: command) ++ List("--out", output.toString), standalone = true)
       generated.files.map: module =>
         List("java.", "javax.", "scala.jdk.", ".read(", "def from(").foreach: forbidden =>
           assert(!module.source.contains(forbidden), s"${module.filename} contains $forbidden")
         val file = output.resolve(module.filename)
-        if nativeCompiler.isDefined then assertEquals(Files.readString(file), module.source)
+        if packagedCompiler.isDefined then assertEquals(Files.readString(file), module.source)
         else
           val _ = Files.writeString(file, module.source)
         file.toString
@@ -171,38 +177,31 @@ class TargetTest extends CatsEffectSuite:
     val classpath = folder.toString + File.pathSeparator + libraries
     run(List(java, "-cp", classpath, main), expectFailure = expectFailure)
 
-  private def linkSelector(test: Path): List[String] =
+  final private case class Selector(binding: String, check: String, obj: String)
+
+  private def linkSelector(test: Path, index: Int): Selector =
     val name     = test.getFileName.toString.stripSuffix("Checks.scala")
     val assembly = test.resolveSibling(name + ".S")
     val symbol = Files.readString(assembly).linesIterator.collectFirst:
       case s"#define SELECT vow_$id" => "vow_" + id
     .getOrElse(fail(s"Missing selector symbol in $assembly"))
-    val binding = name + "Selector"
-    val caller = s"""
-      |import scala.scalanative.unsafe.*
-      |
-      |@extern object $binding:
-      |  @name("$symbol")
-      |  def choose(bits: Ptr[Byte]): Int = extern
-      |""".stripMargin
-    val probe =
-      s"""    import scala.scalanative.unsafe.*
-         |    val selected = D.decideWith(previous, input)(bits => $binding.choose(bits.at(0)))
-      |    if !selected.contains(expected) then sys.error(s"Native selector $symbol returned $$selected for $$previous / $$input")
-      |""".stripMargin
-    val line     = "    val actual = D.decide(previous, input)"
-    val original = Files.readString(test)
-    assert(original.contains(line))
-    val _   = Files.writeString(test, original.replace(line, probe + line) + caller)
+    val namespace = Files.readString(test).linesIterator.collectFirst:
+      case s"package $path" => path
+    .getOrElse(fail(s"Missing package in $test"))
+    val binding = s"""  @name("$symbol")
+      |  def select$index(bits: Ptr[Byte]): Int = extern""".stripMargin
+    val check = s"""    $namespace.${name}Checks.verifyWith: (previous, input) =>
+      |      $namespace.$name.decideWith(previous, input)(bits => Selectors.select$index(bits.at(0)))
+      |        .getOrElse(sys.error(s"Native selector $symbol failed for $$previous / $$input"))""".stripMargin
     val obj = test.resolveSibling(name + ".o").toString
     val _   = run(List("clang", "-c", assembly.toString, "-o", obj))
-    List("--native-linking", obj)
+    Selector(binding, check, obj)
 
   private def checkCallers(files: List[String], folder: Path): Unit =
     val expected = Files.readString(resources.resolve("TestApps.expected")).trim
     compile(files, folder)
     assertEquals(onJvm(folder, "TestApps"), expected)
-    nativeCompiler.foreach: _ =>
+    packagedCompiler.foreach: _ =>
       val exe = folder.resolve("test-apps").toString
       val options = List(
         "scala-cli",
@@ -217,13 +216,26 @@ class TargetTest extends CatsEffectSuite:
         "--jvm",
         "system",
         "--main-class",
-        "TestApps",
+        "NativeApps",
         "-o",
         exe
       )
-      val linking =
-        files.filter(_.endsWith("DecisionChecks.scala")).flatMap(f => linkSelector(Path.of(f)))
-      val _ = run(options ++ warnings ++ linking ++ files)
+      val selectors = files.filter(_.endsWith("DecisionChecks.scala")).zipWithIndex.map:
+        (file, index) => linkSelector(Path.of(file), index)
+      assert(selectors.nonEmpty)
+      val source = s"""import scala.scalanative.unsafe.*
+         |
+         |@extern object Selectors:
+         |${selectors.map(_.binding).mkString("\n")}
+         |
+         |object NativeApps:
+         |  def main(args: Array[String]): Unit =
+         |    TestApps.main(args)
+         |${selectors.map(_.check).mkString("\n")}
+         |""".stripMargin
+      val main    = Files.writeString(folder.resolve("NativeApps.scala"), source)
+      val linking = selectors.flatMap(selector => List("--native-linking", selector.obj))
+      val _       = run(options ++ warnings ++ linking ++ files :+ main.toString)
       assertEquals(run(List(exe), standalone = true), expected)
 
   private def checkCorruption(
@@ -254,6 +266,31 @@ class TargetTest extends CatsEffectSuite:
       val failure = onJvm(folder, s"vow.generated.$module.$process$suite", expectFailure = true)
       expected.foreach(part => assert(failure.contains(part), failure))
       assert(!failure.contains("|  |"), failure)
+
+  test("the generated suite detects a host adapter that drops outgoing work"):
+    Samples.scratch.use: folder =>
+      val input = resources.resolve("ordered.vow")
+      Main.execute(List("build", input.toString, "--out", folder.toString)).flatMap: result =>
+        IO.blocking:
+          assertEquals(result.status, 0, result)
+          val adapter = """import vow.generated.Test.Order.PairDecision as D
+            |import vow.generated.Test.Order.PairDecisionChecks
+            |
+            |object Adapter:
+            |  def main(args: Array[String]): Unit =
+            |    PairDecisionChecks.verifyWith: (previous, input) =>
+            |      D.decide(previous, input) match
+            |        case D.Decision.Commit(next, _) => D.Decision.Commit(next, Nil)
+            |        case rejected => rejected
+            |""".stripMargin
+          val main = Files.writeString(folder.resolve("Adapter.scala"), adapter)
+          val files =
+            List("PairDecision.scala", "PairDecisionChecks.scala").map(folder.resolve(_).toString)
+          compile(main.toString :: files, folder)
+          val failure = onJvm(folder, "Adapter", expectFailure = true)
+          assert(failure.contains("Command_Finish"), failure)
+          assert(failure.contains("expected Commit(Closed,List(Log_Entry("), failure)
+          assert(failure.contains("got Commit(Closed,List())"), failure)
 
   test("the emitted checks reject a compiled module with two requests reversed"):
     Samples.scratch.use: folder =>
@@ -308,7 +345,10 @@ class TargetTest extends CatsEffectSuite:
             "Print.Jobs",
             "PrintRun",
             "Recount step 6",
-            _.replace("left.toLong + prior - amount", "left.toLong + prior - amount + 1"),
+            _.replace(
+              "current.remaining.toLong + prior - amount",
+              "current.remaining.toLong + prior - amount + 1"
+            ),
             List("Recount step 6", "expected Commit", "got Commit")
           )
 
@@ -450,15 +490,16 @@ class TargetTest extends CatsEffectSuite:
 
   private def flowUpgrades(folder: Path): IO[List[String]] =
     List(
-      "checkout/shop"     -> "checkout/record",
-      "checkout/payments" -> "checkout/payments",
-      "studio/batch"      -> "studio/batch",
-      "appointments/room" -> "appointments/room"
+      "examples/checkout/shop.vow"     -> "examples/checkout/record.vow",
+      "examples/checkout/payments.vow" -> "examples/checkout/payments.vow",
+      "examples/studio/batch.vow"      -> "examples/studio/batch.vow",
+      "examples/appointments/room.vow" -> "examples/appointments/room.vow",
+      routing                          -> routing
     ).flatTraverse: (a, b) =>
       Main.execute(List(
         "emit-migration",
-        s"examples/$a.vow",
-        s"examples/$b.vow",
+        a,
+        b,
         "--out",
         folder.toString
       )).map: result =>
@@ -468,21 +509,21 @@ class TargetTest extends CatsEffectSuite:
   private def flows(folder: Path): IO[List[String]] =
     flowUpgrades(folder).flatMap: migrations =>
       List(
-        "archive/history",
-        "receiving/stock",
-        "appointments/room",
-        "checkout/payments",
-        "checkout/record",
-        "checkout/instalments",
-        "startups/agents/release",
-        "startups/robotics/warehouse",
-        "studio/batch"
+        "examples/archive/history.vow",
+        "examples/receiving/stock.vow",
+        "examples/appointments/room.vow",
+        "examples/checkout/payments.vow",
+        "examples/checkout/record.vow",
+        "examples/checkout/instalments.vow",
+        "examples/startups/agents/release.vow",
+        "examples/startups/robotics/warehouse.vow",
+        "examples/studio/batch.vow",
+        routing
       )
         .flatTraverse: path =>
-          Main.execute(List("build", s"examples/$path.vow", "--out", folder.toString)).map:
-            result =>
-              assertEquals(result.status, 0, result)
-              result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
+          Main.execute(List("build", path, "--out", folder.toString)).map: result =>
+            assertEquals(result.status, 0, result)
+            result.text.linesIterator.map(_.stripPrefix("BUILT ")).toList
         .map(_ ++ migrations)
 
   test("compile checked decisions and run the test applications"):
@@ -499,9 +540,16 @@ class TargetTest extends CatsEffectSuite:
           )
           val specs      = sources.getOrElse(Parser.Kind.Process, Nil)
           val migrations = sources.getOrElse(Parser.Kind.Migration, Nil)
-          val fixtures   = latest(corpus, folder, migrations, specs)
-          val files      = fixtures.flatMap(generate(_, folder, selector = true))
-          generated.foreach: file =>
-            Files.readString(Path.of(file)).linesIterator.zipWithIndex.foreach: (line, index) =>
-              assert(line.length <= 100, s"$file:${index + 1} exceeds 100 columns: $line")
-          checkCallers(testApps(folder, demos, fixtures) ++ files ++ generated, folder)
+          (demos, migrations, specs)
+        .flatMap: (demos, migrations, specs) =>
+          specs.traverse: file =>
+            IO.blocking(Workspace.open(file.toString)).flatMap(_.verify(Verify.DefaultBudget).value)
+              .map(_.fold(error => fail(error.ascii), program => Fixture(file, program.checked)))
+          .flatMap: checked =>
+            IO.blocking:
+              val fixtures = latest(corpus, folder, migrations, checked)
+              val files    = fixtures.flatMap(generate(_, folder, selector = true))
+              generated.foreach: file =>
+                Files.readString(Path.of(file)).linesIterator.zipWithIndex.foreach: (line, index) =>
+                  assert(line.length <= 100, s"$file:${index + 1} exceeds 100 columns: $line")
+              checkCallers(testApps(folder, demos, fixtures) ++ files ++ generated, folder)

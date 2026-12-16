@@ -110,12 +110,12 @@ class JournalTest extends CatsEffectSuite:
         protected def receive(
             previous: Option[Int],
             event: Int
-        ): Either[String, (Int, List[Nothing])] =
-          Right((event, Nil))
-        protected def balance(state: Int): Option[(Int, Int)] =
-          Some(10 -> state)
-        protected def revise(state: Int, total: Int, left: Int): Option[Int] =
-          Some(left)
+        ): Either[String, JournalRules.Delivery[Int, Nothing]] =
+          Right(JournalRules.Delivery(event, Nil))
+        protected def balance(state: Int): Option[JournalRules.Balance] =
+          Some(JournalRules.Balance(10, state))
+        protected def revise(state: Int, updated: JournalRules.Balance): Option[Int] =
+          Some(updated.remaining)
       val book = journal.restore(List(
         journal.event(1, 0, 10),
         journal.event(2, 1, 8),
@@ -133,7 +133,7 @@ class JournalTest extends CatsEffectSuite:
       val over    = Scenario.run(checked, Some(history), 2)
       assert(over.left.exists(_.exists(_.code == "V207")), over)
       val defaults = checked.plan.schema.routes.count(r => !checked.plan.activeRoutes(r))
-      val total    = checked.examined + defaults + checked.journals.map(_.readings.size).sum
+      val total    = checked.examined + defaults + checked.replays.journals.map(_.readings.size).sum
       val output   = ScalaTarget.build(checked, total - 1)
       assert(output.left.exists(_.exists(p =>
         p.code == "V206" && p.message.contains(s"$total inputs")

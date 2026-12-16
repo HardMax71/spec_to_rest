@@ -30,7 +30,20 @@ private[driver] object CaseLog:
   def invalid(why: String): Response =
     Response(1, "V410 " + why)
 
-  private def parse(line: String): Result[(Command, Long)] =
+  final case class Applied(log: CaseLog, result: String):
+    def agreesWith(candidate: Applied): Boolean =
+      result == candidate.result && log.revision == candidate.log.revision &&
+        log.flow.finished(log.state) == candidate.log.flow.finished(candidate.log.state) &&
+        log.flow.evidence(log.state, log.labels) ==
+        candidate.log.flow.evidence(candidate.log.state, candidate.log.labels)
+
+  final private case class Entry(command: Command, now: Long):
+    def replay(log: CaseLog): Result[Applied] =
+      log.perform(command, now)
+
+  final private case class Replay(original: CaseLog, candidate: CaseLog)
+
+  private def parse(line: String): Result[Entry] =
     def number(token: String): Result[Long] =
       token.toLongOption.filter(_ >= 0).toRight(invalid("Invalid saved number."))
     def stamped(text: String): Result[Command] =
@@ -41,7 +54,7 @@ private[driver] object CaseLog:
           (number(due), number(token)).mapN((d, n) => Command.Defer(work, d, Some(n)))
         case _ => Left(invalid("Invalid saved lease operation."))
     line.split(" ", 3).toList match
-      case List("at", time, cmd) => (stamped(cmd), number(time)).tupled
+      case List("at", time, cmd) => (stamped(cmd), number(time)).mapN(Entry.apply)
       case _ =>
         val command: Result[Command] = line.split(" ", 4).toList match
           case List("post", id, at, event)      => number(at).map(Command.Post(id, _, event))
@@ -50,7 +63,7 @@ private[driver] object CaseLog:
           case List("ack", work)                => Right(Command.Ack(work, None))
           case List("defer", work, due)         => number(due).map(Command.Defer(work, _, None))
           case _                                => Left(invalid("Unknown case log entry."))
-        command.map(_ -> Long.MaxValue)
+        command.map(Entry(_, Long.MaxValue))
 
   def upgrade(original: CaseLog, target: FlowFile): Result[CaseLog] =
     val prior   = original.file.flow
@@ -60,33 +73,24 @@ private[driver] object CaseLog:
     else
       def empty(file: FlowFile): CaseLog =
         new CaseLog(file, file.flow.keys, original.budget)
-      val start: Result[(CaseLog, CaseLog)] = Right(empty(original.file) -> empty(target))
-      original.entries.zipWithIndex.foldLeft(start): (pair, entry) =>
-        val (line, index) = entry
+      val start = Replay(empty(original.file), empty(target))
+      original.entries.zipWithIndex.foldLeftM(start): (logs, item) =>
+        val (line, index) = item
         for
-          books   <- pair
-          command <- parse(line)
-          a       <- books._1.perform(command._1, command._2)
-          b <- books._2.perform(command._1, command._2).leftMap(error =>
-                 error.copy(text = s"Entry ${index + 1} failed. ${error.text}")
-               )
-          (before, oldResult) = a
-          (after, newResult)  = b
+          entry  <- parse(line)
+          before <- entry.replay(logs.original)
+          after <- entry.replay(logs.candidate).leftMap(error =>
+                     error.copy(text = s"Entry ${index + 1} failed. ${error.text}")
+                   )
           _ <- Either.cond(
-                 oldResult == newResult && before.revision == after.revision &&
-                   prior.finished(before.state) == current.finished(after.state) &&
-                   prior.evidence(before.state, before.labels) == current.evidence(
-                     after.state,
-                     after.labels
-                   ) &&
-                   after.entries.lastOption.contains(line),
+                 before.agreesWith(after) && after.log.entries.lastOption.contains(line),
                  (),
                  invalid(
                    s"Entry ${index + 1} changes the result, pending work or protected evidence."
                  )
                )
-        yield before -> after
-      .map(_._2)
+        yield Replay(before.log, after.log)
+      .map(_.candidate)
 
   def restore(file: FlowFile, saved: Option[String], budget: Int): Result[CaseLog] =
     val fresh = new CaseLog(file, labels = file.flow.keys, budget = budget)
@@ -101,12 +105,8 @@ private[driver] object CaseLog:
         else if lines.tail.size > budget then
           Left(Response(3, "V403 Case log exceeds --budget."))
         else
-          lines.tail.foldLeft[Result[CaseLog]](Right(fresh)): (acc, line) =>
-            for
-              log     <- acc
-              command <- parse(line)
-              updated <- log.perform(command._1, command._2)
-            yield updated._1
+          lines.tail.foldLeftM(fresh): (log, line) =>
+            parse(line).flatMap(_.replay(log)).map(_.log)
           .flatMap(log =>
             Either.cond(
               log.serialize == value,
@@ -128,6 +128,7 @@ final private[driver] case class CaseLog private (
     entries: Vector[String] = Vector.empty,
     chain: String = ""
 ):
+  import CaseLog.Applied
   import CaseLog.Command
   import CaseLog.Result
   import CaseLog.invalid
@@ -140,35 +141,34 @@ final private[driver] case class CaseLog private (
   def serialize: String =
     ((header + chain) +: entries).mkString("", "\n", "\n")
 
-  private def saved(line: String, result: String): Result[(CaseLog, String)] =
+  private def saved(line: String, result: String): Result[Applied] =
     if entries.size >= budget then Left(Response(3, "V403 Case log exceeds --budget."))
     else
       val checksum =
         Parser.digest(chain + "\n" + line + "\n" + result + "\n" + flow.describe(state, labels))
-      Right(copy(entries = entries :+ line, chain = checksum) -> result)
+      Right(Applied(copy(entries = entries :+ line, chain = checksum), result))
 
-  private def event(text: String): Result[(Flow.Message, Vector[String])] =
+  private def event(text: String): Result[Flow.Input] =
     val input = Driver.Input("event", text)
     Parser.delivery(text).flatMap(flow.read(_, labels)).leftMap(input.failure)
 
   private def deliver(
       id: String,
-      message: Flow.Message,
-      names: Vector[String],
+      input: Flow.Input,
       line: String,
       timed: Boolean
-  ): Result[(CaseLog, String)] =
-    flow.step(state, message, budget) match
+  ): Result[Applied] =
+    flow.step(state, input.message, budget) match
       case Left(e) if timed && e.code == "REJECT" =>
         saved(line, "TIMER REJECTED " + id + " " + e.detail)
       case Left(e) => Left(Response(if e.code == "V403" then 3 else 1, s"${e.code} ${e.detail}"))
       case Right(step) =>
         val outgoing = step.outgoing.zipWithIndex.map: (request, n) =>
-          CaseLog.Pending(s"$id.${n + 1}", flow.render(request, names), 0L)
+          CaseLog.Pending(s"$id.${n + 1}", flow.render(request, input.labels), 0L)
         val result =
           (s"ACCEPTED $id" :: outgoing.map(r => s"QUEUED ${r.id} ${r.message}")).mkString("\n")
         copy(
-          labels = names,
+          labels = input.labels,
           state = step.state,
           revision = revision + 1,
           requests = requests ++ outgoing
@@ -179,15 +179,15 @@ final private[driver] case class CaseLog private (
       number: Long,
       text: String,
       timed: Boolean
-  ): Result[(CaseLog, String)] =
+  ): Result[Applied] =
     if !id.matches("[A-Za-z0-9]{1,80}") || number < 0 then
       Left(invalid("Use a 1-80 character alphanumeric ID and a nonnegative revision or time."))
     else
-      event(text).flatMap: (message, names) =>
-        val canonical = flow.render(message, names)
+      event(text).flatMap: input =>
+        val canonical = flow.render(input.message, input.labels)
         val line      = s"${if timed then "schedule" else "post"} $id $number $canonical"
         commands.get(id) match
-          case Some(previous) if previous == line => Right(this -> s"DUPLICATE $id")
+          case Some(previous) if previous == line => Right(Applied(this, s"DUPLICATE $id"))
           case Some(_)                            => Left(invalid("ConflictingId " + id))
           case None if !timed && number != revision =>
             Left(invalid(s"StaleRevision | expected $number | current $revision"))
@@ -198,7 +198,7 @@ final private[driver] case class CaseLog private (
                 line,
                 s"SCHEDULED $id at $number"
               )
-            else log.deliver(id, message, names, line, false)
+            else log.deliver(id, input, line, timed = false)
 
   private def authorize(id: String, token: Option[Long], now: Long, entry: String): Result[String] =
     requests.find(_.id == id).toRight(invalid("Unknown request.")).flatMap: request =>
@@ -208,24 +208,23 @@ final private[driver] case class CaseLog private (
         invalid("Missing, stale or expired claim token.")
       )
 
-  def perform(command: Command, now: Long): Result[(CaseLog, String)] =
+  def perform(command: Command, now: Long): Result[Applied] =
     command match
-      case Command.Post(id, at, value)      => submit(id, at, value, false)
-      case Command.Schedule(id, due, value) => submit(id, due, value, true)
+      case Command.Post(id, at, value)      => submit(id, at, value, timed = false)
+      case Command.Schedule(id, due, value) => submit(id, due, value, timed = true)
       case Command.Fire(id) =>
         timers.find(t => t.id == id && t.due <= now).toRight(invalid("Timer is not due.")).flatMap:
           timer =>
-            event(timer.event).flatMap: (message, names) =>
+            event(timer.event).flatMap: input =>
               copy(timers = timers.filterNot(_.id == id)).deliver(
                 id,
-                message,
-                names,
+                input,
                 s"fire $id",
-                true
+                timed = true
               )
       case Command.Tick =>
         timers.filter(_.due <= now).minByOption(_.due) match
-          case None        => Right(this -> "NO DUE TIMERS")
+          case None        => Right(Applied(this, "NO DUE TIMERS"))
           case Some(timer) => perform(Command.Fire(timer.id), now)
       case Command.Claim(id, duration) =>
         requests.find(_.id == id).toRight(invalid("Unknown request.")).flatMap: request =>
@@ -239,7 +238,7 @@ final private[driver] case class CaseLog private (
               s"at $now claim $id $duration",
               s"CLAIMED $id token ${lease.token} until ${lease.until} ${request.message}"
             )
-      case Command.Ack(id, _) if completed(id) => Right(this -> s"ALREADY ACKNOWLEDGED $id")
+      case Command.Ack(id, _) if completed(id) => Right(Applied(this, s"ALREADY ACKNOWLEDGED $id"))
       case Command.Ack(id, token) =>
         authorize(id, token, now, s"ack $id").flatMap: entry =>
           copy(requests = requests.filterNot(_.id == id), completed = completed + id).saved(
@@ -258,7 +257,7 @@ final private[driver] case class CaseLog private (
         val clock = timers.filter(t => !readyOnly || t.due <= now).map(t =>
           s"TIMER ${t.id} at ${t.due} ${t.event}"
         )
-        Right(this -> (work ++ clock).mkString("\n"))
+        Right(Applied(this, (work ++ clock).mkString("\n")))
       case _ => Left(invalid("Unknown request or invalid retry time."))
 
   def show(result: String): Response =

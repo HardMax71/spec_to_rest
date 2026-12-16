@@ -5,7 +5,6 @@ import vow.FlowNames.call
 import vow.FlowNames.indent
 import vow.FlowNames.list
 import vow.ScalaTarget.Module
-import vow.ScalaTarget.fieldName
 
 final private[vow] class ScalaFlowMigration(
     prior: Flow,
@@ -34,40 +33,36 @@ final private[vow] class ScalaFlowMigration(
   private val beforeNames = new FlowNames(prior)
   private val afterNames  = new FlowNames(next)
 
-  private def adapt(
-      source: Variants,
-      targetGroup: Variants,
-      id: String,
-      shape: Shape
-  ): String =
-    val toNames = afterNames.names(id)
+  private def fields(id: String): ScalaMigration.Fields =
+    new ScalaMigration.Fields(
+      beforeNames.names(id),
+      afterNames.names(id),
+      next.actors(id).plan.schema
+    )
+
+  private def choiceMappings: String =
+    val ports = prior.publicInputs ++ prior.publicRequests
+    val definitions = ports.flatMap: port =>
+      val schema  = prior.actors(port.actor).plan.schema
+      val mapping = fields(port.actor)
+      port.shape.fields.flatMap(field => mapping.mapping(field.kind, schema.domains(field.kind)))
+    definitions.distinct.map(_ + "\n\n").mkString
+
+  private def adapt(source: Variants, targetGroup: Variants, port: Flow.Port): String =
+    val id      = port.actor
+    val shape   = port.shape
     val read    = "Previous." + source.variant(id, shape)
     val make    = "Current." + targetGroup.variant(id, shape)
-    if shape.fields.isEmpty then s"        case $read => Some($make)"
-    else
-      def action(field: Field): String =
-        val value = s"r.${fieldName(field)}"
-        val apply = "Current." + toNames.typeName(field.kind)
-        prior.actors(id).plan.schema.domains(field.kind) match
-          case Domain.Choice(_) => s"Some($apply.fromOrdinal($value.ordinal))"
-          case Domain.Series(_, _, _) =>
-            val item = "Current." + toNames.itemName(field.kind)
-            s"$apply($value.map(x => $item.fromOrdinal(x.ordinal)))"
-          case _ => s"$apply($value)"
-      val fields = shape.fields.map(field => "next" + field.name.capitalize -> action(field))
-      val reads  = fields.map((local, expr) => s"            $local <- $expr")
-      val result = call(make, fields.map(_._1))
-      s"""        case r: $read =>
-         |          for
-         |${reads.mkString("\n")}
-         |          yield $result""".stripMargin
+    val pattern = if shape.fields.isEmpty then read else s"saved: $read"
+    val result  = ScalaMigration.construct(make, shape.fields.map(fields(id).copyField))
+    s"        case $pattern =>\n" + indent(result, 10)
 
   private def translate(events: Boolean): String =
     val (method, source, targetGroup) =
       if events then ("event", beforeNames.events, afterNames.events)
       else ("request", beforeNames.requests, afterNames.requests)
     val group = source.group
-    val cases = source.ports.map((id, shape) => adapt(source, targetGroup, id, shape))
+    val cases = source.ports.map(port => adapt(source, targetGroup, port))
     val guard = if events then " || !Previous.allows(input)" else ""
     val body = if cases.isEmpty then "None"
     else
@@ -113,7 +108,7 @@ final private[vow] class ScalaFlowMigration(
        |  def compatible: Boolean =
        |    Previous.model == fromHash && Current.model == toHash
        |
-       |${translate(true)}
+       |$choiceMappings${translate(true)}
        |
        |${translate(false)}
        |

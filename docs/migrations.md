@@ -35,7 +35,7 @@ How to reach this state in the previous version
 
 Expectation declarations differ. Check the owner's approval.
 
-Checked 354 representative inputs including unfinished work.
+Checked 15 representative inputs including unfinished work.
 ```
 
 `REVIEW` exits successfully. Decide whether the new policy should apply to bookings already awaiting approval. Old expectations still apply even if the new file removes them. For example, the desk still has to honor an earlier reservation when a matching reply arrives after a timeout. The expectation in `Checking` protects that case.

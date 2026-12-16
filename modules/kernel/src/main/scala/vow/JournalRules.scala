@@ -1,6 +1,20 @@
 package vow
 
 object JournalRules:
+  final case class Delivery[S, R](state: S, requests: List[R])
+  final case class Balance(total: scala.Int, remaining: scala.Int)
+  final private case class Adjustment[I](
+      total: scala.Int,
+      remaining: scala.Long,
+      credits: Map[I, scala.Int]
+  ):
+    def balance: Either[String, Balance] =
+      Either.cond(
+        remaining > 0L && remaining <= total.toLong,
+        Balance(total, remaining.toInt),
+        "InvalidBalance"
+      )
+
   enum Command[+E, +I, +Q, +A] derives CanEqual:
     case Receive(event: E)
     case Amend(by: A, total: Q)
@@ -25,15 +39,16 @@ abstract class JournalRules[S, E, R, I, Q <: scala.Int, A](
     reverser: A
 ):
   import JournalRules.Command
+  import JournalRules.Delivery
   import JournalRules.Entry
   import JournalRules.Post
 
   type Input    = Post[E, I, Q, A]
   type Accepted = Entry[S, E, R, I, Q, A]
 
-  protected def receive(previous: Option[S], event: E): Either[String, (S, List[R])]
-  protected def balance(state: S): Option[(scala.Int, scala.Int)]
-  protected def revise(state: S, total: scala.Int, left: scala.Int): Option[S]
+  protected def receive(previous: Option[S], event: E): Either[String, Delivery[S, R]]
+  protected def balance(state: S): Option[JournalRules.Balance]
+  protected def revise(state: S, updated: JournalRules.Balance): Option[S]
 
   def event(id: I, expected: scala.Long, input: E): Input =
     Post(id, expected, Command.Receive(input))
@@ -69,50 +84,55 @@ abstract class JournalRules[S, E, R, I, Q <: scala.Int, A](
             new Book(entries :+ entry, posted.updated(input.id, input), updated)
 
           def adjust(by: A, authority: A)(
-              update: (
-                  scala.Int,
-                  scala.Int
-              ) => Either[String, (scala.Int, scala.Long, Map[I, scala.Int])]
+              update: JournalRules.Balance => Either[String, JournalRules.Adjustment[I]]
           ): Either[String, Book] =
             for
-              _                     <- Either.cond(authority.equals(by), (), "Unauthorized")
-              saved                 <- state.toRight("NotPending")
-              current               <- balance(saved).toRight("NotPending")
-              result                <- update(current._1, current._2)
-              (total, left, updated) = result
+              _       <- Either.cond(authority.equals(by), (), "Unauthorized")
+              saved   <- state.toRight("NotPending")
+              current <- balance(saved).toRight("NotPending")
+              change  <- update(current)
+              updated <- change.balance
+              next    <- revise(saved, updated).toRight("InvalidBalance")
+            yield commit(next, Nil, change.credits)
 
-              _    <- Either.cond(left > 0L && left <= total.toLong, (), "InvalidBalance")
-              next <- revise(saved, total, left.toInt).toRight("InvalidBalance")
-            yield commit(next, Nil, updated)
-
-          def change(receipt: I, amount: scala.Int, total: scala.Int, left: scala.Int) =
+          def changeReceipt(receipt: I, amount: scala.Int, current: JournalRules.Balance) =
             credits.get(receipt).toRight("UnknownReceipt").flatMap: prior =>
               if prior == 0 then Left("ReversedReceipt")
               else if prior == amount then Left("Unchanged")
               else
-                val remaining = left.toLong + prior - amount
-                Right((total, remaining, credits.updated(receipt, amount)))
+                val remaining = current.remaining.toLong + prior - amount
+                Right(JournalRules.Adjustment(
+                  current.total,
+                  remaining,
+                  credits.updated(receipt, amount)
+                ))
 
           input.command match
             case Command.Receive(event) =>
-              receive(state, event).map: (next, requests) =>
+              receive(state, event).map: delivery =>
                 val credit =
                   for
                     old     <- state.flatMap(balance)
-                    current <- balance(next)
-                    if old._2 > current._2
-                  yield old._2 - current._2
-                commit(next, requests, credit.fold(credits)(n => credits.updated(input.id, n)))
+                    current <- balance(delivery.state)
+                    if old.remaining > current.remaining
+                  yield old.remaining - current.remaining
+                commit(
+                  delivery.state,
+                  delivery.requests,
+                  credit.fold(credits)(n => credits.updated(input.id, n))
+                )
             case Command.Amend(by, replacement) =>
-              adjust(by, amender): (total, left) =>
-                if replacement == total then Left("Unchanged")
-                else Right((replacement, left.toLong + replacement - total, credits))
+              adjust(by, amender): current =>
+                if replacement == current.total then Left("Unchanged")
+                else
+                  val remaining = current.remaining.toLong + replacement - current.total
+                  Right(JournalRules.Adjustment(replacement, remaining, credits))
             case Command.Correct(by, receipt, amount) =>
-              adjust(by, corrector): (total, left) =>
+              adjust(by, corrector): current =>
                 if amount <= 0 then Left("InvalidBalance")
-                else change(receipt, amount, total, left)
+                else changeReceipt(receipt, amount, current)
             case Command.Reverse(by, receipt) =>
-              adjust(by, reverser)((total, left) => change(receipt, 0, total, left))
+              adjust(by, reverser)(current => changeReceipt(receipt, 0, current))
 
   def empty: Book =
     new Book(Vector.empty, Map.empty, Map.empty)

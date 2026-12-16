@@ -18,35 +18,35 @@ Expectations constrain the actual result even when a handler is missing and the 
 
 ## Why the input space is finite
 
-Consider two amount fields ranging from 1 to 50,000, with a threshold of 100. If the rules only compare the amounts and the threshold, these five values are enough.
+Two refund amounts can each range from 1 to 50,000. The decision only observes whether the first amount is less than the second and whether they are equal. Those comparisons distinguish three cases. One example of each covers the rule even though there are 2.5 billion pairs.
 
-| Values | What they represent |
+The [encoder](../modules/driver/src/main/scala/vow/driver/SmtQuery.scala) gives each field a variable in a finite domain.
+
+| Field | What the solver can choose |
 | --- | --- |
-| 1 and 2 | Two different amounts below 100, in either order. Reuse 1 for equality. |
-| 100 | Exactly the boundary. |
-| 101 and 102 | The same three relationships above 100. |
+| Bounded integer or decimal | Every value in the declared range, in storage units. Arithmetic uses exact integers and checks the result against the destination bounds. |
+| Choice | Any declared member. A policy call follows the branches for those members. |
+| Optional value or bounded sequence | A distinct number for each legal list, including empty lists, repeated items and different orders. |
+| Opaque key | Up to one distinct identity per occurrence of its type. Only equality matters. A name such as `sampleDrawingId1` identifies a witness. |
+| Instant | A rank for each timestamp. Tied timestamps share a rank. The language can compare or copy timestamps. Fixed timestamp literals in examples are replayed separately. |
 
-Every pair of real amounts has the same comparison results as some pair in that table. The choice of 1 as a witness tells you nothing about how often a one-cent refund occurs.
+A state and event without fields have only one input. Pairs without a rule or a commitment check use the declared fallback.
 
-The [checker](../modules/kernel/src/main/scala/vow/Semantics.scala) applies this idea to each state and event.
+## Symbolic checks
 
-1. Collect integer constants from tests and outputs. A comparison uses constants from both versions and any migration rules.
-2. For each bounded integer type with `n` fields on this state and event, keep each in-range constant and up to `n` distinct values from every gap in the bounded domain. At most `n` distinct field values can occupy a gap at once.
-3. For an instant type with `n` fields, take millisecond values from zero through `n - 1`. Rank the distinct timestamps in any input from earliest to latest. Equal timestamps receive the same rank. Every comparison and field copy respects these ranks because rules and migrations cannot use fixed timestamps or calculate with instants. Concrete examples run separately with their exact values.
-4. For an opaque key type with `n` occurrences, use `n` symbolic identities. Keys can only be compared for equality. Seeing `@DrawingId0` in a diagnostic means a representative identity.
-5. For a named choice, use all declared members. A state with three possible channels and two possible formats paired with an event carrying one of three channels has 18 combinations. The checker includes mismatches between the two channels.
-6. Calculate the Cartesian product size before iterating. If the remaining budget cannot cover the product, report an unresolved check. Never claim success from a partial search.
-7. Check every guard, the selected outcome and the required outcomes. Compare the next state, all request arguments, their order and refusal codes. An event with no handlers or expectations in a state has the explicit default result.
+The compiler asks [Z3](https://theory.stanford.edu/~nikolaj/programmingz3.html) to cover every active state and event pair with fields, including those in flow participants. The size of an integer range has no bearing on whether Z3 runs.
 
-String operations, implicit clocks or external lookups would invalidate this argument. They require a new verification method before entering the language.
+1. The [encoder](../modules/kernel/src/main/scala/vow/Symbolic.scala) collects the questions that can change the verdict. Does each complete guard match? Is each calculation in bounds? Do the fields in an expectation or commitment agree?
+2. Z3 supplies an input and the answers. The compiler checks the types and replays the answers. It excludes all other inputs with that same combination of answers.
+3. When Z3 reports that no uncovered input remains, the checker uses those witnesses to find overlaps, uncovered cases, impossible branches and broken requirements. It checks the next state, ordered requests and rejection codes. The [generated tests](code-checks.md#checking-generated-code) can also include additional concrete samples.
 
-### When ordering alone is insufficient
+For example, `n * 1` stays in `Int[0..2147483647]` everywhere. The calculation `n + 1` fails at exactly one value. Z3 can find that value directly. The checker reports `V211` with the actual operands.
 
-Two values can lie in the same interval yet give different results under addition. For a type used in arithmetic, the checker enumerates **every value** of that type on active routes. The comparison includes calculated types from both versions and the mapping.
+A missing solver, timeout, unknown answer, invalid witness or exhausted budget leaves the check inconclusive. A single guard with 32 yes-or-no tests can have just two results. Many independent guards can still produce exponentially many combinations.
 
-Integer calculations use 64-bit intermediates before checking the destination bounds. The largest product of two nonnegative signed 32-bit operands fits in a signed 64-bit integer. Decimal addition and subtraction operate on exact minor units. For migration calculations, the validator also checks the corners of the operand intervals, including for records no handler emits.
+[Isabelle](../proofs/Symbolic_Check.thy) proves that the observations include complete handler and expectation guards and that each blocking clause removes exactly the observed region. If no region remains and the encoding preserves the guard results, the witnesses cover every possible selection of handlers. The translation to SMT, the choice of extra observations for outputs and obligations, and Z3's answer about emptiness remain trusted.
 
-Each conditional contributes its comparison and both result constants to the partition. For an optional choice or bounded sequence, the checker enumerates all lists from length zero through the limit. It computes the product size before expanding the lists. [Arithmetic tests](../modules/driver/src/test/scala/vow/driver/MathTest.scala) cover overflow, a single-value migration change and refusal to expand an excessive domain.
+Version comparisons use one joint partition. An old rule that returns `n` and a new one that returns zero agree at zero. Comparing just one input from each version could miss the change. The joint check also asks whether the outputs agree. A migration compares the translated old result against the new decision on translated inputs.
 
 ## What an example establishes
 
@@ -100,7 +100,7 @@ The [journal tests](../modules/driver/src/test/scala/vow/driver/JournalTest.scal
 
 The [deadline checker](../modules/kernel/src/main/scala/vow/Deadline.scala) adds the due time to the terms that must survive every step while open. The receipt must match the explicit `keep` fields and any current balance. It need not echo the due time.
 
-The checker enumerates the clock event in each pending state even if the program lacks a handler there. The first reading past the boundary must move the case to the overdue state. All other checks must reject. No other event may set or clear the overdue marker while the duty remains open.
+The checker considers the clock event in each pending state even if the program lacks a handler there. The first reading past the boundary must move the case to the overdue state. All other checks must reject. No other event may set or clear the overdue marker while the duty remains open.
 
 Every matching final fulfillment receipt must settle according to the declared timestamp and original deadline. The two possible results retain the terms, due time and receipt timestamp. The checker also refuses transitions that fabricate a settlement or rewrite that record. A required side effect such as a support request needs a separate expectation.
 

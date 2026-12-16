@@ -4,7 +4,7 @@ The optional language server gives you diagnostics, formatting, hover informatio
 
 ## Connect your editor
 
-Install Node.js 20 or later and npm. The `vscode-languageserver` library handles the editor protocol. The compiler still runs as a native executable.
+Install Node.js 20 or later and npm. The `vscode-languageserver` library handles the editor protocol. Keep the unpacked compiler and its runtime together.
 
 Install the dependencies from the root of the unpacked bundle or repository.
 

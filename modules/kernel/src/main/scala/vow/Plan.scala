@@ -1,5 +1,7 @@
 package vow
 
+import vow.isabelle.DecisionCore as Core
+
 enum Domain derives CanEqual:
   case Key
   case Instant
@@ -28,10 +30,12 @@ enum Scalar derives CanEqual:
 
 final case class Field(name: String, kind: String) derives CanEqual
 final case class Shape(name: String, fields: Vector[Field], owner: Option[String] = None)
-    derives CanEqual
+    derives CanEqual:
+  private[vow] lazy val positions: Map[Field, Int] = fields.zipWithIndex.toMap
+
 final case class Route(state: Option[Shape], input: Shape) derives CanEqual:
-  def fields: Vector[Field] =
-    state.toVector.flatMap(_.fields) ++ input.fields
+  lazy val fields: Vector[Field] =
+    state.fold(input.fields)(saved => saved.fields ++ input.fields)
 
   def label: String =
     state.fold("start")(_.name) + " / " + input.name
@@ -40,11 +44,19 @@ final case class Route(state: Option[Shape], input: Shape) derives CanEqual:
     val source = if index < state.fold(0)(_.fields.length) then "state" else "event"
     source + "." + fields(index).name
 
+enum Arithmetic(val symbol: String, private[vow] val operator: Core.operator) derives CanEqual:
+  case Add      extends Arithmetic("+", Core.Plus())
+  case Subtract extends Arithmetic("-", Core.Minus())
+  case Multiply extends Arithmetic("*", Core.Times())
+
+  private[vow] def eval(left: Int, right: Int): Long =
+    Core.eval_numeric(operator, BigInt(left), BigInt(right)).toLong
+
 enum Atom derives CanEqual:
   case Call(policy: Policy, slots: Vector[Int])
   case Items(kind: String, names: Vector[String])
   case Select(test: Test, yes: Atom, no: Atom)
-  case Calculate(kind: String, left: Atom, op: String, right: Atom, low: Int, high: Int)
+  case Calculate(kind: String, left: Atom, op: Arithmetic, right: Atom, low: Int, high: Int)
   case Slot(index: Int)
   case Number(value: Int)
   case Member(kind: String, name: String)
@@ -63,10 +75,12 @@ enum Atom derives CanEqual:
       case Calculate(kind, left, op, right, lo, hi) =>
         (left.read(values), right.read(values)) match
           case (Scalar.Number(a), Scalar.Number(b)) =>
-            val result = Numbers.eval(a, op, b)
+            val result = op.eval(a, b)
             if result >= lo && result <= hi then Scalar.Number(result.toInt)
             else
-              Scalar.Invalid(s"$a $op $b gives $result outside $kind ($lo..$hi) in storage units.")
+              Scalar.Invalid(
+                s"$a ${op.symbol} $b gives $result outside $kind ($lo..$hi) in storage units."
+              )
           case _ => Scalar.Invalid(s"Expected numeric operands of type $kind.")
       case Slot(i)         => values(i)
       case Number(n)       => Scalar.Number(n)
@@ -113,6 +127,8 @@ final case class Rule(
     owner: Option[Position] = None,
     unless: List[Test] = Nil
 ):
+  private[vow] lazy val conditions = DecisionCompiler.guards(tests, unless)
+
   private[vow] def checks: List[Test] =
     tests ++ unless
 
@@ -124,6 +140,8 @@ final case class Schema(
     requests: List[Shape],
     aliases: Map[String, String] = Map.empty
 ):
+  private[vow] lazy val orderedDomains = domains.toList.sortBy((kind, _) => kind)
+
   private[vow] def sampleKey(kind: String, index: Int): String =
     s"sample${aliases.getOrElse(kind, kind).replace(".", "")}${index + 1}"
 
@@ -131,6 +149,7 @@ final case class Schema(
     (None :: states.map(Some(_))).flatMap(s => inputs.map(Route(s, _)))
 
 final class Plan private[vow] (
+    private[vow] val source: Source.File,
     val module: Name,
     val version: Int,
     val process: String,
@@ -148,7 +167,8 @@ final class Plan private[vow] (
     val fixed: List[Field],
     val policies: List[Policy]
 ):
-  private val byRoute = rules.groupBy(_.route)
+  private val byRoute            = rules.groupBy(_.route)
+  private[vow] lazy val compiled = DecisionCompiler.lower(rules)
 
   private[vow] val projections: List[Projection] =
     commitments.flatMap(_.projections)

@@ -12,6 +12,8 @@ repos:
         entry: scalafmt --check
         language: system
         files: \.(scala|sbt|sc)$
+        # CI compares this file byte for byte with Isabelle's export.
+        exclude: ^proofs/generated/DecisionCore\.scala$
         require_serial: true
 
       - id: isabelle-build

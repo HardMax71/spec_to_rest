@@ -69,10 +69,10 @@ class StoreTest extends CatsEffectSuite:
   test("concurrent writers cannot both commit at the same revision"):
     opened: file =>
       for
-        attempts <- (post(file, "x", 1, paid), post(file, "y", 1, stock)).parTupled
+        attempts <- List(post(file, "x", 1, paid), post(file, "y", 1, stock)).parSequence
         current  <- run(file, "pending")
       yield
-        assertEquals(List(attempts._1, attempts._2).count(_.status == 0), 1)
+        assertEquals(attempts.count(_.status == 0), 1)
         check(current, "revision 2")
 
   test("persist deferred delivery and timers across separate invocations"):

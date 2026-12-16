@@ -52,7 +52,11 @@ private[vow] object UpgradeReview:
     val rows = examples.map(_.render(schema)).mkString("\n\n")
     List(state, rows, prefix).filter(_.nonEmpty).mkString("\n\n")
 
-  def apply(mapping: Migration, budget: Int): Either[Problem, List[String]] =
+  def apply(
+      mapping: Migration,
+      budget: Int,
+      coverage: Examples.Coverage
+  ): Either[Problem, List[String]] =
     val old    = mapping.old.schema
     val plan   = mapping.next
     val schema = plan.schema
@@ -64,10 +68,11 @@ private[vow] object UpgradeReview:
             members.diff(previous).map(m => (kind, m) -> Addition(s"$kind.$m", m))
           case _ => Nil
       case _ => Nil
-    val members = choices.toMap
+    val members  = choices.toMap
+    val extended = members.keysIterator.map((kind, _) => kind).toSet
     val changed = schema.domains.toList.flatMap: (kind, domain) =>
       old.domains.get(kind).toList.collect:
-        case before if before != domain && !choices.exists(_._1._1 == kind) =>
+        case before if before != domain && !extended(kind) =>
           s"$kind changed from ${before.describe} to ${domain.describe}"
     val extra = (mapping.inputs.values ++ mapping.states.values).toList.flatMap: target =>
       target.shape.fields.zip(target.args).collect:
@@ -82,13 +87,8 @@ private[vow] object UpgradeReview:
       val header = (s"Review new inputs in v${plan.version}" :: notes).mkString("\n")
       if names.isEmpty then Right(List(header))
       else
-        val spaces = new Examples.Inputs(
-          schema,
-          plan.activeRoutes,
-          Examples.pivots(plan),
-          Examples.calculated(plan)
-        ).spaces
-        val size = spaces.map(_.size).sum
+        val spaces = Examples.inputs(plan, coverage).spaces
+        val size   = spaces.map(_.size).sum
         if size > budget then
           Left(plan.module.error(
             "V304",
@@ -114,23 +114,26 @@ private[vow] object UpgradeReview:
       spaces: List[Examples.Space],
       additions: Cell => List[Addition]
   ): List[String] =
-    val edges = List.newBuilder[(Option[Record], (Record, Record))]
+    val edges = List.newBuilder[Compare.Edge]
     val cases = List.newBuilder[Example]
     spaces.foreach: space =>
       space.cells.foreach: cell =>
         val chosen = cell.selection(plan)
-        val result = chosen.fold[Outcome](Outcome.Reject(plan.fallback))(v => cell.outcome(v._2))
+        val result = chosen.fold[Outcome](Outcome.Reject(plan.fallback))(selection =>
+          cell.outcome(selection.action)
+        )
         result match
           case Outcome.Commit(next, _) if !cell.state.contains(next) =>
-            val _ = edges += cell.state -> (cell.input -> next)
+            val _ = edges += Compare.Edge(cell.state, cell.input, next)
           case _ => ()
         val fresh = additions(cell)
         if fresh.nonEmpty then
-          val _ = cases += Example(cell, chosen.map(_._1), result, fresh)
-    val paths = Compare.shortest(edges.result().groupMap(_._1)(_._2))
+          val _ = cases += Example(cell, chosen.map(_.rule), result, fresh)
+    val examples = cases.result()
+    val paths    = Compare.shortest(plan, edges.result(), examples.flatMap(_.cell.state))
     def distance(e: Example): Int =
       paths.get(e.cell.state).fold(Int.MaxValue)(_.size)
-    val groups = cases.result().groupBy(e =>
+    val groups = examples.groupBy(e =>
       (
         e.cell.route,
         e.rule.map(_.at),

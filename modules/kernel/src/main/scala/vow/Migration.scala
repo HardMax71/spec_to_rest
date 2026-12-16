@@ -3,10 +3,21 @@ package vow
 import cats.data.Validated
 import cats.syntax.all.*
 import vow.Resolve.Checked
+import vow.Resolve.orDiagnostics
 import vow.Source.Group
 
 object Migration:
-  final class Result private[Migration] (val report: Compare.Report, mapping: Migration, at: Name):
+  final private[vow] case class Coverage(
+      previous: Examples.Coverage = Map.empty,
+      additions: Examples.Coverage = Map.empty
+  )
+
+  final class Result private[Migration] (
+      val report: Compare.Report,
+      mapping: Migration,
+      at: Name,
+      previous: Examples.Coverage
+  ):
     private val preserved = Option.unless(report.broken)(mapping)
 
     def converter: Option[ScalaTarget.Module] =
@@ -14,7 +25,7 @@ object Migration:
 
     def generate(budget: Int): Either[Problem, Option[ScalaTarget.Generated]] =
       preserved.traverse: verified =>
-        ScalaMigrationChecks.emit(verified, report.cases, at, budget).map: checks =>
+        ScalaMigrationChecks.emit(verified, at, budget, previous).map: checks =>
           ScalaTarget.Generated(ScalaMigration.emit(verified), checks)
 
   def check(
@@ -23,10 +34,17 @@ object Migration:
       spec: Source.Migration,
       budget: Int
   ): Either[List[Problem], Result] =
+    resolve(old, next, spec).flatMap(mapping => complete(mapping, spec.module, budget, Coverage()))
+
+  private[vow] def resolve(
+      old: Verify.Checked,
+      next: Verify.Checked,
+      spec: Source.Migration
+  ): Either[List[Problem], Migration] =
     val prior   = old.plan
     val current = next.plan
     for
-      _ <- header(prior, current, spec).toEither.leftMap(_.toChain.toList)
+      _ <- header(prior, current, spec).orDiagnostics
       _ <- Either.cond(
              old.proved && next.proved,
              (),
@@ -36,9 +54,20 @@ object Migration:
                "Raise --budget first."
              ))
            )
-      mapping <- new Builder(old, current, spec).resolve.toEither.leftMap(_.toChain.toList)
-      report  <- Compare.migrated(mapping, budget).leftMap(p => List(p.copy(at = spec.module.at)))
-    yield new Result(report, mapping, spec.module)
+      mapping <- new Builder(old, current, spec).resolve.orDiagnostics
+    yield mapping
+
+  private[vow] def complete(
+      mapping: Migration,
+      at: Name,
+      budget: Int,
+      coverage: Coverage
+  ): Either[List[Problem], Result] =
+    Compare.compare(mapping.previous, mapping.next, budget, Some(mapping), coverage)
+      .bimap(
+        p => List(p.copy(at = at.at)),
+        report => new Result(report, mapping, at, coverage.previous)
+      )
 
   private def header(old: Plan, next: Plan, spec: Source.Migration): Checked[Unit] =
     def check(at: Name, valid: Boolean, message: String): Checked[Unit] =
@@ -116,7 +145,7 @@ object Migration:
         locations.getOrElse(shape.name, spec.process)
 
       val explicit = rules.traverse(rule => resolver.mapping(rule, before, after, from))
-      (Resolve.unique(declared), explicit).mapN((_, pairs) => pairs.toMap).andThen: mappings =>
+      (Resolve.unique(declared) *> explicit.map(_.toMap)).andThen: mappings =>
         val complete = before.traverse: source =>
           val identity = Option.when(after.contains(source))(
             Construct(source, source.fields.indices.toVector.map(Atom.Slot.apply))
@@ -130,8 +159,8 @@ object Migration:
           ).andThen: target =>
             val fixed = if role == Group.State then next.fixed else Nil
             val changed = fixed.find: field =>
-              val prior = source.fields.indexOf(field)
-              prior >= 0 && target.args(target.shape.fields.indexOf(field)) != Atom.Slot(prior)
+              source.positions.get(field).exists: prior =>
+                target.args(target.shape.positions(field)) != Atom.Slot(prior)
             changed match
               case Some(field) => at(source).error(
                   "V311",
@@ -151,19 +180,19 @@ object Migration:
           }.as(pairs.toMap)
 
     private def validate(source: Shape, target: Construct, at: Name): Checked[Unit] =
-      def interval(value: Atom): Option[(Int, Int)] =
+      def endpoints(value: Atom): Option[List[Int]] =
         value match
-          case Atom.Number(n) => Some((n, n))
+          case Atom.Number(n) => Some(List(n))
           case Atom.Slot(i) => from.domains(source.fields(i).kind) match
-              case Domain.Range(lo, hi, _) => Some(lo -> hi)
+              case Domain.Range(lo, hi, _) => Some(List(lo, hi))
               case _                       => None
           case _ => None
       val unsafe = target.args.exists:
         case Atom.Calculate(_, a, op, b, lo, hi) =>
-          !interval(a).zip(interval(b)).exists: (x, y) =>
-            List(x._1, x._2).forall(m =>
-              List(y._1, y._2).forall: n =>
-                val result = Numbers.eval(m, op, n)
+          !endpoints(a).zip(endpoints(b)).exists: (left, right) =>
+            left.forall(first =>
+              right.forall: second =>
+                val result = op.eval(first, second)
                 result >= lo && result <= hi
             )
         case _ => false
@@ -230,15 +259,12 @@ final class Migration private (
         state <- rule.route.state.traverse(saved.get)
       yield Route(state, input)
 
-  private def route(before: Route): Route =
-    Route(before.state.map(s => states(s).shape), inputs(before.input).shape)
-
   private[vow] def translate(record: Record, table: Map[Shape, Construct]): Record =
     Record.construct(table(record.shape), record.values)
 
   private[vow] def cell(before: Cell): Cell =
-    val saved = before.state.toVector.flatMap(s => translate(s, states).values)
-    new Cell(route(before.route), saved ++ translate(before.input, inputs).values)
+    val saved = before.state.map(state => translate(state, states))
+    Cell(saved, translate(before.input, inputs))
 
   private[vow] def outcome(before: Outcome): Outcome =
     before match

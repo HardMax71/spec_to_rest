@@ -265,7 +265,7 @@ fee = fee + 0.01
 
 Both branches must have the destination type. The condition uses one ordinary comparison. Use `+` or `-` for integers and decimals. Integer fields also support `*`. Both operands must have the destination type and each literal must fit its range. Nested calculations, arithmetic inside guards, division and decimal multiplication are outside this edition. Examples and histories supply concrete values.
 
-`V211` identifies an out-of-range result and shows the input and calculation in minor units. The verifier tries every value of a type used in arithmetic. Keep these ranges small. An unresolved check reports `V202`. Even experimental builds require arithmetic safety.
+`V211` identifies an out-of-range result and shows the input and calculation in minor units. The verifier covers the full range of each arithmetic operand. [Z3](decision-checks.md#symbolic-checks) checks both small and large ranges. An unresolved check reports `V202`. Even experimental builds require arithmetic safety.
 
 ## Local libraries
 

@@ -57,9 +57,14 @@ object SourceQuality:
       line.filter(_ == tokens.last.pos.endLine).map: index =>
         s"$path:${index + 1} move the method body to the next line"
 
-    val definitions = TreeOps.collect(source) {
+    val issues = TreeOps.collect(source) {
       case d: Defn.Def       => definition(d, d.mods)
       case d: Ctor.Secondary => definition(d, d.mods)
+      case selection: Term.Select if selection.name.value.matches("_[1-9][0-9]*") =>
+        val field = selection.name
+        Some(
+          s"$path:${field.pos.startLine + 1} replace .${field.value} with a named field or destructure the tuple"
+        )
     }.flatten
     val bodies = TreeOps.collect(source) {
       case d: Defn.Def   => d.body
@@ -67,7 +72,7 @@ object SourceQuality:
     }.distinctBy(_.pos)
     val blocks = bodies.filter(b => b.pos.endLine - b.pos.startLine + 1 >= MinLines).map: b =>
       Block(path, significant(b).map(_.text), b.pos)
-    (definitions, blocks.filter(_.length() >= MinTokens))
+    (issues, blocks.filter(_.length() >= MinTokens))
 
   private def similar(blocks: Vector[Block]): Vector[String] =
     val sorted = blocks.sortBy(_.length())
@@ -88,8 +93,8 @@ object SourceQuality:
 
   def findings(files: Vector[(String, String)]): Vector[String] =
     require(files.nonEmpty, "No Scala sources found")
-    val (definitions, blocks) = files.map(inspect).unzip
-    definitions.flatten ++ similar(blocks.flatten)
+    val (issues, blocks) = files.map(inspect).unzip
+    issues.flatten ++ similar(blocks.flatten)
 
   private def scan(root: Path): Vector[String] =
     val modules = Using.resource(Files.list(root.resolve("modules")))(_.iterator().asScala.toVector)
@@ -104,7 +109,7 @@ object SourceQuality:
         relative = root.relativize(path)
         if !relative.iterator().asScala.exists(_.toString == "generated")
       yield relative.toString -> Files.readString(path)
-    findings(files.sortBy(_._1))
+    findings(files.sortBy((path, _) => path))
 
   def main(args: Array[String]): Unit =
     if args.nonEmpty then sys.error("Usage: sourceQuality")
@@ -112,4 +117,4 @@ object SourceQuality:
     errors.foreach(System.err.println)
     if errors.nonEmpty then
       sys.error(s"Scala source quality check failed with ${errors.size} findings")
-    println("No one-line definitions or duplicate Scala blocks found")
+    println("No numbered tuple reads, one-line definitions or duplicate Scala blocks found")

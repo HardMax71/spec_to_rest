@@ -3,7 +3,7 @@ package vow
 private[vow] object Requirements:
   private def capacities(flow: Flow): List[String] =
     flow.capacities.map: c =>
-      val holders = c.holders.toList.sorted.map((actor, state) => s"$actor.$state").mkString(" | ")
+      val holders = c.holders.toList.map(_.label).sorted.mkString(" | ")
       s"capacity ${c.name} ${c.size} when $holders"
 
   private def duties(plan: Plan): List[String] =
@@ -63,7 +63,7 @@ private[vow] object Requirements:
       )
 
   def flow(model: Flow): String =
-    val external = model.publicRequests.map((id, shape) => s"$id.${signature(shape)}")
+    val external = model.publicRequests.map(port => s"${port.actor}.${signature(port.shape)}")
     (render(model.name.text, capacities(model), obligations(model), external) :: model.assertions.map(
       _.text
     )).mkString("\n")

@@ -122,6 +122,8 @@ object FlowApi:
     vow.generated.flows.PaymentsFlowMigrationChecks.verify()
     vow.generated.flows.PrintBatchFlowMigrationChecks.verify()
     vow.generated.flows.VisitsFlowMigrationChecks.verify()
+    vow.generated.flows.RoutingFlowChecks.verify()
+    vow.generated.flows.RoutingFlowMigrationChecks.verify()
     vow.generated.flows.HistoryFlowChecks.verify()
     vow.generated.flows.InstalmentsFlowChecks.verify()
     vow.generated.flows.VisitsFlowChecks.verify()

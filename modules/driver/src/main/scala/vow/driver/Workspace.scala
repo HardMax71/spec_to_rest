@@ -1,5 +1,7 @@
 package vow.driver
 
+import cats.data.EitherT
+import cats.effect.IO
 import cats.syntax.all.*
 import vow.Modules
 import vow.Plan
@@ -16,6 +18,13 @@ import java.nio.file.Path
 import scala.annotation.tailrec
 
 private[driver] object Workspace:
+  final case class Verified(linked: Linked, checked: Verify.Checked)
+
+  def verify(input: Input, budget: Int): EitherT[IO, Response, Verified] =
+    EitherT.liftF[IO, Response, Workspace](IO.blocking(open(input.path, Some(input.text)))).flatMap(
+      _.verify(budget)
+    )
+
   final case class Linked(
       plan: Plan,
       lock: String,
@@ -179,9 +188,20 @@ final private[driver] class Workspace private (
     input.failure(problems)
 
   def checked(budget: Int): Either[Response, Verify.Checked] =
+    ready.flatMap(linked => Verify(linked.plan, budget).leftMap(failure))
+
+  def verify(budget: Int): EitherT[IO, Response, Workspace.Verified] =
+    for
+      linked   <- EitherT.fromEither[IO](ready)
+      coverage <- EitherT(Z3.cover(linked.plan, budget)).leftMap(problem => failure(List(problem)))
+      checked <-
+        EitherT.fromEither[IO](Verify.check(linked.plan, budget, coverage).leftMap(failure))
+    yield Workspace.Verified(linked, checked)
+
+  private def ready: Either[Response, Workspace.Linked] =
     resolved.flatMap: linked =>
       linked.pending match
-        case None => Verify(linked.plan, budget).leftMap(failure)
+        case None => Right(linked)
         case Some(reason) =>
           Left(failure(List(linked.plan.module.error(
             "V126",

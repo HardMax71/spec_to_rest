@@ -3,8 +3,14 @@ session Vow = HOL +
   theories
     Representatives
     Decision
+    Monitor
+    Ranked_Temporal
+    Symbolic_Check
+    Compiler
     Frontend
     Native
+    Expectations
+    Expectation_Tests
     Decision_Coverage
     Observation
     Journal
@@ -17,3 +23,4 @@ session Vow = HOL +
     Arithmetic
     Temporal
     Refinement
+  export_files (in "generated") [2] "*:code/DecisionCore.scala"

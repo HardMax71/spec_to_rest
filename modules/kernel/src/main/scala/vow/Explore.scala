@@ -34,7 +34,7 @@ private[vow] object Explore:
 
   private def analyze(graph: Reachable, proof: Option[String], any: Boolean): Report =
     val flow = graph.flow
-    val unreachable = flow.actors.toList.sortBy(_._1).flatMap: (id, actor) =>
+    val unreachable = flow.orderedActors.flatMap: (id, actor) =>
       val seen = graph.nodes.iterator.flatMap(_.cases).flatMap(_.get(id).map(_.shape.name)).toSet
       actor.plan.schema.states.filterNot(s => seen(s.name)).map(s => id + "." + s.name)
     val result = analyzeGraph(graph, proof, any)
@@ -70,7 +70,7 @@ private[vow] object Explore:
                 cycle(edge.dest)
             val loop   = cycle(0)
             val output = graph.display(loop)
-            val events = seen.iterator.dropWhile(_._1 != loop).map(_._2).toList
+            val events = seen.valuesIterator.drop(seen.keysIterator.indexOf(loop)).toList
             Report(
               1,
               s"V407  ${graph.flow.name.text} can keep running forever.\n\n" +

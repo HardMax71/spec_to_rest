@@ -26,7 +26,7 @@ final private[vow] case class Commitment private (
     primary :: lifecycle.compensation(terms).toList
 
   def requiredRoutes: List[Route] =
-    val events = receipt :: (deadline.toList.map(_.clock) ++ lifecycle.progress.toList.map(_.shape))
+    val events = receipt :: (deadline.map(_.clock).toList ++ lifecycle.progress.map(_.report.shape))
     val routes = pending.keysIterator.flatMap(s => events.map(Route(Some(s), _))).toList
     trigger :: (routes ++ lifecycle.cancellationRoutes(pending.keys.toList))
 
@@ -35,7 +35,7 @@ final private[vow] case class Commitment private (
     val fields = terms.fields.map(f => s"${f.name}: ${f.kind}").mkString(", ")
     val states = pending.keysIterator.map(_.name).toList.sorted.mkString(" | ")
     s"commitment ${name.text}($fields) | issue$origin on ${trigger.input.name} | pending $states" +
-      lifecycle.describe(receipt, terms, deadline)
+      lifecycle.describe(receipt, deadline)
 
   def violation(cell: Cell, result: Outcome, schema: Schema): Option[String] =
     val committed = result match
@@ -85,7 +85,7 @@ private[vow] object Commitment:
         )
     val clocks = declarations.flatMap(_.deadline.map(_.clock))
     val distinctClocks = Resolve.unique(clocks).andThen: _ =>
-      clocks.traverse: clock =>
+      clocks.traverse_ : clock =>
         Validated.condNec(
           !declarations.exists(_.trigger.text == clock.text) && !receipts.exists(
             _.text == clock.text
@@ -93,75 +93,109 @@ private[vow] object Commitment:
           (),
           clock.error("V130", "Use a separate event for deadline checks.")
         )
-    val checked = declarations.traverse: source =>
-      val kept =
-        source.terms ++ source.partial.toList.map(_.total) ++ source.deadline.toList.map(_.due)
-      val distinct = (
-        Resolve.unique(kept ++ source.partial.toList.map(_.balance)),
-        Resolve.unique(source.pending)
-      ).tupled
-      val origin  = source.origin.traverse(find(_, schema.states, "state"))
-      val trigger = find(source.trigger, schema.inputs, "source event")
-      val pending = source.pending.traverse(find(_, schema.states, "state"))
-      val receipt = find(source.receipt, schema.inputs, "source event")
-      (distinct, origin, trigger, pending, receipt).tupled.andThen:
-        (_, prior, input, states, event) =>
-          val route = Route(prior, input)
-          val closed = Validated.condNec(
-            !prior.exists(states.contains),
-            (),
-            source.name.error("V127", "The issue state cannot have this commitment pending.")
-          )
-          def locate(term: Name): Checked[(Field, Int)] =
-            route.fields.zipWithIndex.filter(_._1.name == term.text) match
-              case Vector(pair) => pair.validNec[Problem]
-              case Vector() => term.error(
-                  "V128",
-                  s"Missing term '${term.text}' on ${route.label}.",
-                  "Keep a field from the issue event or the issuing state."
-                ).invalidNec
-              case _ => term.error(
-                  "V128",
-                  s"Ambiguous term '${term.text}' on ${route.label}.",
-                  "Give the state and event fields distinct names."
-                ).invalidNec
-          val fixed = source.terms.traverse(locate)
-          val partial = source.partial.traverse: rule =>
-            locate(rule.total).map: (total, slot) =>
-              val balance = total.copy(name = rule.balance.text)
-              (balance -> slot) -> (total -> slot)
-          val due = source.deadline.traverse(d => locate(d.due))
-          (closed, fixed, partial, due).tupled.andThen: (_, values, amounts, limit) =>
-            // Receipts echo the identity and current balance. The total and cutoff stay on the case.
-            val matching = values ++ amounts.map(_._1)
-            val fields   = matching ++ amounts.map(_._2) ++ limit
-            val shape    = Shape(source.name.text, fields.map(_._1).toVector)
-            val required = matching.map(_._1).toVector
-            val saved = states.zip(source.pending).traverse: (state, at) =>
-              positions(state, at, shape.fields, source.name).map(state -> _)
-            val proof = positions(event, source.receipt, required, source.name)
-            val policy =
-              source.deadline.traverse(Deadline.resolve(_, schema, prior, states, event, shape))
-            val lifecycle = Lifecycle.resolve(source, schema, shape, required)
-            (saved, proof, policy, lifecycle).mapN: (locations, indices, deadline, flow) =>
-              Commitment(
-                source.name,
-                shape,
-                route,
-                fields.map(_._2).toVector,
-                locations.toMap,
-                event,
-                indices,
-                deadline,
-                flow
-              )
-    (Resolve.unique(identities), exclusive, distinctClocks, checked).mapN((_, _, _, duties) =>
-      duties
-    )
+    val checked = declarations.traverse(source => new Declaration(source, schema).resolve)
+    Resolve.unique(identities) *> exclusive *> distinctClocks *> checked
+
+  final private case class Pending(name: Name, state: Shape)
+  final private case class Issue(route: Route, pending: List[Pending], receipt: Shape)
+  final case class IssuedField(field: Field, slot: Int)
+
+  final case class Partial(source: Source.Partial, total: IssuedField):
+    val remaining = total.copy(field = total.field.copy(name = source.balance.text))
+  final private case class Cutoff(source: Source.Deadline, due: IssuedField)
+
+  final private case class Terms(
+      identity: Vector[IssuedField],
+      quantity: Option[Partial],
+      cutoff: Option[Cutoff]
+  ):
+    // A receipt echoes the identity and current balance. The total and cutoff stay on the case.
+    private val matching = identity ++ quantity.map(_.remaining)
+    private val stored   = matching ++ quantity.map(_.total) ++ cutoff.map(_.due)
+    val required         = matching.map(_.field)
+    val fields           = stored.map(_.field)
+    val slots            = stored.map(_.slot)
+
+  final private class Declaration(source: Source.Commitment, schema: Schema):
+    private def findState(name: Name): Checked[Shape] =
+      find(name, schema.states, "state")
+
+    private def findInput(name: Name): Checked[Shape] =
+      find(name, schema.inputs, "source event")
+
+    def resolve: Checked[Commitment] =
+      val partial = source.partial.toList
+      val names =
+        source.terms ++ partial.map(_.total) ++ source.deadline.map(_.due) ++ partial.map(_.balance)
+      val unique  = Resolve.unique(names) *> Resolve.unique(source.pending)
+      val origin  = source.origin.traverse(findState)
+      val pending = source.pending.traverse(name => findState(name).map(Pending(name, _)))
+      val route   = (origin, findInput(source.trigger)).mapN(Route.apply)
+      val issue   = (route, pending, findInput(source.receipt)).mapN(Issue.apply)
+      (unique *> issue).andThen: resolved =>
+        val closed = Validated.condNec(
+          !resolved.pending.exists(entry => resolved.route.state.contains(entry.state)),
+          (),
+          source.name.error("V127", "The issue state cannot have this commitment pending.")
+        )
+        (closed *> terms(resolved.route)).andThen(layout => bind(resolved, layout))
+
+    private def terms(route: Route): Checked[Terms] =
+      val available =
+        route.fields.zipWithIndex.map((field, slot) => IssuedField(field, slot)).groupBy(
+          _.field.name
+        )
+      def locate(term: Name): Checked[IssuedField] =
+        available.get(term.text) match
+          case Some(Vector(field)) => field.validNec
+          case None => term.error(
+              "V128",
+              s"Missing term '${term.text}' on ${route.label}.",
+              "Keep a field from the issue event or the issuing state."
+            ).invalidNec
+          case _ => term.error(
+              "V128",
+              s"Ambiguous term '${term.text}' on ${route.label}.",
+              "Give the state and event fields distinct names."
+            ).invalidNec
+      val identity = source.terms.toVector.traverse(locate)
+      val quantity = source.partial.traverse: part =>
+        locate(part.total).map(Partial(part, _))
+      val cutoff = source.deadline.traverse(rule => locate(rule.due).map(Cutoff(rule, _)))
+      (identity, quantity, cutoff).mapN(Terms.apply)
+
+    private def bind(issue: Issue, terms: Terms): Checked[Commitment] =
+      val shape = Shape(source.name.text, terms.fields)
+      val saved = issue.pending.traverse: entry =>
+        positions(entry.state, entry.name, terms.fields, source.name).map(entry.state -> _)
+      val evidence = positions(issue.receipt, source.receipt, terms.required, source.name)
+      val deadline = terms.cutoff.traverse: cutoff =>
+        Deadline.resolve(
+          cutoff.source,
+          schema,
+          issue.route.state,
+          issue.pending.map(_.state),
+          issue.receipt,
+          shape,
+          cutoff.due.field
+        )
+      val lifecycle = Lifecycle.resolve(source, schema, shape, terms.required, terms.quantity)
+      (saved, evidence, deadline, lifecycle).mapN: (locations, indices, timing, actions) =>
+        Commitment(
+          name = source.name,
+          terms = shape,
+          trigger = issue.route,
+          issued = terms.slots,
+          pending = locations.toMap,
+          receipt = issue.receipt,
+          evidence = indices,
+          deadline = timing,
+          lifecycle = actions
+        )
 
   def positions(owner: Shape, at: Name, required: Vector[Field], duty: Name): Checked[Vector[Int]] =
     required.traverse: field =>
-      owner.fields.zipWithIndex.find(_._1 == field).map(_._2).toValidNec(
+      owner.positions.get(field).toValidNec(
         at.error(
           "V128",
           s"${owner.name} needs '${field.name}: ${field.kind}' to match ${duty.text}."

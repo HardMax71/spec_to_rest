@@ -43,6 +43,9 @@ fun declaration_tokens :: "local_policy \<Rightarrow> string list" where
     ''policy'' # parameters n (map (\<lambda>(x,k,_,_). [x,'':'',k]) params) @
     [''->'', t, ''{''] @ policy_tokens tree @ [''}'']"
 
+definition nested_branch :: "string \<Rightarrow> string list \<Rightarrow> string list" where
+  "nested_branch header body = header # body"
+
 fun branch_lines :: "parameter list \<Rightarrow> string \<Rightarrow> string \<Rightarrow> policy_tree \<Rightarrow> string list" where
   "branch_lines params ty pad (Yield v) = [pad @ ty @ ''.'' @ v]"
 | "branch_lines params ty pad (Switch x arms) =
@@ -52,7 +55,7 @@ fun branch_lines :: "parameter list \<Rightarrow> string \<Rightarrow> string \<
          let variants = map (\<lambda>l. kind @ ''.'' @ l) labels;
              header = pad @ ''  case '' @ concat (interpose '' | '' variants) @ '' =>''
          in case child of Yield v \<Rightarrow> [header @ '' '' @ ty @ ''.'' @ v]
-          | Switch _ _ \<Rightarrow> header # branch_lines params ty (pad @ ''    '') child) arms))"
+          | Switch _ _ \<Rightarrow> nested_branch header (branch_lines params ty (pad @ ''    '') child)) arms))"
 
 fun render_policy :: "local_policy \<Rightarrow> string list" where
   "render_policy (n,params,t,ty,tree,used) =
@@ -159,6 +162,48 @@ fun read_rhs :: "scope \<Rightarrow> string \<times> bool \<Rightarrow> rhs \<Ri
 definition tag :: "string \<Rightarrow> string" where
   "tag = map (\<lambda>c. if c = CHR ''.'' then CHR ''_'' else c)"
 
+text \<open>The source snapshot supplies the field names, types and their order.
+A fixed field must appear first in every state. An imported channel has no
+declaration here, so only its local import name is checked in this file.\<close>
+
+definition declared_type :: "string \<Rightarrow> string" where
+  "declared_type ty = (if take 2 ty = ''T_'' then drop 2 ty else ty)"
+
+fun declared_field :: "column \<Rightarrow> string \<times> string" where
+  "declared_field (name,_,ty,_) = (name, declared_type ty)"
+
+fun signature_words :: "nat \<Rightarrow> string \<times> column list \<Rightarrow> string list" where
+  "signature_words n (name, cols) = parameters name
+    (map (\<lambda>(x,ty). [x, '':'', ty]) (map declared_field (drop n cols)))"
+
+definition state_declaration :: "(string \<times> string) list \<Rightarrow> shapes \<Rightarrow> string list \<Rightarrow> bool" where
+  "state_declaration common rows words =
+    (list_all (\<lambda>(_, cols). map declared_field (take (length common) cols) = common) rows \<and>
+     separated ''|'' (map (signature_words (length common)) rows) = words)"
+
+definition channel_declaration :: "string list \<Rightarrow> shapes \<Rightarrow> string list list \<Rightarrow> bool" where
+  "channel_declaration imports rows words =
+     (map (signature_words 0) (take (length words) rows) = words \<and>
+      list_all (\<lambda>(name, _). List.member imports (takeWhile (\<lambda>c. c \<noteq> CHR ''.'') name))
+        (drop (length words) rows))"
+
+fun constructor_line :: "string \<times> column list \<Rightarrow> string" where
+  "constructor_line (name,fields) =
+    ''    case '' @ call (tag name) (map (\<lambda>(_,x,ty,_). x @ '': '' @ ty) fields)"
+
+definition constructors :: "string \<Rightarrow> shapes \<Rightarrow> string list" where
+  "constructors type_name variants =
+     (if variants = [] then [''  sealed trait '' @ type_name @ '' derives CanEqual'']
+      else (''  enum '' @ type_name @ '' derives CanEqual:'') # map constructor_line variants)"
+
+lemma constructor_layout:
+  assumes "i < length variants"
+  shows "constructors type_name variants ! Suc i = constructor_line (variants ! i)"
+proof -
+  have "variants \<noteq> []" using assms by auto
+  then show ?thesis using assms by (simp add: constructors_def)
+qed
+
 fun read_output :: "shapes \<Rightarrow> scope \<Rightarrow> assignment \<Rightarrow> construct" where
   "read_output fields env (name, args) = (tag name,
     map (\<lambda>(x, y, ty, opt). read_rhs env (ty,opt)
@@ -191,12 +236,14 @@ fun read_choices ::
 
 fun read_rule :: "shapes \<Rightarrow> shapes \<Rightarrow> shapes \<Rightarrow> string \<Rightarrow> pattern_fields option \<Rightarrow> statement \<Rightarrow> handler list" where
   "read_rule states events sinks fallback saved (Rule assertion e gs a b) =
-    (if assertion \<and> saved \<noteq> None then [Expect] else
-      (let env = (case saved of None \<Rightarrow> [] | Some s \<Rightarrow> bind_fields states True s)
-                 @ bind_fields events False e
-       in [Handle (map_option (variant_of states) saved, variant_of events e)
-            (map (Guard \<circ> read_guard env) gs) (read_answer states sinks env a)
-            (map_option (read_answer states sinks env) b)]))"
+    (let env = (case saved of None \<Rightarrow> [] | Some s \<Rightarrow> bind_fields states True s)
+                @ bind_fields events False e;
+         r = (map_option (variant_of states) saved, variant_of events e);
+         tests = map (read_guard env) gs;
+         action = read_answer states sinks env a;
+         other = map_option (read_answer states sinks env) b
+     in [if assertion \<and> saved \<noteq> None then Expect r tests action other
+         else Handle r (map Guard tests) action other])"
 | "read_rule states events sinks fallback saved (Group e fields wrong gs denied arms) =
     (let previous = bind_fields states True (the saved);
          incoming = bind_fields events False (fst e, snd e @ map (\<lambda>x. (x, Some (''paired_'' @ x))) fields);
@@ -256,16 +303,44 @@ fun read_process file lthy =
     val fixed = take_prefix (fn token => token <> "state") (drop 5 state)
     val body = dotted (drop_prefix (fn token => token <> "start") tokens)
     val (rules,finish) = chop_prefix (fn token => token <> "otherwise") body
-    val rhs = HOLogic.mk_list HOLogic.stringT (map HOLogic.mk_string (rules @ take 4 finish))
+    val header = take_prefix (fn token => token <> "process") tokens
+    val state_words = take_prefix (fn token => token <> "start")
+      (drop 1 (drop_prefix (fn token => token <> "state") state))
+    fun messages owner (name :: rest) =
+          let
+            val (fields, more) = (case rest of
+                "(" :: _ => let val (args, tail) = chop_prefix (fn t => t <> ")") rest
+                            in (args @ [")"], drop 1 tail) end
+              | _ => ([],rest))
+            val row = (owner ^ "." ^ name) :: fields
+          in row :: (case more of "|" :: xs => messages owner xs | _ => []) end
+      | messages _ [] = error "Missing port variant"
+    fun channels kind (direction :: owner :: "=" :: rest) =
+          (if direction = kind then messages owner rest else []) @ channels kind rest
+      | channels kind (_ :: rest) = channels kind rest
+      | channels _ [] = []
+    fun imported ("import" :: ":" :: xs) = imported xs
+      | imported ("import" :: xs) = selections (drop 1 (drop_prefix (fn t => t <> "{") xs))
+      | imported (_ :: xs) = imported xs
+      | imported [] = []
+    and selections ("}" :: xs) = imported xs
+      | selections ("," :: xs) = selections xs
+      | selections (_ :: "as" :: alias :: xs) = alias :: selections xs
+      | selections (name :: xs) = name :: selections xs
+      | selections [] = error "Unclosed import"
+    fun strings words = HOLogic.mk_list HOLogic.stringT (map HOLogic.mk_string words)
+    fun rows kind = HOLogic.mk_list (HOLogic.listT HOLogic.stringT)
+      (map strings (channels kind header))
+    fun evidence name value = Local_Theory.define ((Binding.name name, NoSyn),
+      ((Binding.name (name ^ "_def"), []), value)) #> snd
   in
-    lthy |> Local_Theory.define ((Binding.name "policy_words", NoSyn),
-      ((Binding.name "policy_words_def", []), HOLogic.mk_list HOLogic.stringT
-        (map HOLogic.mk_string declarations))) |> snd
-    |> Local_Theory.define ((Binding.name "fixed_words", NoSyn),
-      ((Binding.name "fixed_words_def", []), HOLogic.mk_list HOLogic.stringT
-        (map HOLogic.mk_string fixed))) |> snd
-    |> Local_Theory.define ((Binding.name "source_words", NoSyn),
-      ((Binding.name "source_words_def", []), rhs)) |> snd
+    lthy |> evidence "policy_words" (strings declarations)
+      |> evidence "fixed_words" (strings fixed)
+      |> evidence "state_words" (strings state_words)
+      |> evidence "imported_names" (strings (imported header))
+      |> evidence "event_words" (rows "source")
+      |> evidence "request_words" (rows "sink")
+      |> evidence "source_words" (strings (rules @ take 4 finish))
   end
 \<close>
 

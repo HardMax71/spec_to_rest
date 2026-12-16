@@ -171,6 +171,14 @@ class CompilerTest extends CatsEffectSuite:
         assertEquals(denied.status, 4)
         assert(denied.ascii.contains("PairDecisionChecks.scala"))
 
+  test("a process with no inline claims gets no expectation certificate"):
+    Samples.scratch.use: folder =>
+      val file = "modules/driver/src/test/resources/ordered.vow"
+      val args = List("build", file, "--proof", "--out", folder.toString)
+      Main.execute(args).map: result =>
+        assertEquals(result.status, 0, result)
+        assert(!result.text.contains("_Expectations.thy"))
+
   test("a proof reads the Scala method beside it and preserves the generated checks"):
     Samples.scratch.use: folder =>
       val args = List("build", Samples.second, "--proof", "--out", folder.toString)
@@ -180,6 +188,7 @@ class CompilerTest extends CatsEffectSuite:
         source  <- Samples.read(Samples.second)
         _       <- Samples.read(folder.resolve("Vow_QuoteDecision.vowsrc").toString).assertEquals(source)
         proof   <- Samples.read(folder.resolve("Vow_QuoteDecision.thy").toString)
+        claims  <- Samples.read(folder.resolve("Vow_QuoteDecision_Expectations.thy").toString)
         bridge  <- Samples.read(folder.resolve("QuoteDecision.scala").toString)
         native  <- Samples.read(folder.resolve("Vow_QuoteDecision_Native.thy").toString)
         asm     <- Samples.read(folder.resolve("QuoteDecision.S").toString)
@@ -190,6 +199,9 @@ class CompilerTest extends CatsEffectSuite:
         assert(tests.contains("QuoteDecision"))
         assert(proof.contains("external_file \"QuoteDecision.scala\""))
         assert(bridge.contains("def decideWith("))
+        assert(claims.contains("length (filter is_claim rules) = 3"))
+        assert(claims.contains("checked_claims rules"))
+        assert(claims.contains("selected_expectation[OF _ inline_claims]"))
         assert(native.contains("bridge_correct"))
         assert(native.contains("selects_AArch64"))
         assert(native.contains("selects_AMD64"))

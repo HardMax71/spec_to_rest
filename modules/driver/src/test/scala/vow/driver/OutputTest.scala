@@ -23,7 +23,7 @@ class OutputTest extends CatsEffectSuite:
       List("check", process),
       0,
       "PASS  Shop.Returns v1",
-      List("1 expectation across 14 representative inputs.")
+      List("1 expectation across 7 representative inputs.", "Z3 checked the typed inputs.")
     ),
     (
       List("explore", checkout),
@@ -60,7 +60,7 @@ class OutputTest extends CatsEffectSuite:
       List("check", process, "--budget", "1"),
       3,
       "INCONCLUSIVE V202",
-      List("4 checks", "1 representative input.", "Inspector.Passed", "use --budget 14")
+      List("4 checks", "remaining budget", "Inspector.Passed", "without --budget 1")
     ),
     (
       List("verify", checkout, "AF(finished)"),
@@ -73,11 +73,11 @@ class OutputTest extends CatsEffectSuite:
       0,
       "REVIEW  Freight.Desk v1 -> v2",
       List(
-        "places=2",
+        "1. Desk.Open(places=2, cents=1)",
         "Before    Move to Waiting",
         "request Booking.Reserve",
         "After     Reject with NotApplicable",
-        "354 representative inputs"
+        "15 representative inputs"
       )
     ),
     (

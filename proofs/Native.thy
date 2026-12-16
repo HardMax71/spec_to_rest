@@ -114,7 +114,7 @@ proof -
 qed
 
 fun decimal :: "nat \<Rightarrow> string" where
-  "decimal n = (if n < 10 then [] else decimal (n div 10)) @ [''0123456789'' ! (n mod 10)]"
+  "decimal n = (if n < 10 then [] else decimal (n div 10)) @ take 1 (drop (n mod 10) ''0123456789'')"
 
 fun test_lines :: "nat \<Rightarrow> test list \<Rightarrow> string list" where
   "test_lines i [] = []"

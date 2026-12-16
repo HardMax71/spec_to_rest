@@ -1,0 +1,6 @@
+edition 1
+flow Routing {
+  use Worker finish Closed
+  link Worker.Internal.Send -> Worker.Bus.Read
+  offer Worker.Desk.Start(first=LeftSide, second=RightSide, extras=[Wrap, Print])
+}

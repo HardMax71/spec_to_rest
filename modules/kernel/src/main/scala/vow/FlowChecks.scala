@@ -12,11 +12,12 @@ import scala.collection.mutable
 final private[vow] class FlowChecks(api: FlowNames, name: String, digest: String):
   private val flow  = api.flow
   private val suite = new ScalaChecks.Suite(flow.actors.values.head.plan, name)
-  private val inputs = flow.offers ++ flow.open.toList.sortBy((id, s) => (id, s.name)).flatMap:
-    (id, shape) =>
-      val plan  = flow.actors(id).plan
-      val space = new Examples.Space(Route(None, shape), plan.schema, Examples.pivots(plan))
-      space.cells.take(4).map(cell => Message(id, cell.input))
+  private val inputs = flow.offers ++ flow.inlets.flatMap: port =>
+    val id    = port.actor
+    val shape = port.shape
+    val plan  = flow.actors(id).plan
+    val space = new Examples.Space(Route(None, shape), plan.schema, Examples.pivots(plan))
+    space.cells.take(4).map(cell => Message(id, cell.input))
 
   private val width =
     inputs.flatMap(_.data.values.collect { case Scalar.Key(i) => i + 1 }).maxOption.getOrElse(0)
@@ -39,9 +40,10 @@ final private[vow] class FlowChecks(api: FlowNames, name: String, digest: String
       val work = out.outgoing.map(m => values.record(m.actor, api.requests, m.data))
       val args = List(values.state(out.state), list(resources), list(work))
       "Some(" + call("F.Transition", args, 58) + ")"
-    val duties = step.toList.flatMap(_.state.toList.sortBy(_._1)).flatMap: (who, saved) =>
-      flow.actors(who).plan.projections.flatMap(_.open(saved)).map: duty =>
-        values.record(who, api.duties, duty)
+    val duties = step.toList.flatMap(_.state.toList.sortBy((actor, _) => actor)).flatMap:
+      (who, saved) =>
+        flow.actors(who).plan.projections.flatMap(_.open(saved)).map: duty =>
+          values.record(who, api.duties, duty)
     call(
       "Sample",
       List(
@@ -170,7 +172,10 @@ final private[vow] class FlowChecks(api: FlowNames, name: String, digest: String
       |
       |  private def compete(host: Probe, sample: Sample, shared: Boolean, change: F.Transition): Unit =
       |    val (before, a) = prepare(host, sample, "A")
-      |    val b = if shared then prepare(host, sample, "B")._2 else a.copy(id = "competing")
+      |    val b = if shared then
+      |      val (_, competing) = prepare(host, sample, "B")
+      |      competing
+      |    else a.copy(id = "competing")
       |    val (left, right) = host.race(a, b)
       |    val (winner, loser) = (left, right) match
       |      case (Result.Accepted, Result.Refused) => (a, b)

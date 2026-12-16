@@ -7,35 +7,65 @@ datatype expr =
   | Calculate expr string expr | Choose expr string expr expr expr | Invoke string "expr list"
 
 type_synonym comparison = "expr \<times> string \<times> expr"
-datatype test = Guard comparison | Unless "comparison list"
+datatype 'a condition = Guard 'a | Unless "'a list"
+type_synonym test = "comparison condition"
+
+fun guard_holds :: "('a \<Rightarrow> bool) \<Rightarrow> 'a condition \<Rightarrow> bool" where
+  "guard_holds p (Guard t) = p t"
+| "guard_holds p (Unless ts) = (\<not> list_all p ts)"
+
+definition accepts_guards :: "('a \<Rightarrow> bool) \<Rightarrow> 'a condition list \<Rightarrow> bool" where
+  "accepts_guards p gs = list_all (guard_holds p) gs"
+
+definition conditions :: "'a list \<Rightarrow> 'a list \<Rightarrow> 'a condition list" where
+  "conditions positive negative =
+    map Guard positive @ (if negative = [] then [] else [Unless negative])"
+
+lemma conditions_correct:
+  "accepts_guards p (conditions ts us) \<longleftrightarrow>
+    ((\<forall>t\<in>set ts. p t) \<and> (us = [] \<or> \<not> (\<forall>u\<in>set us. p u)))"
+  unfolding conditions_def accepts_guards_def by (auto simp: list_all_iff)
 type_synonym construct = "string \<times> expr list"
 type_synonym variant = "string \<times> bool"
 type_synonym route = "variant option \<times> variant"
 
 datatype result = Reject string | Commit construct "construct list"
-datatype handler = Expect | Handle route "test list" result "result option"
-datatype clause = Branch route "test list" result
+datatype ('r,'g,'a,'e) instruction = Expect 'r "'e list" 'a "'a option"
+  | Handle 'r "'g list" 'a "'a option"
+datatype ('r,'g,'a) row = Branch 'r "'g list" 'a
 
-fun choose_rule :: "handler list \<Rightarrow> route \<Rightarrow> (test \<Rightarrow> bool) \<Rightarrow> result \<Rightarrow> result" where
+type_synonym handler = "(route,test,result,comparison) instruction"
+type_synonym clause = "(route,test,result) row"
+
+fun choose_rule :: "('r,'g,'a,'e) instruction list \<Rightarrow> 'r \<Rightarrow> ('g \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> 'a" where
   "choose_rule [] r p d = d"
-| "choose_rule (Expect # rs) r p d = choose_rule rs r p d"
+| "choose_rule (Expect s gs a b # rs) r p d = choose_rule rs r p d"
 | "choose_rule (Handle s ts a b # rs) r p d =
     (if s \<noteq> r then choose_rule rs r p d
      else if (\<forall>t \<in> set ts. p t) then a
      else case b of None \<Rightarrow> choose_rule rs r p d | Some alt \<Rightarrow> alt)"
 
-fun lower :: "handler list \<Rightarrow> clause list" where
+fun lower :: "('r,'g,'a,'e) instruction list \<Rightarrow> ('r,'g,'a) row list" where
   "lower [] = []"
-| "lower (Expect # rs) = lower rs"
+| "lower (Expect s gs a b # rs) = lower rs"
 | "lower (Handle s ts a b # rs) =
     Branch s ts a # (case b of None \<Rightarrow> lower rs | Some alt \<Rightarrow> Branch s [] alt # lower rs)"
 
-fun dispatch :: "clause list \<Rightarrow> route \<Rightarrow> (test \<Rightarrow> bool) \<Rightarrow> result \<Rightarrow> result" where
+fun dispatch :: "('r,'g,'a) row list \<Rightarrow> 'r \<Rightarrow> ('g \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> 'a" where
   "dispatch [] r p d = d"
 | "dispatch (Branch s ts a # bs) r p d =
     (if s = r \<and> list_all p ts then a else dispatch bs r p d)"
 
 theorem lowering_correct: "dispatch (lower rs) r p d = choose_rule rs r p d"
+  by (induction rs rule: lower.induct) (auto simp: list_all_iff split: option.splits)
+
+fun first_match :: "('r \<Rightarrow> bool) \<Rightarrow> ('g \<Rightarrow> bool) \<Rightarrow> ('r,'g,'a) row list \<Rightarrow> 'a option" where
+  "first_match matches p [] = None"
+| "first_match matches p (Branch s ts a # cs) =
+    (if matches s \<and> list_all p ts then Some a else first_match matches p cs)"
+
+theorem selected_rule:
+  "(case first_match (\<lambda>s. s = r) p (lower rs) of None \<Rightarrow> d | Some a \<Rightarrow> a) = choose_rule rs r p d"
   by (induction rs rule: lower.induct) (auto simp: list_all_iff split: option.splits)
 
 fun interpose :: "'a \<Rightarrow> 'a list \<Rightarrow> 'a list" where
@@ -126,9 +156,19 @@ fun read_decision file lthy =
             let val (scope,more) = chop_prefix (fn s => s <> "") xs
             in x :: scope @ policies more end
           else policies xs
+    fun public [] = []
+      | public (x :: xs) =
+          if exists (fn group => String.isPrefix ("  enum " ^ group ^ " ") x orelse
+              String.isPrefix ("  sealed trait " ^ group ^ " ") x) ["State","Event","Request"]
+          then let val (scope,more) = chop_prefix (fn s => s <> "") xs
+               in x :: scope @ public more end
+          else public xs
     val rhs = HOLogic.mk_list HOLogic.stringT (map HOLogic.mk_string body)
   in
-    lthy |> Local_Theory.define ((Binding.name "emitted_policies", NoSyn),
+    lthy |> Local_Theory.define ((Binding.name "emitted_schema", NoSyn),
+      ((Binding.name "emitted_schema_def", []), HOLogic.mk_list HOLogic.stringT
+        (map HOLogic.mk_string (public lines)))) |> snd
+    |> Local_Theory.define ((Binding.name "emitted_policies", NoSyn),
       ((Binding.name "emitted_policies_def", []), HOLogic.mk_list HOLogic.stringT
         (map HOLogic.mk_string (policies lines)))) |> snd
     |> Local_Theory.define ((Binding.name "emitted", NoSyn),

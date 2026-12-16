@@ -13,11 +13,6 @@ private[vow] object Numbers:
     else if parts.length == 2 && parts.last.length == scale then parts.mkString.toIntOption
     else None
 
-  def eval(a: Int, op: String, b: Int): Long =
-    if op == "+" then a.toLong + b
-    else if op == "-" then a.toLong - b
-    else a.toLong * b
-
   def show(domain: Domain, n: Int): String =
     domain match
       case Domain.Range(_, _, scale) => render(n, scale)

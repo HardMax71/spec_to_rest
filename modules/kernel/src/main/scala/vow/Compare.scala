@@ -20,6 +20,9 @@ object Compare:
       (((header :: changes) :+ s"Checked $inputs $scope.") ++ additions).mkString("\n\n")
 
   def apply(old: Verify.Checked, next: Verify.Checked, budget: Int): Either[Problem, Report] =
+    compatible(old, next).flatMap(_ => compare(old, next.plan, budget, None, Migration.Coverage()))
+
+  private[vow] def compatible(old: Verify.Checked, next: Verify.Checked): Either[Problem, Unit] =
     val prior   = old.plan
     val current = next.plan
     if !old.proved || !next.proved then
@@ -41,7 +44,7 @@ object Compare:
             "Incompatible public schema. " + detail,
             "Supply --migration with a mapping for existing states, events and pending requests."
           ))
-        case None => compare(old, current, budget, None)
+        case None => Right(())
 
   private def incompatible(a: Schema, b: Schema): Option[String] =
     def publicShapes(s: Schema): Map[String, Shape] =
@@ -62,10 +65,12 @@ object Compare:
       breaksClaim: Boolean
   )
 
-  private[vow] def migrated(mapping: Migration, budget: Int): Either[Problem, Report] =
-    compare(mapping.previous, mapping.next, budget, Some(mapping))
-
-  private[vow] def inputs(old: Plan, next: Plan, migration: Option[Migration]): Examples.Inputs =
+  private[vow] def inputs(
+      old: Plan,
+      next: Plan,
+      migration: Option[Migration],
+      coverage: Examples.Coverage = Map.empty
+  ): Examples.Inputs =
     val pivots = (Examples.pivots(old) ++ Examples.pivots(next) ++ migration.toList.flatMap(
       _.constants
     )).distinct.sorted
@@ -77,16 +82,17 @@ object Compare:
     val exact = Examples.calculated(old) ++ Examples.calculated(next) ++ migration.toList.flatMap(
       _.calculated
     )
-    new Examples.Inputs(old.schema, routes.toSet, pivots, exact)
+    new Examples.Inputs(old.schema, routes.toSet, pivots, exact, coverage)
 
-  private def compare(
+  private[vow] def compare(
       previous: Verify.Checked,
       next: Plan,
       budget: Int,
-      migration: Option[Migration]
+      migration: Option[Migration],
+      coverage: Migration.Coverage
   ): Either[Problem, Report] =
     val old    = previous.plan
-    val spaces = inputs(old, next, migration).spaces
+    val spaces = inputs(old, next, migration, coverage.previous).spaces
     val total  = spaces.map(_.size).sum
     if total > budget then
       Left(next.module.error(
@@ -94,7 +100,7 @@ object Compare:
         s"Comparison needs $total inputs. Raise --budget above $budget."
       ))
     else
-      val edges       = List.newBuilder[(Option[Record], (Record, Record))]
+      val edges       = List.newBuilder[Edge]
       val differences = List.newBuilder[Difference]
       spaces.foreach: space =>
         space.cells.foreach: c =>
@@ -103,14 +109,15 @@ object Compare:
           val after    = migration.fold(c)(_.cell(c)).decide(next)
           before match
             case Outcome.Commit(to, _) if !c.state.contains(to) =>
-              val _ = edges += c.state -> (c.input -> to)
+              val _ = edges += Edge(c.state, c.input, to)
             case _ => ()
           if expected != after then
             val claimed = old.rulesFor(c.route).exists(r => r.expectation && c.choose(r).isDefined)
             val _       = differences += Difference(c, before, after, claimed)
-      val histories = shortest(edges.result().groupMap(_._1)(_._2))
       val deltas    = differences.result()
-      val groups    = deltas.groupBy(d => (d.cell.route.label, d.breaksClaim)).toList.sortBy(_._1)
+      val histories = shortest(old, edges.result(), deltas.flatMap(_.cell.state))
+      val groups =
+        deltas.groupBy(d => (d.cell.route.label, d.breaksClaim)).toList.sortBy((group, _) => group)
       val samples = groups.map: (_, ds) =>
         val best = ds.minBy(d => histories.get(d.cell.state).fold(Int.MaxValue)(_.size))
         (best, histories.get(best.cell.state))
@@ -120,7 +127,7 @@ object Compare:
         "Expectation declarations differ. Check the owner's approval."
       )
       val versions = s"v${old.version} -> v${next.version}"
-      val replayChanges = previous.runs.flatMap: run =>
+      val replayChanges = previous.replays.examples.flatMap: run =>
         run.decisions.iterator.zipWithIndex.flatMap { case (step, index) =>
           val mapped   = migration.fold(step.cell)(_.cell(step.cell))
           val expected = migration.fold(step.outcome)(_.outcome(step.outcome))
@@ -173,7 +180,9 @@ object Compare:
         Report(changes, total.toInt, broken, s"${old.module.text} $versions", status, scope)
       migration match
         case Some(mapping) if !broken =>
-          UpgradeReview(mapping, budget).map(notes => report.copy(additions = notes))
+          UpgradeReview(mapping, budget, coverage.additions).map(notes =>
+            report.copy(additions = notes)
+          )
         case _ => Right(report)
 
   private def reviewExamples(old: Plan, next: Plan): List[String] =
@@ -196,17 +205,47 @@ object Compare:
   private type History = List[Record]
   private type Key     = Option[Record]
 
-  private[vow] def shortest(edges: Map[Key, List[(Record, Record)]]): Map[Key, History] =
+  final case class Edge(previous: Option[Record], input: Record, next: Record)
+
+  // Two solver regions can choose different values for a copied field. Try the
+  // reported values in a real opening event before declaring a path unknown.
+  private def openings(plan: Plan, transitions: List[Edge], targets: List[Record]): List[Edge] =
+    val initial  = transitions.filter(_.previous.isEmpty)
+    val existing = initial.map(_.next).toSet
+    val templates = initial.flatMap: edge =>
+      val cell = Cell(None, edge.input)
+      cell.selection(plan).toList.flatMap: answer =>
+        answer.action match
+          case Action.Move(next, _) => List(next.shape -> (next.args, edge.input))
+          case Action.Reject(_)     => Nil
+    val byShape = templates.groupMap((shape, _) => shape)((_, template) => template)
+    targets.distinct.filterNot(existing).flatMap: target =>
+      byShape.getOrElse(target.shape, Nil).iterator.flatMap: (terms, input) =>
+        val values = terms.zip(target.values).foldLeft(input.values):
+          case (fields, (Atom.Slot(index), value)) => fields.updated(index, value)
+          case (fields, _)                         => fields
+        val event = input.copy(values = values)
+        Cell(None, event).decide(plan) match
+          case Outcome.Commit(next, _) if next == target => Some(Edge(None, event, next))
+          case _                                         => None
+      .nextOption()
+
+  private[vow] def shortest(
+      plan: Plan,
+      transitions: List[Edge],
+      targets: List[Record]
+  ): Map[Key, History] =
+    val edges = (transitions ++ openings(plan, transitions, targets)).groupBy(_.previous)
     @scala.annotation.tailrec
     def visit(queue: Queue[Key], paths: Map[Key, History]): Map[Key, History] =
       queue.dequeueOption match
         case None => paths
         case Some((here, rest)) =>
           val (pending, known) = edges.getOrElse(here, Nil).foldLeft((rest, paths)) {
-            case (acc @ (todo, seen), (event, to)) =>
-              val dest = Some(to)
+            case (acc @ (todo, seen), edge) =>
+              val dest = Some(edge.next)
               if seen.contains(dest) then acc
-              else (todo.enqueue(dest), seen.updated(dest, event :: paths(here)))
+              else (todo.enqueue(dest), seen.updated(dest, edge.input :: paths(here)))
           }
           visit(pending, known)
     visit(Queue(None), Map(None -> Nil))

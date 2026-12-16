@@ -2,9 +2,11 @@ package vow
 
 import vow.Explore.Report
 import vow.Flow.State
+import vow.InputDomain.Refinement
 
 private[vow] object Timeline:
   final private case class Interval(first: Long, length: BigInt)
+  final private case class Span(interval: Interval, offsets: Vector[Int], gaps: Vector[Int])
   final private case class Profile(data: Vector[State], gaps: Vector[Int]) derives CanEqual
   final private case class Sample(key: Profile, fine: Vector[Int], required: BigInt)
 
@@ -45,6 +47,7 @@ final private[vow] class Timeline private (
 ):
   import Timeline.Profile
   import Timeline.Sample
+  import Timeline.Span
   import Timeline.times
 
   private val wide = intervals.filter(_.length > slots)
@@ -53,7 +56,7 @@ final private[vow] class Timeline private (
       Vector.tabulate(interval.length.min(slots).toInt)(i => interval.first + i)
     (values ++ pins).sorted.map(Scalar.Moment.apply)
 
-  private def layout(states: Vector[State]) =
+  private def layout(states: Vector[State]): Vector[Span] =
     val observed = times(states)
     wide.flatMap: interval =>
       val offsets = observed.collect:
@@ -61,12 +64,13 @@ final private[vow] class Timeline private (
           (time - interval.first).toInt
       Option.when(offsets.nonEmpty):
         val gaps = (-1 +: offsets).zip(offsets :+ slots).map((lo, hi) => hi - lo - 1)
-        (interval, offsets, gaps)
+        Span(interval, offsets, gaps)
 
   private def sample(states: Vector[State]): Sample =
     val spans = layout(states)
-    val names = spans.flatMap: (interval, offsets, _) =>
-      offsets.zipWithIndex.map((pos, i) => (interval.first + pos) -> (interval.first + i))
+    val names = spans.flatMap: span =>
+      val start = span.interval.first
+      span.offsets.zipWithIndex.map((pos, i) => (start + pos) -> (start + i))
     .toMap
     val data = states.map: state =>
       state.map: (actor, record) =>
@@ -74,10 +78,10 @@ final private[vow] class Timeline private (
           case Scalar.Moment(n) => Scalar.Moment(names.getOrElse(n, n))
           case scalar           => scalar
         actor -> record.copy(values = normalized)
-    val gaps = spans.flatMap(_._3)
-    val required = spans.map: (_, _, sizes) =>
+    val gaps = spans.flatMap(_.gaps)
+    val required = spans.map: span =>
       // At least one gap can absorb all spare ticks. Every other refinement is independent.
-      val loose   = sizes.count(_ >= depth)
+      val loose   = span.gaps.count(_ >= depth)
       val choices = BigInt(refined - depth)
       (choices + 1).pow(loose) - choices.pow(loose)
     .product
@@ -90,9 +94,9 @@ final private[vow] class Timeline private (
   def coversPairs(pairs: Iterable[(State, State)]): Boolean =
     covers(pairs.map((a, b) => sample(Vector(a, b))))
 
-  def stable(graph: Reachable, shortcut: InputDomain.Shortcut): Either[Report, (Int, Boolean)] =
+  def stable(graph: Reachable, shortcut: InputDomain.Shortcut): Either[Report, Refinement[Flow]] =
     val rows = graph.nodes.map(n => sample(n.cases))
-    if !covers(rows) then Right((graph.remaining, false))
+    if !covers(rows) then Right(Refinement.Retry(graph.remaining))
     else
       def partition[A](labels: Vector[A]): Vector[Int] =
         val ids = labels.distinct.zipWithIndex.toMap
@@ -101,8 +105,8 @@ final private[vow] class Timeline private (
       val groups = rows.indices.groupBy(i => rows(i).key).values.filter(_.size > 1)
       val cost   = rows.size.toLong + graph.edges.iterator.map(_.size.toLong).sum
       @scala.annotation.tailrec
-      def refine(colors: Vector[Int], left: Int): Either[Report, (Int, Boolean)] =
-        if groups.isEmpty then Right((left, true))
+      def refine(colors: Vector[Int], left: Int): Either[Report, Refinement[Flow]] =
+        if groups.isEmpty then Right(Refinement.Complete(graph.flow))
         else if left < cost || groups.exists(group =>
             group.exists(i => colors(i) != colors(group.head))
           )
@@ -113,19 +117,20 @@ final private[vow] class Timeline private (
             case Some(result) => Left(result)
             case None if left < cost =>
               Left(Report(3, "V403 Timestamp refinement exhausted --budget."))
-            case None => Right((left - cost.toInt, false))
+            case None => Right(Refinement.Retry(left - cost.toInt))
         else
           val next = partition(colors.indices.toVector.map(i =>
             colors(i) -> graph.edges(i).iterator.map(e => colors(e.dest)).toSet
           ))
           val remaining = left - cost.toInt
-          if next == colors then Right((remaining, true)) else refine(next, remaining)
+          if next == colors then Right(Refinement.Complete(graph.flow)) else refine(next, remaining)
       refine(partition(labels), graph.remaining)
 
   def stretch(state: State): Long => Long =
-    val boundaries = layout(Vector(state)).map: (interval, offsets, gaps) =>
-      val gap    = gaps.indexWhere(_ >= refined)
-      val before = offsets.lift(gap).getOrElse(slots)
+    val boundaries = layout(Vector(state)).map: span =>
+      val interval = span.interval
+      val gap      = span.gaps.indexWhere(_ >= refined)
+      val before   = span.offsets.lift(gap).getOrElse(slots)
       (interval.first, before, (interval.length - slots).toLong)
     n =>
       boundaries.collectFirst:

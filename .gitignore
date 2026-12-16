@@ -12,9 +12,6 @@ project/project/
 # sbt-antlr4 generated sources
 modules/*/src_managed/
 
-# GraalVM native-image workdir
-modules/*/target/native-image/
-
 # Build output
 dist/
 build/

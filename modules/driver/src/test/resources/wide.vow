@@ -1,0 +1,11 @@
+edition 1
+module Meter version 1
+key Reading
+type Count = Int[0..2147483647]
+source Desk = Receive(value: Count)
+
+process Meter by Reading {
+  state Saved(value: Count)
+  start Desk.Receive(value) -> Saved(value = value * 1)
+  otherwise reject AlreadySaved
+}

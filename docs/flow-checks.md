@@ -69,11 +69,29 @@ isabelle build -j 1 -o threads=2 -D "$check"
 
 ## Verify a temporal query
 
-[Reachable](../modules/kernel/src/main/scala/vow/Reachable.scala) starts from a fixed number of fresh cases. Each edge represents one accepted external input and all the internal work it causes. The model omits moves that would exceed shared capacity. A step that violates a local safety rule fails the analysis. Each attempt costs the delivery count and one additional unit for each other case. Budget exhaustion gives status 3.
+[Reachable](../modules/kernel/src/main/scala/vow/Reachable.scala) starts from a fixed number of fresh cases. Each edge represents one accepted external input and all the internal work it causes. The model omits moves that would exceed shared capacity. A step that violates a local safety rule fails the analysis. Each attempt costs the delivery count and one additional unit for each other case. An unfinished analysis gives status 3.
 
 [Temporal](../modules/kernel/src/main/scala/vow/Temporal.scala) checks [branching-time properties](flows.md#read-the-query) using [computation tree logic](https://www.cs.cmu.edu/~fp/courses/15816-s10/lectures/18-modck.pdf). It computes the configurations satisfying each subformula. To check a strong until, start with the goal configurations. Add a predecessor satisfying the guard when one successor qualifies for `EU`, or all successors qualify for `AU`. Continue until the set stops growing. A cycle that can avoid the goal prevents universal progress. There is no cutoff on path length.
 
-The query requires a closed graph. Its work estimate is the number of vertices plus edges, multiplied by the number of terms after expanding the operators. A separate allowance of `--budget` covers this estimate. Split queries longer than 4096 characters or with more than 96 opening parentheses and negations combined.
+The query requires a closed graph. The branching-time checker estimates work using the number of vertices plus edges, multiplied by the number of terms after expanding the operators. A separate allowance of `--budget` covers this estimate. Split queries longer than 4096 characters or with more than 96 opening parentheses and negations combined.
+
+### When TLC runs
+
+The driver calls the [bundled TLC launcher](CONTRIBUTING.md#verification-tools) with a [TLA+ model](../modules/kernel/src/main/scala/vow/Tla.scala) for a single temporal operator over state conditions. This covers `AX`, `EX`, `AF`, `EF`, `AG`, `EG`, `AU` and `EU`, including a negated query. Flow assertions take the same path. A nested question such as `AG(EF(finished))` asks whether a way out exists from **each** reachable configuration. The branching-time checker answers that directly. In a development checkout it can also handle queries when TLC is absent. Some clock models use a separate [time argument](inputs.md).
+
+The model starts each case at the first state of a single-case graph. A step advances one case and checks the combined capacity limits. Even a retry that returns to the same state changes a Boolean marker. This lets TLC distinguish the retry from arbitrarily waiting without an event. If no move is possible the state repeats forever. The model requires progress while moves exist, without requiring any particular case or event to get a turn.
+
+For `AF(finished)`, TLC looks for a path that can avoid completion forever. For `EF(finished)`, it looks for a counterexample to the claim that completion is unreachable. The [monitor proofs](../proofs/Monitor.thy) cover the next-step and strong-until tests and how to interpret these results. The model translation and TLC itself are trusted.
+
+TLC can explore large case combinations without constructing the full product in Scala first. For smaller graphs, traces and certificates, the driver checks the two answers for agreement. Disagreement, timeout or incomplete solver output leaves the query inconclusive. A successful `--proof` still needs the complete local certificate.
+
+### How the local checker checks its answer
+
+Consider a retry that can return to the same state forever. Following the retry back to itself cannot justify a claim that the process must finish. The search assigns a distance to each state it believes can reach the goal. The [exported checker](../proofs/Ranked_Temporal.thy) verifies the distances on every edge.
+
+For an existential query, at least one successor needs a smaller distance. For a universal query, all successors do. The checker also examines every excluded state to catch paths the search missed. Isabelle proves that these two checks recover the exact set of states that satisfy strong until on the supplied graph. The graph and the labels assigned to its states still need independent review.
+
+### Check the temporal certificate
 
 [Temporal.thy](../proofs/Temporal.thy) defines the meaning of strong until as a least fixed point. Its independent evaluator scans the whole table until stable. The `checked_sound` theorem proves that any returned set equals the semantics of the formula. The generated theory makes Isabelle recompute that set, compare it with the compiler's answer and prove membership of the initial configuration.
 

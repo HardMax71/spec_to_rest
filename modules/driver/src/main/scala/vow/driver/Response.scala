@@ -11,7 +11,7 @@ object Response:
     text.flatMap: c =>
       if c == '\n' || (c >= ' ' && c <= '~') then c.toString else f"\\u${c.toInt}%04x"
 
-  private val incomplete = Set("V202", "V206", "V207", "V301", "V304")
+  private val incomplete = Set("V202", "V206", "V207", "V215", "V301", "V304")
 
   private[driver] def problems(input: Driver.Input, issues: List[Problem]): Response =
     val lines   = input.text.linesIterator.toVector

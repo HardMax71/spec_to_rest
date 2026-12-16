@@ -10,6 +10,17 @@ class SourceQualityTest extends CatsEffectSuite:
   private def inspect(text: String): Vector[String] =
     SourceQuality.findings(Vector("Sample.scala" -> text))
 
+  test("flag positional reads while allowing named fields, tuple patterns and literal text"):
+    IO:
+      val code = """val (key, value) = entry
+                   |val name = items.map(_.name)
+                   |val example = "entry._2" // entry._3
+                   |val cost = result._1
+                   |val field = items.map(_._12)
+                   |""".stripMargin
+      inspect(code).map(_.takeWhile(_ != ' ')).toList
+    .assertEquals(List("Sample.scala:4", "Sample.scala:5"))
+
   test("the line of the def keyword counts independently of annotations and enclosing scopes"):
     IO:
       val code = """trait Sample:

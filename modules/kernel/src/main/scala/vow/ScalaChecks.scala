@@ -4,16 +4,13 @@ import scala.collection.mutable
 
 object ScalaChecks:
   def emit(checked: Verify.Checked, budget: Int): Either[List[Problem], ScalaTarget.Module] =
-    val plan = checked.plan
-    val inputs =
-      new Examples.Inputs(
-        plan.schema,
-        plan.activeRoutes,
-        Examples.pivots(plan),
-        Examples.calculated(plan)
+    val plan   = checked.plan
+    val inputs = Examples.inputs(plan).forTests(checked.solved, budget)
+    val total =
+      inputs.spaces.map(_.size).sum + inputs.defaults + checked.replays.examples.map(
+        _.decisions.size.toLong
       )
-    val total = checked.examined + inputs.defaults + checked.runs.map(_.decisions.size.toLong)
-      .sum + JournalChecks.count(checked)
+        .sum + JournalChecks.count(checked)
     if !checked.proved then Left(checked.unresolved)
     else if total > budget then
       Left(List(plan.module.error(
@@ -26,21 +23,21 @@ object ScalaChecks:
       val suite = new Suite(plan, label)
       val examples = inputs.testCases.map: cell =>
         val data = suite.current
-        s"    expect(${data.state(cell)}, ${data.record("Event", cell.input)}, ${suite.expected(cell.decide(plan))}${suite.pendingArgument(cell, data)})"
-      val named = checked.runs.iterator.flatMap: run =>
+        s"    expect(decide, ${data.state(cell)}, ${data.record("Event", cell.input)}, ${suite.expected(cell.decide(plan))}${suite.pendingArgument(cell, data)})"
+      val named = checked.replays.examples.iterator.flatMap: run =>
         val data = new suite.Data(plan, suite.decision, "D", run.keys)
         run.decisions.iterator.zipWithIndex.map: (step, index) =>
           val previous = data.state(step.cell)
           val event    = data.record("Event", step.cell.input)
           val result   = suite.expected(step.outcome, data)
-          s"""    expect($previous, $event, $result${suite.pendingArgument(
+          s"""    expect(decide, $previous, $event, $result${suite.pendingArgument(
               step.cell,
               data
             )}, " | ${run.label} step ${index + 1}")"""
       val helper =
-        s"""  private def expect(previous: Option[D.State], input: D.Event, expected: D.Decision${suite
+        s"""  private def expect(decide: Decide, previous: Option[D.State], input: D.Event, expected: D.Decision${suite
             .pendingParam}, example: String = ""): Unit =${suite.pendingCheck("previous")}
-           |    val actual = D.decide(previous, input)
+           |    val actual = decide(previous, input)
            |    if actual != expected then
            |      sys.error(s"$label$$example | $$previous / $$input | expected $$expected | got $$actual")""".stripMargin
       Right(suite.render(suite.decision, s"$total decision", examples ++ named, helper, checked))
@@ -166,12 +163,22 @@ object ScalaChecks:
         imports: String = "",
         guard: String = ""
     ): ScalaTarget.Module =
+      val parameter = if migration.isEmpty then "decide: Decide" else ""
+      val argument  = if migration.isEmpty then "decide" else ""
+      val entry = if migration.isDefined then "  def verify(): Unit ="
+      else
+        """  type Decide = (Option[D.State], D.Event) => D.Decision
+          |
+          |  def verify(): Unit =
+          |    verifyWith(D.decide)
+          |
+          |  def verifyWith(decide: Decide): Unit =""".stripMargin
       // Small methods keep larger suites below the JVM bytecode limit per method.
       val batches = examples.grouped(32).zipWithIndex.map: (batch, index) =>
         val body = batch.mkString("\n")
-        s"  private def batch$index(): Unit =\n$body"
+        s"  private def batch$index($parameter): Unit =\n$body"
       .toVector
-      val calls   = batches.indices.map(i => s"    batch$i()").mkString("\n")
+      val calls   = batches.indices.map(i => s"    batch$i($argument)").mkString("\n")
       val journal = JournalChecks.emit(this, original, plan, migration)
       val name    = module + "Checks"
       val source = s"""package vow.generated.${plan.module.text}
@@ -183,7 +190,7 @@ object ScalaChecks:
                       |    verify()
                       |    println("OK $label | $count tests passed")
                       |
-                      |  def verify(): Unit =
+                      |$entry
                       |    if D.version != ${plan.version} || D.verification != "CHECKED" then
                       |      sys.error("Expected a checked build of $label")
                       |    if D.sourceHash != "${plan.digest}" then
