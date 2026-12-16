@@ -1,5 +1,6 @@
 package vow.driver
 
+import cats.data.EitherT
 import cats.effect.IO
 import cats.syntax.all.*
 import vow.Explore
@@ -17,16 +18,20 @@ final private[driver] case class FlowFile(
     digest: String,
     certificates: List[ScalaTarget.Module]
 ):
-  private def check(source: Driver.Input, budget: Int, proof: Boolean): Either[Response, FlowFile] =
+  private def check(
+      source: Driver.Input,
+      budget: Int,
+      proof: Boolean
+  ): EitherT[IO, Response, FlowFile] =
     flow.assertions.zipWithIndex.traverse: (assertion, index) =>
       for
-        count <- assertion.count.traverse(n =>
+        count <- EitherT.fromEither[IO](assertion.count.traverse(n =>
                    n.text.toIntOption.filter(_ > 0).toRight(source.failure(List(n.error(
                      "V412",
                      "Expected a positive case count."
                    ))))
-                 )
-        report <- Temporal(
+                 ))
+        report <- Tlc.verify(
                     flow,
                     count.getOrElse(1),
                     budget,
@@ -34,7 +39,7 @@ final private[driver] case class FlowFile(
                     Option.when(proof)(digest),
                     all = true
                   ).leftMap(source.failure)
-        _ <- Either.cond(
+        _ <- EitherT.cond[IO](
                report.status == 0,
                (),
                FlowFile.property(
@@ -114,23 +119,26 @@ private[driver] object FlowFile:
                        s"Expected a local file $id.vow beside this flow."
                      ))))
                    else
-                     val workspace = Workspace.open(local.toString)
-                     workspace.checked(budget).flatMap: checked =>
-                       workspace.resolved.flatMap: linked =>
-                         Either.cond(
-                           checked.proved,
-                           id -> (checked, linked.fingerprint),
-                           workspace.failure(checked.unresolved)
-                         )
-        modules = files.toMap
-        pairs   = spec.actors.map(p => p.actor.text -> modules(p.file.text)._1)
-        linked <-
-          Flow.link(spec, pairs.toMap, modules.view.mapValues(_._2).toMap).leftMap(source.failure)
-        pins = pairs.map((id, checked) => id + " " + checked.plan.digest)
-        flow =
-          FlowFile(linked, Parser.digest((Parser.digest(source.text) :: pins).mkString("\n")), Nil)
-        checked <- flow.check(source, budget, proof)
-      yield checked
+                     Right(id -> Workspace.open(local.toString))
+      yield (source, spec, files)
+    .flatMap: loaded =>
+      EitherT.fromEither[IO](loaded).flatMap: (source, spec, files) =>
+        files.traverse: (id, workspace) =>
+          workspace.verify(budget).subflatMap: program =>
+            Either.cond(
+              program.checked.proved,
+              id -> Flow.Module(program.checked, program.linked.fingerprint),
+              workspace.failure(program.checked.unresolved)
+            )
+        .flatMap: verified =>
+          val modules = verified.toMap
+          EitherT.fromEither[IO](Flow.link(spec, modules).leftMap(source.failure)).flatMap:
+            linked =>
+              val pins =
+                spec.actors.map(p => p.actor.text + " " + modules(p.file.text).checked.plan.digest)
+              val digest = Parser.digest((Parser.digest(source.text) :: pins).mkString("\n"))
+              FlowFile(linked, digest, Nil).check(source, budget, proof)
+      .value
 
   def compare(
       previous: Driver.Input,
@@ -157,15 +165,17 @@ private[driver] object FlowFile:
       all: Boolean
   ): IO[Response] =
     val input = Driver.Input("property", formula)
-    open(path, budget).map:
-      case Left(problem) => problem
-      case Right(file) =>
-        Parser.temporal(formula).flatMap: query =>
-          Temporal(file.flow, cases, budget, query, Option.when(proof)(file.digest), all).map:
-            result =>
-              if proof && result.status == 0 then response(result)
-              else property(result, formula, query)
-        .fold(input.failure, identity)
+    val checked =
+      for
+        file  <- EitherT(open(path, budget))
+        query <- EitherT.fromEither[IO](Parser.temporal(formula).leftMap(input.failure))
+        report <-
+          Tlc.verify(file.flow, cases, budget, query, Option.when(proof)(file.digest), all).leftMap(
+            input.failure
+          )
+      yield
+        if proof && report.status == 0 then response(report) else property(report, formula, query)
+    checked.merge
 
   def explore(
       path: String,

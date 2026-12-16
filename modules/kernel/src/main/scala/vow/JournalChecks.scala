@@ -4,7 +4,7 @@ final private[vow] case class JournalChecks(calls: String, methods: String)
 
 private[vow] object JournalChecks:
   def count(checked: Verify.Checked): Long =
-    checked.journals.map(_.readings.size.toLong).sum
+    checked.replays.journals.map(_.readings.size.toLong).sum
 
   def emit(
       suite: ScalaChecks.Suite,
@@ -13,7 +13,7 @@ private[vow] object JournalChecks:
       migration: Option[Migration]
   ): JournalChecks =
     val lines = original.plan.journal.iterator.flatMap: policy =>
-      original.journals.iterator.flatMap: run =>
+      original.replays.journals.iterator.flatMap: run =>
         val data = new suite.Data(next, suite.decision, "D", run.keys)
         val old  = new suite.Data(original.plan, "Previous", "P", run.keys)
         val checks = run.readings.iterator.zipWithIndex.map: (step, index) =>

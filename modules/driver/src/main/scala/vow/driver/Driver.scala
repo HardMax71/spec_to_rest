@@ -1,5 +1,6 @@
 package vow.driver
 
+import cats.data.EitherT
 import cats.effect.IO
 import cats.effect.Resource
 import cats.syntax.all.*
@@ -69,7 +70,7 @@ object Driver:
           case Right(file) =>
             if inspect.isEmpty then file.completion(budget)
             else
-              val declarations = file.flow.actors.toList.sortBy(_._1).flatMap: (id, actor) =>
+              val declarations = file.flow.orderedActors.flatMap: (id, actor) =>
                 val schema = actor.plan.schema
                 def shapes(label: String, records: List[vow.Shape]): List[String] =
                   records.map(r =>
@@ -110,11 +111,14 @@ object Driver:
             )
         ))
       case Kind.Process =>
-        IO.blocking:
-          val workspace = Workspace.open(input.path, data)
-          inspect match
-            case None => checkProcess(workspace, budget)
-            case Some(requirements) =>
+        inspect match
+          case None => Workspace.verify(input, budget).fold(
+              identity,
+              result => checkProcess(input, result.checked)
+            )
+          case Some(requirements) =>
+            IO.blocking:
+              val workspace = Workspace.open(input.path, data)
               workspace.resolved.fold(
                 identity,
                 linked =>
@@ -146,47 +150,47 @@ object Driver:
       budget: Int,
       explain: Boolean = false
   ): IO[Response] =
-    (open(path), events.traverse(read)).parMapN: (input, file) =>
+    (read(path), events.traverse(read)).parTupled.flatMap: (input, file) =>
       val result =
         for
-          verified <- input.checked(budget)
-          _        <- Either.cond(verified.proved, (), input.failure(verified.unresolved))
-          trace    <- file.traverse(f => Parser.events(f.text).leftMap(f.failure))
-          log <- Scenario.run(verified, trace, budget, explain).leftMap(problems =>
-                   file.fold(input.failure(problems))(_.failure(problems))
-                 )
+          program <- Workspace.verify(input, budget)
+          verified = program.checked
+          _       <- EitherT.cond[IO](verified.proved, (), input.failure(verified.unresolved))
+          trace <-
+            EitherT.fromEither[IO](file.traverse(f => Parser.events(f.text).leftMap(f.failure)))
+          log <- EitherT.fromEither[IO](Scenario.run(verified, trace, budget, explain).leftMap(
+                   problems =>
+                     file.fold(input.failure(problems))(_.failure(problems))
+                 ))
         yield Response(0, log)
       result.merge
 
   def check(path: String, budget: Int, stdin: Boolean = false): IO[Response] =
     source(path, stdin).flatMap(input => analyze(input, budget, None))
 
-  private def checkProcess(input: Workspace, budget: Int): Response =
-    input.checked(budget).fold(
-      identity,
-      checked =>
-        if !checked.proved then input.failure(checked.unresolved)
-        else
-          val p = checked.plan
-          def count(n: Int, label: String): String =
-            if n == 1 then s"1 $label" else s"$n ${label}s"
-          val declarations = List(
-            Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
-            Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
-            Option.when(p.histories.nonEmpty)(
-              s"${p.histories.size} journal " + (if p.histories.size == 1 then "history"
-                                                 else "histories")
-            )
-          ).flatten
-          val inputs       = count(checked.examined, "representative input")
-          val title        = s"${p.module.text} v${p.version}"
-          val expectations = p.rules.count(_.expectation)
-          val scope = if expectations == 0 then s"Checked $inputs. No expectations were declared."
-          else s"Checked ${count(expectations, "expectation")} across $inputs."
-          val more = if declarations.isEmpty then ""
-          else declarations.mkString("\nAlso checked ", ", ", ".")
-          Response(0, s"PASS  $title\n\nAll declared rules hold.\n$scope$more")
-    )
+  private def checkProcess(input: Input, checked: Verify.Checked): Response =
+    if !checked.proved then input.failure(checked.unresolved)
+    else
+      val p = checked.plan
+      def count(n: Int, label: String): String =
+        if n == 1 then s"1 $label" else s"$n ${label}s"
+      val declarations = List(
+        Option.when(p.commitmentCount > 0)(count(p.commitmentCount, "commitment")),
+        Option.when(p.scenarios.nonEmpty)(count(p.scenarios.size, "named example")),
+        Option.when(p.histories.nonEmpty)(
+          s"${p.histories.size} journal " + (if p.histories.size == 1 then "history"
+                                             else "histories")
+        )
+      ).flatten
+      val inputs       = count(checked.examined, "representative input")
+      val title        = s"${p.module.text} v${p.version}"
+      val expectations = p.rules.count(_.expectation)
+      val scope = if expectations == 0 then s"Checked $inputs. No expectations were declared."
+      else s"Checked ${count(expectations, "expectation")} across $inputs."
+      val more = if declarations.isEmpty then ""
+      else declarations.mkString("\nAlso checked ", ", ", ".")
+      val method = if checked.solved.isEmpty then "" else "\nZ3 checked the typed inputs."
+      Response(0, s"PASS  $title\n\nAll declared rules hold.\n$scope$more$method")
 
   def compare(
       previous: String,
@@ -212,16 +216,14 @@ object Driver:
     Response(if report.broken then 1 else 0, report.render)
 
   private def diff(previous: Input, current: Input, budget: Int): IO[Response] =
-    IO.blocking:
-      val a = Workspace.open(previous.path, Some(previous.text))
-      val b = Workspace.open(current.path, Some(current.text))
-      val compared =
-        for
-          left   <- a.checked(budget)
-          right  <- b.checked(budget)
-          report <- Compare(left, right, budget).leftMap(p => b.failure(List(p)))
-        yield comparison(report)
-      compared.merge
+    val compared =
+      for
+        left  <- Workspace.verify(previous, budget)
+        right <- Workspace.verify(current, budget)
+        report <-
+          Z3.compare(left.checked, right.checked, budget).leftMap(p => current.failure(List(p)))
+      yield comparison(report)
+    compared.merge
 
   def converter(
       previous: String,
@@ -255,7 +257,7 @@ object Driver:
                   reconcile = reconcile && change.nonEmpty
                 ) match
                   case Left(error) => IO.pure(Response(error.status, error.render))
-                  case Right((result, relation)) =>
+                  case Right(FlowCompare.Comparison(result, relation)) =>
                     val generated = new ScalaFlowMigration(
                       old.flow,
                       relation,
@@ -278,30 +280,29 @@ object Driver:
       path: String,
       destination: Option[String]
   ): IO[Response] =
-    (
-      IO.blocking(Workspace.open(previous.path, Some(previous.text))),
-      IO.blocking(Workspace.open(current.path, Some(current.text))),
-      read(path)
-    ).parTupled.flatMap: (a, b, file) =>
-      val result =
-        for
-          left     <- a.checked(budget)
-          right    <- b.checked(budget)
-          spec     <- Parser.migration(file.text).leftMap(file.failure)
-          verified <- Migration.check(left, right, spec, budget).leftMap(file.failure)
-        yield verified
-      result match
-        case Left(error) => IO.pure(error)
-        case Right(verified) =>
-          val report = verified.report
-          destination match
-            case None => IO.pure(comparison(report))
-            case Some(folder) =>
-              verified.generate(budget) match
-                case Left(problem) => IO.pure(file.failure(List(problem)))
-                case Right(None)   => IO.pure(comparison(report))
-                case Right(Some(generated)) =>
-                  publish(folder, generated.files, "BUILT", List(report.render))
+    val result =
+      for
+        left  <- Workspace.verify(previous, budget)
+        right <- Workspace.verify(current, budget)
+        file  <- EitherT.liftF[IO, Response, Input](read(path))
+        spec  <- EitherT.fromEither[IO](Parser.migration(file.text).leftMap(file.failure))
+        mapping <- EitherT.fromEither[IO](
+                     Migration.resolve(left.checked, right.checked, spec).leftMap(file.failure)
+                   )
+        verified <- Z3.migrate(mapping, spec.module, budget).leftMap(file.failure)
+      yield (file, verified)
+    result.value.flatMap:
+      case Left(error) => IO.pure(error)
+      case Right((file, verified)) =>
+        val report = verified.report
+        destination match
+          case None => IO.pure(comparison(report))
+          case Some(folder) =>
+            verified.generate(budget) match
+              case Left(problem) => IO.pure(file.failure(List(problem)))
+              case Right(None)   => IO.pure(comparison(report))
+              case Right(Some(generated)) =>
+                publish(folder, generated.files, "BUILT", List(report.render))
 
   enum Artifact(val status: String) derives CanEqual:
     case WithProof    extends Artifact("BUILT")
@@ -356,18 +357,13 @@ object Driver:
       output: String,
       artifact: Artifact
   ): IO[Response] =
-    IO.blocking(Workspace.open(source.path, Some(source.text))).flatMap: input =>
-      val result =
-        for
-          checked <- input.checked(budget)
-          linked  <- input.resolved
-          modules <-
-            artifact.emit(checked, linked, input.input.text, budget).leftMap(input.failure)
-        yield (checked, modules)
-      result match
-        case Left(error) => IO.pure(error)
-        case Right((checked, modules)) =>
-          publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
+    Workspace.verify(source, budget).subflatMap: result =>
+      artifact.emit(result.checked, result.linked, source.text, budget).leftMap(source.failure)
+        .map(modules => (result.checked, modules))
+    .value.flatMap:
+      case Left(error) => IO.pure(error)
+      case Right((checked, modules)) =>
+        publish(output, modules, artifact.status, Nil, checked.unresolved.map(_.message))
 
   private def publish(
       output: String,
@@ -377,25 +373,27 @@ object Driver:
       after: List[String] = Nil
   ): IO[Response] =
     IO.blocking(Files.createDirectories(Path.of(output))).flatMap: folder =>
-      val files = modules.map(module => folder.resolve(module.filename) -> module.source)
-      def stage(file: (Path, String)): Resource[IO, (Path, Path)] =
+      final case class Staged(temporary: Path, destination: Path)
+      def stage(module: ScalaTarget.Module): Resource[IO, Staged] =
         val allocate = IO.blocking(Files.createTempFile(folder, ".vow-", ".part"))
         Resource.make(allocate)(f => IO.blocking(Files.deleteIfExists(f)).void).evalMap: tmp =>
           IO.blocking:
-            val _ = Files.writeString(tmp, file._2, StandardCharsets.UTF_8)
-            tmp -> file._1
+            val _ = Files.writeString(tmp, module.source, StandardCharsets.UTF_8)
+            Staged(tmp, folder.resolve(module.filename))
 
-      files.traverse(stage).use: staged =>
+      modules.traverse(stage).use: staged =>
         IO.blocking:
-          staged.find(pair => Files.isDirectory(pair._2) || Files.isSymbolicLink(pair._2)) match
-            case Some((_, path)) if Files.isSymbolicLink(path) =>
+          staged.find(file =>
+            Files.isDirectory(file.destination) || Files.isSymbolicLink(file.destination)
+          ) match
+            case Some(Staged(_, path)) if Files.isSymbolicLink(path) =>
               Response(4, s"V004: Refusing to replace symbolic link: $path")
-            case Some((_, path)) => Response(4, s"V004: Output path is a directory: $path")
+            case Some(Staged(_, path)) => Response(4, s"V004: Output path is a directory: $path")
             case None =>
-              val written = staged.map: (tmp, dest) =>
+              val written = staged.map: outputFile =>
                 val file = Files.move(
-                  tmp,
-                  dest,
+                  outputFile.temporary,
+                  outputFile.destination,
                   StandardCopyOption.ATOMIC_MOVE,
                   StandardCopyOption.REPLACE_EXISTING
                 )

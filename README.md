@@ -6,7 +6,7 @@ Write a business rule in `.vow`, check it against the outcomes you expect, then 
 
 ## Install the compiler
 
-Download the archive and matching `.sha256` file from [Releases](https://github.com/HardMax71/vowfox/releases). The native executable runs without Java, Scala or Node.js.
+Download the archive and matching `.sha256` file from [Releases](https://github.com/HardMax71/vowfox/releases). The compiler package includes Z3 and one private Java runtime shared by the compiler and TLC. No separate installation of Java, Scala, Node.js or solvers is needed.
 
 | Machine | Archive |
 | --- | --- |
@@ -25,9 +25,16 @@ sha256sum -c "$archive.sha256" &&
   ./vow --help
 ```
 
-Run the examples from the unpacked directory. To install it for your account, run `mkdir -p "$HOME/.local/bin"` and `install -m 755 ./vow "$HOME/.local/bin/vow"`. From a [source checkout](docs/CONTRIBUTING.md), use `./target/vow` wherever you see `./vow`.
+Run the examples from the unpacked directory. Keep `vow` and `runtime/` together. To put the command on your path, leave the directory in place and link the launcher.
 
-The output below matches the current source build. The v0.1 release prints shorter reports with the same diagnostic codes.
+```sh
+mkdir -p "$HOME/.local/bin"
+ln -s "$PWD/vow" "$HOME/.local/bin/vow"
+```
+
+From a [source checkout](docs/CONTRIBUTING.md), use `./target/vow` wherever you see `./vow`. The [verification tools](docs/CONTRIBUTING.md#verification-tools) run locally. Your generated application needs neither solver.
+
+The package layout and output below describe the current source build. The v0.1 release prints shorter reports with the same diagnostic codes.
 
 ## Does a refund at the limit need approval?
 
@@ -50,7 +57,8 @@ expect Inspector.Passed when amount == limit -> Review(amount)
 PASS  Shop.Returns v1
 
 All declared rules hold.
-Checked 1 expectation across 14 representative inputs.
+Checked 1 expectation across 7 representative inputs.
+Z3 checked the typed inputs.
 ```
 
 The checker groups amounts by the comparisons the rules make. Here, any two equal amounts take the same branch. [How representative inputs work](docs/decision-checks.md#why-the-input-space-is-finite)
@@ -104,6 +112,7 @@ Use `out/RefundDecision.scala` in your application. Compile `out/RefundDecisionC
 | Write my own process | [States, events and types](docs/language.md) or [editor setup](editor/README.md) |
 | Track what a customer is owed | [Commitments and deadlines](docs/commitments.md) or [receipt corrections](docs/journal.md) |
 | Coordinate payment and stock | [Connect processes](docs/flows.md) or [replay a case locally](docs/workers.md) |
+| Try difficult cases across industries | [Five startup workflows](docs/startups.md) |
 | Change a policy or upgrade existing cases | [Compare two versions](docs/migrations.md) |
 | Check a result or look up a flag | [Verification limits](docs/verification.md) or [command reference](docs/commands.md) |
 

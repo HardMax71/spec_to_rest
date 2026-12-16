@@ -1,0 +1,41 @@
+edition 1
+flow AgentRelease {
+  use Rollout finish Released | Rejected | Withdrawn | Recovered
+  use Gate as Quality, Privacy finish Passed | Blocked
+
+  link Rollout.Replay.Test -> Quality.Pipeline.Test
+  link Rollout.Redaction.Test -> Privacy.Pipeline.Test
+  link Quality.Result.Judged -> Rollout.Quality.Judged
+  link Privacy.Result.Judged -> Rollout.Privacy.Judged
+
+  avoid Rollout.Released and Privacy.Blocked
+  avoid Rollout.Released and Quality.Blocked
+  capacity LiveTrial 1 when Rollout.Sampling | Rollout.Watching | Rollout.Signoff
+    | Rollout.Promoting | Rollout.Reverting | Rollout.Incident
+
+  accept Rollout.Owner.Submit
+  accept Rollout.Owner.Begin
+  accept Rollout.Owner.Approve
+  accept Rollout.Owner.Withdraw
+  accept Rollout.Clock.WindowClosed
+  accept Rollout.Clock.RestoreOverdue
+  accept Rollout.Monitor.Healthy
+  accept Rollout.Monitor.Regression
+  accept Rollout.Router.CanaryLive
+  accept Rollout.Router.Live
+  accept Rollout.Router.Restored
+  accept Quality.Runner.Report
+  accept Quality.Reviewer.Decide
+  accept Quality.Clock.Expired
+  accept Privacy.Runner.Report
+  accept Privacy.Reviewer.Decide
+  accept Privacy.Clock.Expired
+
+  check EF(Quality.Disputed and Privacy.Disputed)
+  check AG(Rollout.Sampling implies (Quality.Passed and Privacy.Passed))
+  check AG((Quality.Blocked or Privacy.Blocked) implies AF(Rollout.Rejected))
+  check AG(Rollout.Reverting implies AF(Rollout.Recovered))
+  check EF(Rollout.Released)
+  check EF(Rollout.Incident)
+  check AF(finished)
+}

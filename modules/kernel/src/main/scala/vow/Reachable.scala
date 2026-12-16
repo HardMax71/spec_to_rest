@@ -80,11 +80,11 @@ private[vow] object Reachable:
 
     def states: String =
       val rows = end.zipWithIndex.flatMap: (state, i) =>
-        flow.actors.toList.sortBy(_._1).map: (id, actor) =>
+        flow.orderedActors.map: (id, actor) =>
           val value =
             state.get(id).fold("start")(r => shift(i, r).render(actor.plan.schema, flow.keys))
           (prefix(i) + id, value)
-      val width = rows.map(_._1.length).maxOption.getOrElse(0)
+      val width = rows.map((label, _) => label.length).maxOption.getOrElse(0)
       rows.map((name, value) => s"  ${name.padTo(width, ' ')}  $value").mkString("\n")
 
     def trace(path: List[Event]): String =
@@ -116,14 +116,14 @@ final private[vow] case class Reachable(
       )
 
   private def missingEvent(node: Reachable.Node): String =
-    val known = flow.links.values.toSet ++ flow.offers.map(m => m.actor -> m.data.shape)
+    val known = flow.links.valuesIterator.map(_.target).toSet ++ flow.offers.map(_.port)
     val missing =
       for
         state       <- node.cases.iterator
         (id, actor) <- flow.actors.iterator
         rule        <- actor.plan.rules.iterator
         if !rule.expectation && rule.route.state == state.get(id).map(_.shape)
-        if !known(id -> rule.route.input)
+        if !known(Flow.Port(id, rule.route.input))
       yield id + "." + rule.route.input.name
     missing.distinct.take(2).toList match
       case event :: Nil => s"Check whether $event should be allowed."

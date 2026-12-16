@@ -144,7 +144,8 @@ class ChoiceTest extends CatsEffectSuite:
       val conversion = accept(upgrade(widened))
       assertEquals(conversion.report.changes, Nil)
       val source = conversion.converter.getOrElse(fail(conversion.report.render)).source
-      assert(source.contains("case Previous.Mode.Hold => Some(Current.Mode.Hold)"), source)
+      assert(source.contains("case Previous.Mode.Hold => Current.Mode.Hold"), source)
+      assert(source.contains("Some(Current.State.Ready(migrateMode(saved.mode)))"), source)
       assert(!source.contains("ordinal"), source)
       val changed = widened.replace("reject Paused", "reject Changed")
       val result  = accept(upgrade(changed))

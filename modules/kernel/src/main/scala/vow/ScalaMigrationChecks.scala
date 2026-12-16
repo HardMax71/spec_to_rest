@@ -5,13 +5,15 @@ import vow.Source.Group
 private[vow] object ScalaMigrationChecks:
   def emit(
       mapping: Migration,
-      compared: Int,
       at: Name,
-      budget: Int
+      budget: Int,
+      coverage: Examples.Coverage
   ): Either[Problem, ScalaTarget.Module] =
-    val inputs = Compare.inputs(mapping.old, mapping.next, Some(mapping))
+    val inputs = Compare.inputs(mapping.old, mapping.next, Some(mapping)).forTests(coverage, budget)
     val replays =
-      compared + inputs.defaults + mapping.previous.runs.map(_.decisions.size.toLong)
+      inputs.spaces.map(_.size).sum.toLong + inputs.defaults + mapping.previous.replays.examples.map(
+        _.decisions.size.toLong
+      )
         .sum + JournalChecks.count(mapping.previous)
     val keys      = 2
     val remaining = budget.toLong - replays - keys
@@ -30,7 +32,7 @@ private[vow] object ScalaMigrationChecks:
         val suite = new Suite(mapping)
         val tests =
           Iterator.range(0, keys).map(suite.key) ++ records.iterator.map(suite.projection) ++
-            inputs.testCases.map(suite.replay) ++ mapping.previous.runs.iterator.flatMap(
+            inputs.testCases.map(suite.replay) ++ mapping.previous.replays.examples.iterator.flatMap(
               suite.named
             )
         Right(suite.render(total, tests))

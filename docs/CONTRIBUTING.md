@@ -1,18 +1,35 @@
 # Build from source
 
-To try the language, [download the native executable](../README.md#install-the-compiler). To change the compiler, run the following commands from the repository root.
+To try the language, [download the compiler](../README.md#install-the-compiler). To change the compiler, run the following commands from the repository root.
 
 ## Choose a build
 
 | Goal | Tools | Command |
 | --- | --- | --- |
-| Run the checks during development | JDK 21 and sbt | `sbt validate` |
-| Build `target/vow` | GraalVM 21 JDK with `native-image` and sbt | `sbt driver/nativeImage` |
-| Test the compiler and native applications as CI does | The same GraalVM JDK, sbt, Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html) | `sbt -Dvow.native=target/vow driver/nativeImage validate` |
+| Build `target/vow` and its runtime | JDK 21 with jpackage, sbt | `sbt driver/distribution` |
+| Run the checks during development after packaging | JDK 21, sbt | `PATH="$PWD/target/tools:$PATH" sbt validate` |
+| Test the compiler and native applications as CI does | JDK 21, sbt, Scala CLI and [Clang](https://scala-native.org/en/stable/user/setup.html) | `PATH="$PWD/target/tools:$PATH" sbt -Dvow.package=target/vow driver/distribution validate` |
 
-Set `JAVA_HOME` to the selected JDK and put its `bin` directory on `PATH`. The project pins Scala 3.6.3 and sbt 1.10.7. Use the JVM for development, compilation and verification only. Distributed executables must run without a JVM. Keep generated Scala portable and free of Java-specific APIs.
+Set `JAVA_HOME` to the selected JDK and put its `bin` directory on `PATH`. The project pins Scala 3.6.3 and sbt 1.10.7. Keep generated Scala portable and free of Java-specific APIs.
 
 `validate` runs formatting, import, duplication, architecture and test checks. Scala warnings fail the build, including tests and generated applications. The ordinary test run compiles the examples against the standard library and runs them in a separate JVM. After changing code generation, run the native checks too.
+
+Use named fields for values that travel between compiler stages. Destructure a local pair where you use it, for example `val (actor, event) = entry`. The [source checks](../modules/arch/src/test/scala/vowfox/arch/SourceQuality.scala) flag numbered reads such as `entry._2` in Scala sources and tests.
+
+## Verification tools
+
+The distribution build in `project/Distribution.scala` downloads [Z3 4.15.4](https://github.com/Z3Prover/z3/releases/tag/z3-4.15.4) for the build machine and [TLA+ tools 1.7.4](https://github.com/tlaplus/tlaplus/releases/tag/v1.7.4). It checks both SHA-256 digests before packaging. Use Linux x86-64, Linux ARM64 or Apple Silicon.
+
+[JDK 21 jpackage](https://docs.oracle.com/en/java/javase/21/jpackage/support-application-features.html) creates two launchers that share a trimmed runtime. The compiler calls the bundled Z3 and TLC directly. Both work offline with an empty `PATH`. For tests run from sbt, put `target/tools` first on `PATH` as shown above. Z3 receives numbered variables and constraints. TLC reads a temporary model with numbered states.
+
+## Change the decision compiler
+
+Edit the theories under [proofs](../proofs/ROOT). Run the following with Isabelle2025-2. The build rechecks the theorems and writes the Scala export. Include the updated [export](../proofs/generated/DecisionCore.scala) in the same change. CI reproduces it and compares the bytes. A normal Scala build uses the checked-in export and adds its package declaration.
+
+```sh
+isabelle build -e -j 1 -o threads=2 -D proofs
+PATH="$PWD/target/tools:$PATH" sbt validate
+```
 
 ## Add a regression test
 
@@ -51,7 +68,7 @@ The [Isabelle distribution](https://isabelle.in.tum.de/website-Isabelle2025-2/in
 
 ## Optional Node.js tools
 
-JavaScript is confined to the editor and an example worker, including their tests. The compiler, verifier and generated application code are Scala. Neither optional tool is linked into the native executable.
+JavaScript is confined to the editor and an example worker, including their tests. The driver and generated applications use Scala. Isabelle exports the decision compiler to Scala. The compiler and generated applications run independently of Node.js.
 
 Build `target/vow` first and use Node.js 20 or later. Install npm dependencies only for the [editor](../editor/README.md#connect-your-editor). The [worker test](../examples/workers/transaction.test.mjs) uses built-in modules and starts a temporary HTTP server on the loopback interface.
 
@@ -91,7 +108,7 @@ Use a branch such as `fix/timeout-diagnostic` and a Conventional Commits title s
 
 ## Releases
 
-Pull requests, pushes to `main`, version tags and manual builds use the same [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for Linux x86-64, Linux ARM64 and macOS on Apple Silicon. Every runner builds a native executable, tests generated applications, tests the editor and worker and checks the unpacked examples.
+Pull requests, pushes to `main`, version tags and manual builds use the same [GitHub-hosted runners](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) for Linux x86-64, Linux ARM64 and macOS on Apple Silicon. Every runner packages the compiler, tests generated applications, tests the editor and worker and checks the unpacked examples.
 
 On Linux x86-64, CI also checks [decision methods](code-checks.md#check-the-emitted-decision), [assembled selectors](code-checks.md#check-native-branch-selection) for both architectures and the [flow certificates](flow-checks.md#check-a-specific-flow). Bundled flows should finish under `--all-inputs --any-cases` with an exportable proof. Put failing examples in the driver tests.
 

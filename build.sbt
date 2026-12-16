@@ -72,6 +72,14 @@ lazy val kernel = (project in file("modules/kernel"))
   .settings(
     libraryDependencies += "org.typelevel" %% "cats-core" % "2.13.0",
     Compile / sourceGenerators += Def.task {
+      val source =
+        baseDirectory.value.getParentFile.getParentFile / "proofs" / "generated" / "DecisionCore.scala"
+      val output  = (Compile / sourceManaged).value / "vow" / "isabelle" / source.getName
+      val content = "package vow.isabelle\n\n" + IO.read(source)
+      if (!output.exists || IO.read(output) != content) IO.write(output, content)
+      Seq(output)
+    }.taskValue,
+    Compile / sourceGenerators += Def.task {
       val source = (Compile / scalaSource).value / "vow" / "JournalRules.scala"
       val output = (Compile / sourceManaged).value / "vow" / "JournalSource.scala"
       val rules  = IO.read(source).stripPrefix("package vow").trim.replace("\r\n", "\n")
@@ -96,21 +104,28 @@ lazy val syntax = (project in file("modules/syntax"))
     libraryDependencies += "org.antlr" % "antlr4-runtime" % antlr
   )
 
+val driverMain = "vow.driver.Main"
+lazy val distribution =
+  taskKey[File]("Package the compiler and verification tools with one private runtime")
+
 lazy val driver = (project in file("modules/driver"))
   .dependsOn(syntax, kernel)
-  .enablePlugins(NativeImagePlugin)
   .settings(common)
   .settings(
     name                := "vow",
-    Compile / mainClass := Some("vow.driver.Main"),
+    Compile / mainClass := Some(driverMain),
     libraryDependencies ++= Seq(
       catsEffect,
-      "com.monovore"   %% "decline"         % "2.6.2",
-      "org.scala-lang" %% "scala3-compiler" % scalaVersion.value % Test
+      "com.regblanc"    % "scala-smtlib_2.13" % "0.2.1-42-gc68dbaa",
+      "com.monovore"   %% "decline"           % "2.6.2",
+      "org.scala-lang" %% "scala3-compiler"   % scalaVersion.value % Test
     ),
-    nativeImageInstalled := true,
-    nativeImageOptions ++= Seq("--no-fallback", "-O1", "-J-Xmx4g", "-J-XX:ActiveProcessorCount=4"),
-    nativeImageOutput := baseDirectory.value.getParentFile.getParentFile / "target" / "vow"
+    distribution := Distribution.build(
+      (LocalRootProject / target).value,
+      (Runtime / fullClasspathAsJars).value.map(_.data),
+      (Compile / packageBin).value,
+      driverMain
+    )
   )
 
 lazy val arch = (project in file("modules/arch"))

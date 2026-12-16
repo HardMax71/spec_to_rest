@@ -1,2 +1,3 @@
 *.vow text eol=lf
 *.vow.lock text eol=lf
+proofs/generated/DecisionCore.scala text eol=lf linguist-generated=true

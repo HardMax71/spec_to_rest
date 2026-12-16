@@ -1,0 +1,141 @@
+edition 1
+module Agent.Release version 1
+import Agent.Types version 1 { Build, Verdict }
+
+source Owner = Submit(build: Build) | Begin | Approve | Withdraw
+source Quality = Judged(build: Build, verdict: Verdict)
+source Privacy = Judged(build: Build, verdict: Verdict)
+source Router = CanaryLive(build: Build) | Live(build: Build) | Restored(build: Build)
+source Monitor = Healthy(build: Build) | Regression(build: Build)
+source Clock = WindowClosed | RestoreOverdue
+sink Replay = Test(build: Build)
+sink Redaction = Test(build: Build)
+sink Traffic = Sample(build: Build) | Promote(build: Build) | Revert(build: Build)
+sink OnCall = Recover(build: Build)
+
+policy combined(first: Verdict, second: Verdict) -> Verdict {
+  match first {
+    Block -> Block
+    Pass -> match second {
+      Pass -> Pass
+      Block -> Block
+    }
+  }
+}
+
+process Rollout by Build {
+  fixed build: Build
+
+  state Evaluating
+      | WaitPrivacy(first: Verdict) | WaitQuality(first: Verdict)
+      | Queued | Sampling | Watching
+      | Signoff | Promoting
+      | Reverting | Incident
+      | Rejected | Withdrawn | Released | Recovered
+
+  start Owner.Submit(build) -> Evaluating emit Replay.Test(build) emit Redaction.Test(build)
+
+  in Evaluating {
+    on Quality.Judged(build as ref, verdict) when ref == build -> WaitPrivacy(first = verdict)
+    on Privacy.Judged(build as ref, verdict) when ref == build -> WaitQuality(first = verdict)
+  }
+
+  // Drain both reports even after a veto so a late result has a receiver.
+  in WaitPrivacy(first) {
+    on Privacy.Judged(verdict) {
+      matching build
+      match combined(first, verdict) {
+        Pass -> Queued
+        Block -> Rejected
+      }
+    }
+  }
+
+  in WaitQuality(first) {
+    on Quality.Judged(verdict) {
+      matching build
+      match combined(first, verdict) {
+        Pass -> Queued
+        Block -> Rejected
+      }
+    }
+  }
+
+  in Queued {
+    on Owner.Begin -> Sampling emit Traffic.Sample(build)
+    on Owner.Withdraw -> Withdrawn
+  }
+  in Sampling {
+    on Router.CanaryLive(build as ref) when ref == build -> Watching
+  }
+  in Watching {
+    on Monitor.Healthy(build as ref) when ref == build -> Signoff
+    expect Owner.Approve -> reject OutOfSequence
+  }
+  in Signoff {
+    on Owner.Approve -> Promoting emit Traffic.Promote(build)
+  }
+  in Promoting {
+    on Router.Live(build as ref) when ref == build -> Released
+  }
+  in Sampling | Watching | Signoff | Promoting {
+    on Clock.WindowClosed
+      -> Reverting
+      emit Traffic.Revert(build)
+  }
+  in Sampling | Watching | Signoff {
+    on Owner.Withdraw
+      -> Reverting
+      emit Traffic.Revert(build)
+  }
+  in Watching | Signoff | Promoting {
+    on Monitor.Regression {
+      matching build
+      -> Reverting
+      emit Traffic.Revert(build)
+    }
+  }
+  in Reverting {
+    on Router.Restored(build as ref) when ref == build -> Recovered
+    on Clock.RestoreOverdue -> Incident emit OnCall.Recover(build)
+    expect Router.Live(build as ref) -> reject OutOfSequence
+  }
+  in Incident {
+    on Router.Restored(build as ref) when ref == build -> Recovered
+    expect Clock.RestoreOverdue -> reject OutOfSequence
+  }
+  otherwise reject OutOfSequence
+}
+
+expect RegressionDuringPromotion {
+  given build, old: Build
+
+  in Queued(build)
+  Owner.Begin -> Sampling(build) emit Traffic.Sample(build)
+  Router.CanaryLive(build) -> Watching(build)
+  Owner.Approve -> reject OutOfSequence
+  Monitor.Healthy(build = old) -> reject OutOfSequence
+  Monitor.Healthy(build) -> Signoff(build)
+  Owner.Approve -> Promoting(build) emit Traffic.Promote(build)
+  Monitor.Regression(build) -> Reverting(build) emit Traffic.Revert(build)
+  Router.Live(build) -> reject OutOfSequence
+  Clock.RestoreOverdue -> Incident(build) emit OnCall.Recover(build)
+  Router.Restored(build = old) -> reject OutOfSequence
+  Router.Restored(build) -> Recovered(build)
+}
+
+expect StartBothChecks {
+  given build: Build
+
+  Owner.Submit(build)
+    -> Evaluating(build)
+    emit Replay.Test(build)
+    emit Redaction.Test(build)
+}
+
+expect CannotWithdrawDuringPromotion {
+  given build: Build
+
+  in Promoting(build)
+  Owner.Withdraw -> reject OutOfSequence
+}

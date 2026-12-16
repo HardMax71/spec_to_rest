@@ -32,6 +32,8 @@ A `LIMITED` result tells you what was left out. A flow may cover just the suppli
 
 ## What the proofs cover
 
+The [Isabelle compiler](../proofs/Compiler.thy) resolves process bindings against linked fields, lowers the handlers and emits the decision method. It exports Scala for the compiler. [Z3](decision-checks.md#symbolic-checks) covers typed decision inputs and version comparisons and [TLC](flow-checks.md#when-tlc-runs) checks temporal properties. Neither solver runs in your application.
+
 The [decision proofs](code-checks.md) check the relevant source tokens, lowered decision and emitted Scala method. The optional selector proof also checks the extracted machine instructions. The [flow certificates](flow-checks.md#check-a-specific-flow) cover the exported graphs, ranks or properties. [Time and input analysis](inputs.md) explains how the compiler represents very large domains.
 
-There is no end-to-end theorem from the original source bytes to native execution. The compiler implementation, parts of the translation, the surrounding application and the toolchain still require tests. The [host proofs](preservation.md#host-commits) state the conditions your implementation must provide.
+There is no end-to-end theorem from the original source bytes to native execution. Parsing, linking, solver encodings, the surrounding application and the Scala and native toolchains still require tests. The [host proofs](preservation.md#host-commits) state the conditions your implementation must provide.

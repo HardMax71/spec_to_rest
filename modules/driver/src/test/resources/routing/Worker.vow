@@ -1,0 +1,18 @@
+edition 1
+module Test.Routing version 1
+key Job
+type Side = LeftSide | RightSide
+type Extras = sequence[Wrap | Print, 2]
+source Desk = Start(first: Side, second: Side, extras: Extras)
+source Bus = Read(second: Side, extras: Extras, first: Side)
+sink Internal = Send(first: Side, second: Side, extras: Extras)
+sink Log = Saved(first: Side, second: Side, extras: Extras)
+process Worker by Job {
+  state Open | Closed
+  start Desk.Start(first, second, extras) -> Open emit Internal.Send(first, second, extras)
+  in Open {
+    on Bus.Read(second, extras, first) when first == LeftSide and second == RightSide
+      -> Closed emit Log.Saved(first, second, extras)
+  }
+  otherwise reject Reversed
+}

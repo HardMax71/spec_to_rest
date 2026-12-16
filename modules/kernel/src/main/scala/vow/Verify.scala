@@ -7,8 +7,8 @@ object Verify:
       val plan: Plan,
       val examined: Int,
       val unresolved: List[Problem],
-      private[vow] val runs: List[Scenario.Run],
-      private[vow] val journals: List[Ledger.Run]
+      private[vow] val replays: Scenario.Replays,
+      private[vow] val solved: Map[Route, Vector[Cell]]
   ):
     def proved: Boolean =
       unresolved.isEmpty
@@ -21,7 +21,22 @@ object Verify:
   )
 
   def apply(plan: Plan, budget: Int = DefaultBudget): Either[List[Problem], Checked] =
-    val pivots = Examples.pivots(plan)
+    inspectRoutes(plan, budget, None)
+
+  private[vow] def check(
+      plan: Plan,
+      budget: Int,
+      solved: Map[Route, Vector[Cell]]
+  ): Either[List[Problem], Checked] =
+    inspectRoutes(plan, budget, Some(solved))
+
+  private def inspectRoutes(
+      plan: Plan,
+      budget: Int,
+      coverage: Option[Examples.Coverage]
+  ): Either[List[Problem], Checked] =
+    val solved = coverage.getOrElse(Map.empty)
+    val inputs = Examples.inputs(plan, solved)
     val exact  = Examples.calculated(plan)
     val seen   = plan.rules.filterNot(_.expectation).map(_.route.input.name).toSet
     val unused = plan.schema.inputs.filterNot(s => seen.contains(s.name)).map: shape =>
@@ -32,17 +47,19 @@ object Verify:
       )
     val groups = plan.activeRoutes.toList.sortBy(_.label).map(r => r -> plan.rulesFor(r))
     val report = groups.foldLeft(Progress(errors = unused)) { case (acc, (route, rules)) =>
-      val space = new Examples.Space(route, plan.schema, pivots, exact)
-      if space.size > budget - acc.count then
-        val blocked = acc.copy(skipped = acc.skipped + space.size)
+      val space      = inputs.space(route)
+      val size       = space.size
+      val incomplete = route.fields.nonEmpty && coverage.exists(!_.contains(route))
+      if incomplete || size > budget - acc.count then
+        val blocked = acc.copy(skipped = acc.skipped + size)
         val at      = rules.headOption.fold(plan.module.at)(_.at)
-        val inputs = if space.size == BigInt(1) then "1 representative input"
-        else s"${space.size} representative inputs"
+        val count = if incomplete then "more inputs than the remaining budget allows"
+        else if size == BigInt(1) then "1 representative input" else s"$size representative inputs"
         val where = route.state.fold("at the start")(s => s"in ${s.name}")
         val issue = Problem(
           "V202",
           at,
-          s"Checking ${route.input.name} $where needs $inputs."
+          s"Checking ${route.input.name} $where needs $count."
         )
         if route.fields.exists(f => exact(f.kind)) then
           blocked.copy(errors = issue.copy(hint = "Cannot prove arithmetic bounds.") :: acc.errors)
@@ -52,15 +69,21 @@ object Verify:
           )
         else blocked.copy(pending = issue :: acc.pending)
       else
-        val failures = inspect(plan, rules, space)
-        acc.copy(count = acc.count + space.size.toInt, errors = failures ::: acc.errors)
+        val failures = inspect(plan, rules, space.cells)
+        acc.copy(count = acc.count + size.toInt, errors = failures ::: acc.errors)
     }
     val required = report.skipped + report.count
+    val capped = coverage.exists(rows =>
+      inputs.routes.exists(route => route.fields.nonEmpty && !rows.contains(route))
+    )
     def explain(issues: List[Problem]): List[Problem] =
       issues.reverse.map: issue =>
         if issue.code != "V202" then issue
         else
-          val advice = if !required.isValidInt then
+          val advice = if capped then
+            if budget < DefaultBudget then s"Run again without --budget $budget or raise the limit."
+            else s"Raise --budget above $budget or simplify the rules."
+          else if !required.isValidInt then
             "This exceeds the largest possible budget. Narrow the field ranges or simplify the rules."
           else if required <= DefaultBudget then
             s"Run again without --budget $budget or use --budget $required to check all rules."
@@ -69,14 +92,21 @@ object Verify:
           issue.copy(hint = List(issue.hint, advice).filter(_.nonEmpty).mkString(" "))
     if report.errors.nonEmpty then Left(explain(report.errors) ++ explain(report.pending))
     else
-      Scenario.verify(plan, plan.scenarios, plan.histories, budget).map: (runs, journals) =>
-        new Checked(plan, report.count, explain(report.pending), runs, journals)
+      Scenario.verify(plan, plan.scenarios, plan.histories, budget).map: replays =>
+        new Checked(plan, report.count, explain(report.pending), replays, solved)
 
-  private def inspect(plan: Plan, rules: List[Rule], space: Examples.Space): List[Problem] =
+  private def inspect(plan: Plan, rules: List[Rule], cells: Iterator[Cell]): List[Problem] =
     val (claims, handlers) = rules.partition(_.expectation)
+    val instructions       = new DecisionCompiler.Handlers(handlers)
+    val owners             = handlers.flatMap(_.owner).distinct
+    val overlap            = owners.nonEmpty && (owners.size > 1 || handlers.exists(_.owner.isEmpty))
     val reached            = scala.collection.mutable.Set.empty[(Position, Boolean)]
     val failures           = scala.collection.mutable.LinkedHashMap.empty[Position, Problem]
-    space.cells.foreach: cell =>
+    if overlap then
+      owners.foreach: at =>
+        val _ =
+          failures.put(at, Problem("V212", at, "More than one handler owns this state and event."))
+    cells.foreach: cell =>
       rules.foreach: r =>
         val _ = reached.add(r.at -> cell.matches(r))
       rules.foreach: r =>
@@ -98,21 +128,32 @@ object Verify:
                     case _ => ()
                 case _ => ()
           case _ => ()
-      val selected = handlers.flatMap(r => cell.choose(r).map(r -> _))
+      val selected = instructions.applicable(cell)
+      if selected.isEmpty then
+        owners.foreach: at =>
+          val _ = failures.getOrElseUpdate(
+            at,
+            Problem(
+              "V213",
+              at,
+              s"No answer for ${cell.route.label}.",
+              cell.describe(plan.schema) + "\n\nAdd the missing outcome or reject it explicitly."
+            )
+          )
       selected match
-        case (first, _) :: (second, _) :: _ =>
+        case Cell.Selection(first, _) :: Cell.Selection(second, _) :: _ =>
           val _ = failures.getOrElseUpdate(
             second.at,
             Problem(
               "V203",
               second.at,
               s"Overlapping handlers. The other handler is on line ${first.at.line}.",
-              s"Both match ${cell.render(plan.schema)}. Make the guards disjoint."
+              s"${cell.describe(plan.schema)}\n\nBoth rules apply. Make the guards disjoint."
             )
           )
         case _ =>
-          val actual = selected.headOption.fold[Action](Action.Reject(plan.fallback))(_._2)
-          val at     = selected.headOption.fold(plan.fallbackAt)(_._1.at)
+          val actual = selected.headOption.fold[Action](Action.Reject(plan.fallback))(_.action)
+          val at     = selected.headOption.fold(plan.fallbackAt)(_.rule.at)
           if plan.commitments.nonEmpty then
             val result = cell.outcome(actual)
             plan.commitments.foreach: duty =>

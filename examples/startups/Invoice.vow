@@ -1,0 +1,224 @@
+edition 1
+module Payables.Invoices version 2
+
+key Invoice
+key Destination
+key Staff
+type USD = decimal[0.01..1000000.00]
+type Match = Exact | MissingReceipt | PriceVariance
+type Routing = Known | Changed
+
+source Inbox = Receive(invoice: Invoice, destination: Destination, maker: Staff)
+source Agent = Extracted(invoice: Invoice, amount: USD)
+source ERP = Compared(invoice: Invoice, amount: USD, documents: Match, routing: Routing)
+source VendorDesk = Confirm(destination: Destination) | Deny
+source Manager = Sign(person: Staff) | Refuse
+source Controller = Sign(person: Staff) | Refuse
+source Treasury = Release
+source Clock = NoAnswer
+source Bank = Paid(invoice: Invoice, destination: Destination, amount: USD)
+            | Failed(invoice: Invoice, destination: Destination, amount: USD)
+sink Reader = Extract(invoice: Invoice)
+sink Books = Compare(invoice: Invoice, destination: Destination, amount: USD)
+           | Post(invoice: Invoice, amount: USD)
+sink Desk = Verify(destination: Destination) | Resolve(invoice: Invoice)
+sink Payments = Send(invoice: Invoice, destination: Destination, amount: USD)
+              | Query(invoice: Invoice)
+
+process InvoiceReview by Invoice {
+  fixed invoice: Invoice
+
+  state Reading(destination: Destination, maker: Staff)
+      | Matching(destination: Destination, maker: Staff, amount: USD)
+      | Callback(destination: Destination, maker: Staff, amount: USD)
+      | Approval(destination: Destination, maker: Staff, amount: USD, routing: Routing)
+      | Second(destination: Destination, maker: Staff, amount: USD, first: Staff)
+      | Ready(destination: Destination, amount: USD)
+      | Sending(destination: Destination, amount: USD)
+      | Tracing(destination: Destination, amount: USD)
+      | Paid(destination: Destination, amount: USD)
+      | Failed(destination: Destination, amount: USD)
+      | Exception | Declined
+
+  start Inbox.Receive(invoice, destination, maker)
+    -> Reading(destination, maker) emit Reader.Extract(invoice)
+
+  in Reading(destination, maker) {
+    on Agent.Extracted(invoice as ref, amount) when ref == invoice
+      -> Matching(destination, maker, amount) emit Books.Compare(invoice, destination, amount)
+    expect Treasury.Release -> reject OutOfSequence
+  }
+  in Matching(destination, maker, amount) {
+    on ERP.Compared(amount as due, documents, routing) {
+      matching invoice else -> reject WrongInvoice
+
+      when due != amount
+        -> Exception
+        emit Desk.Resolve(invoice)
+
+      when due == amount
+      and documents != Exact
+        -> Exception
+        emit Desk.Resolve(invoice)
+
+      when due == amount
+      and documents == Exact
+      and routing == Changed
+        -> Callback(destination, maker, amount)
+        emit Desk.Verify(destination)
+
+      when due == amount
+      and documents == Exact
+      and routing == Known
+        -> Approval(destination, maker, amount, routing)
+    }
+    expect ERP.Compared(invoice as ref, amount as due, documents, routing)
+      when ref == invoice
+      and documents == MissingReceipt
+        -> Exception emit Desk.Resolve(invoice)
+  }
+  in Callback(destination, maker, amount) {
+    on VendorDesk.Confirm(destination as verified) when verified == destination
+      -> Approval(destination, maker, amount, routing = Changed)
+      else -> reject WrongDestination
+    on VendorDesk.Deny -> Declined
+    expect Manager.Sign(person) -> reject OutOfSequence
+  }
+
+  // A changed destination always needs a second signature, even below the usual threshold.
+  in Approval(destination, maker, amount, routing) {
+    on Manager.Sign(person) {
+      require person != maker else -> reject MakerCannotSign
+
+      when routing == Known
+      and amount < 5000.00
+        -> Ready(destination, amount)
+
+      else -> Second(destination, maker, amount, first = person)
+    }
+    on Manager.Refuse -> Declined
+    expect Manager.Sign(person)
+      when amount == 5000.00
+      and person != maker
+      -> Second(destination, maker, amount, first = person)
+    expect Manager.Sign(person)
+      when routing == Changed
+      and person != maker
+      -> Second(destination, maker, amount, first = person)
+  }
+  in Second(destination, maker, amount, first) {
+    on Controller.Sign(person)
+      when person != maker
+      and person != first
+      -> Ready(destination, amount)
+      else -> reject IndependentSignerRequired
+    on Controller.Refuse -> Declined
+    expect Controller.Sign(person) when person == first -> reject IndependentSignerRequired
+    expect Controller.Sign(person) when person == maker -> reject IndependentSignerRequired
+  }
+  in Ready(destination, amount) {
+    on Treasury.Release -> Sending(destination, amount)
+      emit Payments.Send(invoice, destination, amount)
+    expect Treasury.Release -> Sending(destination, amount)
+      emit Payments.Send(invoice, destination, amount)
+  }
+  in Sending(destination, amount) {
+    on Clock.NoAnswer -> Tracing(destination, amount) emit Payments.Query(invoice)
+    expect Clock.NoAnswer -> Tracing(destination, amount) emit Payments.Query(invoice)
+  }
+  in Tracing(destination, amount) {
+    expect Treasury.Release -> reject OutOfSequence
+  }
+  in Sending(destination, amount)
+   | Tracing(destination, amount) {
+    on Bank.Paid {
+      matching invoice, destination, amount else -> reject ReceiptMismatch
+      -> Paid(destination, amount)
+      emit Books.Post(invoice, amount)
+    }
+    on Bank.Failed {
+      matching invoice, destination, amount else -> reject ReceiptMismatch
+      -> Failed(destination, amount)
+      emit Desk.Resolve(invoice)
+    }
+  }
+  otherwise reject OutOfSequence
+}
+
+commitment ResolveTransfer {
+  issue in Ready on Treasury.Release
+  keep invoice, destination, amount
+  pending Sending | Tracing
+  settle on Bank.Paid into Paid
+  cancel on Bank.Failed into Failed
+}
+
+expect ChangedAccountAndLostReply {
+  given invoice: Invoice
+  given destination, formerAccount: Destination
+  given maker, manager, controller: Staff
+
+  Inbox.Receive(invoice, destination, maker)
+    -> Reading(invoice, destination, maker) emit Reader.Extract(invoice)
+  Agent.Extracted(invoice, amount = 87.50)
+    -> Matching(invoice, destination, maker, amount = 87.50)
+      emit Books.Compare(invoice, destination, amount = 87.50)
+  ERP.Compared(invoice, amount = 87.50, documents = Exact, routing = Changed)
+    -> Callback(invoice, destination, maker, amount = 87.50)
+      emit Desk.Verify(destination)
+  VendorDesk.Confirm(destination = formerAccount) -> reject WrongDestination
+  VendorDesk.Confirm(destination)
+    -> Approval(invoice, destination, maker, amount = 87.50, routing = Changed)
+  Manager.Sign(person = maker) -> reject MakerCannotSign
+  Manager.Sign(person = manager)
+    -> Second(invoice, destination, maker, amount = 87.50, first = manager)
+  Controller.Sign(person = manager) -> reject IndependentSignerRequired
+  Controller.Sign(person = controller) -> Ready(invoice, destination, amount = 87.50)
+  Treasury.Release -> Sending(invoice, destination, amount = 87.50)
+    emit Payments.Send(invoice, destination, amount = 87.50)
+  Clock.NoAnswer -> Tracing(invoice, destination, amount = 87.50)
+    emit Payments.Query(invoice)
+  Treasury.Release -> reject OutOfSequence
+  Bank.Paid(invoice, destination = formerAccount, amount = 87.50) -> reject ReceiptMismatch
+  Bank.Paid(invoice, destination, amount = 87.51) -> reject ReceiptMismatch
+  Bank.Paid(invoice, destination, amount = 87.50)
+    -> Paid(invoice, destination, amount = 87.50) emit Books.Post(invoice, amount = 87.50)
+  Bank.Paid(invoice, destination, amount = 87.50) -> reject OutOfSequence
+}
+
+expect BadExtraction {
+  given invoice: Invoice
+  given destination: Destination
+  given maker: Staff
+
+  in Matching(invoice, destination, maker, amount = 129.00)
+  ERP.Compared(invoice, amount = 1290.00, documents = Exact, routing = Known)
+    -> Exception(invoice) emit Desk.Resolve(invoice)
+  Treasury.Release -> reject OutOfSequence
+}
+
+expect AtThreshold {
+  given invoice: Invoice
+  given destination: Destination
+  given maker, manager: Staff
+
+  in Approval(invoice, destination, maker, amount = 5000.00, routing = Known)
+  Manager.Sign(person = manager)
+    -> Second(invoice, destination, maker, amount = 5000.00, first = manager)
+  Controller.Sign(person = maker) -> reject IndependentSignerRequired
+  Controller.Refuse -> Declined(invoice)
+}
+
+expect DefinitiveFailure {
+  given invoice: Invoice
+  given destination: Destination
+  given maker, manager: Staff
+
+  in Approval(invoice, destination, maker, amount = 4999.99, routing = Known)
+  Manager.Sign(person = manager) -> Ready(invoice, destination, amount = 4999.99)
+  Treasury.Release -> Sending(invoice, destination, amount = 4999.99)
+    emit Payments.Send(invoice, destination, amount = 4999.99)
+  Bank.Failed(invoice, destination, amount = 4999.99)
+    -> Failed(invoice, destination, amount = 4999.99) emit Desk.Resolve(invoice)
+  Treasury.Release -> reject OutOfSequence
+}

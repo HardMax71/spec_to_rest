@@ -3,6 +3,7 @@ package vow
 import cats.data.Validated
 import cats.syntax.all.*
 import vow.Resolve.Checked
+import vow.Resolve.orDiagnostics
 
 object Modules:
   final case class Pin(module: String, version: Int, digest: String):
@@ -61,12 +62,14 @@ object Modules:
         exports.map(_.text).toSet,
         linked
       )
-    }.toEither.leftMap(_.toChain.toList)
+    }.orDiagnostics
+
+  final private case class Imported(local: Name, content: Scope)
 
   private def select(
       ref: Source.Import,
       modules: Map[String, Library]
-  ): Checked[List[(Name, Scope)]] =
+  ): Checked[List[Imported]] =
     val selected = modules.get(ref.module.text).toValidNec(
       ref.module.error("V121", s"Unresolved import '${ref.module.text}'.")
     )
@@ -93,16 +96,19 @@ object Modules:
             "Available: " + library.exports.toList.sorted.mkString(", ")
           )
         )
-        exported.map: _ =>
+        exported.as:
           val names = scope.names.get(name).map(local.text -> _).toMap
           val ports = scope.ports.filter(_.name.text == name).map(_.bind(local))
           val used  = names.values.toSet ++ ports.flatMap(_.shapes.flatMap(_.fields.map(_.kind)))
-          local -> Scope(
-            names,
-            used.iterator.flatMap(kind => scope.domains.get(kind).map(kind -> _)).toMap,
-            ports
+          Imported(
+            local,
+            Scope(
+              names,
+              used.iterator.flatMap(kind => scope.domains.get(kind).map(kind -> _)).toMap,
+              ports
+            )
           )
-      (version, Resolve.unique(ref.selections.map(_.member)), exports).mapN((_, _, items) => items)
+      version *> Resolve.unique(ref.selections.map(_.member)) *> exports
 
   private[vow] def scope(
       imports: List[Source.Import],
@@ -111,33 +117,33 @@ object Modules:
       modules: Map[String, Library],
       owner: Option[String]
   ): Checked[Scope] =
-    val linked = imports.traverse(select(_, modules)).map(_.flatten)
+    val linked = Resolve.unique(imports.map(_.module)) *> imports.flatTraverse(select(_, modules))
     val locals = types.traverse(Resolve.domain)
-    (Resolve.unique(imports.map(_.module)), linked, locals).tupled.andThen:
-      (_, items, declarations) =>
-        val importedNames = items.map(_._1)
-        val importedPorts = items.flatMap(_._2.ports)
-        val names = declarations.map((kind, _) => kind -> owner.fold(kind)(_ + "." + kind)).toMap ++
-          items.flatMap(_._2.names)
-        val domains =
-          declarations.map((name, value) => names(name) -> value).toMap ++ items.flatMap(
-            _._2.domains
+    (linked, locals).tupled.andThen: (items, declarations) =>
+      val importedNames = items.map(_.local)
+      val importedPorts = items.flatMap(_.content.ports)
+      val names = declarations.map((kind, _) => kind -> owner.fold(kind)(_ + "." + kind)).toMap ++
+        items.flatMap(_.content.names)
+      val domains =
+        declarations.map((name, value) => names(name) -> value).toMap ++ items.flatMap(
+          _.content.domains
+        )
+      val checked = ports.traverse: port =>
+        Resolve.variants(port.variants, names).map: shapes =>
+          val origin = owner.map(_ + "." + port.name.text)
+          Channel(
+            port.name,
+            port.input,
+            shapes.map(_.copy(owner = origin)),
+            port.variants.map(_.name)
           )
-        val checked = ports.traverse: port =>
-          Resolve.variants(port.variants, names).map: shapes =>
-            val origin = owner.map(_ + "." + port.name.text)
-            Channel(
-              port.name,
-              port.input,
-              shapes.map(_.copy(owner = origin)),
-              port.variants.map(_.name)
-            )
-        val typeNames = types.map(_.name)
-        val portNames = ports.map(_.name)
-        val unique =
-          if owner.isDefined then Resolve.unique(importedNames ++ typeNames ++ portNames)
-          else
-            (Resolve.unique(importedNames), Resolve.unique(typeNames), Resolve.unique(portNames))
-              .tupled.andThen: _ =>
-                Resolve.unique(importedNames ++ (typeNames ++ portNames).distinctBy(_.text))
-        (unique, checked).mapN((_, channels) => Scope(names, domains, channels ++ importedPorts))
+      val typeNames = types.map(_.name)
+      val portNames = ports.map(_.name)
+      val unique =
+        if owner.isDefined then Resolve.unique(importedNames ++ typeNames ++ portNames)
+        else
+          val distinct =
+            Resolve.unique(importedNames) *> Resolve.unique(typeNames) *> Resolve.unique(portNames)
+          distinct.andThen: _ =>
+            Resolve.unique(importedNames ++ (typeNames ++ portNames).distinctBy(_.text))
+      unique *> checked.map(channels => Scope(names, domains, channels ++ importedPorts))

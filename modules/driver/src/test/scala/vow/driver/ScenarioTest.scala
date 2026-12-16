@@ -75,7 +75,8 @@ class ScenarioTest extends CatsEffectSuite:
           "no requests sent",
           "Retry",
           "2. Waiting(id=@A, count=37) / Inbox.Done(id=@B) -> reject Stale",
-          "3. Waiting(id=@A, count=37) / Inbox.Done(id=@A) -> Closed",
+          "3. Waiting(id=@A, count=37)\n     on Inbox.Done(id=@A)\n     -> Closed" +
+            "\n     emit Stock.Take(count=37)\n     emit Stock.Log(id=@A)",
           "4. Closed / Inbox.Done",
           "otherwise line"
         ).foreach: part =>
@@ -128,7 +129,7 @@ class ScenarioTest extends CatsEffectSuite:
         List(
           "ERROR V208",
           "bad.vow:3:1",
-          "Trace step 3",
+          "Trace failed at step 3.",
           "Stock.Log(id=@B)",
           "Stock.Log(id=@A)",
           "on line"
@@ -142,7 +143,7 @@ class ScenarioTest extends CatsEffectSuite:
   test("a trace may resume a saved case and omit an expected answer"):
     Main.execute(List("run", "examples/refunds.vow", "examples/refund-events.vow")).map: result =>
       assertEquals(result.status, 0)
-      assert(result.ascii.contains("Review(amount=5000) | else line"), result.ascii)
+      assert(result.ascii.contains("Review(amount=5000)\n     else line 15"), result.ascii)
       assert(
         result.ascii.contains("Requested / Manager.Approve -> reject OutOfOrder"),
         result.ascii

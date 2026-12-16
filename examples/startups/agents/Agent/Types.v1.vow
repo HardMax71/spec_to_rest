@@ -1,0 +1,5 @@
+edition 1
+module Agent.Types version 1
+
+key Build
+type Verdict = Pass | Block

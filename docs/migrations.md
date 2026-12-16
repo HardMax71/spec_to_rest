@@ -35,7 +35,7 @@ How to reach this state in the previous version
 
 Expectation declarations differ. Check the owner's approval.
 
-Checked 354 representative inputs including unfinished work.
+Checked 15 representative inputs including unfinished work.
 ```
 
 `REVIEW` exits successfully. Decide whether the new policy should apply to bookings already awaiting approval. Old expectations still apply even if the new file removes them. For example, the desk still has to honor an earlier reservation when a matching reply arrives after a timeout. The expectation in `Checking` protects that case.
@@ -65,6 +65,20 @@ The header names both versions in increasing order. Both files must declare the 
 - Give distinct old alternatives distinct destinations. You can initialize additional fields with a conditional or a calculation. The [packing migration](../examples/packing/upgrade.vow) derives the new route from the old unit count. Calculations must fit for every possible old record. The original fields must still be copied intact. A migration cannot perform external lookups or combine multiple cases.
 
 A migration fails if **any** decision on the old inputs changes, including a decision without an `expect` rule. Ordinary `diff` allows policy changes outside protected commitments, expectations and examples when schemas match. To review a policy change separately, first migrate the records with equivalent rules, then compare the policy revision using ordinary `diff`. [How the check works](preservation.md#checking-a-migration)
+
+## What happens on new inputs?
+
+An upgrade can preserve every old answer and still give a surprising answer to a new question. Suppose the clinic adds a `Correction` round. The old condition `round != Appeal` now sends a denied correction back to review. A closed `match round` instead requires the author to choose an answer.
+
+After checking the old version, `diff --migration` reports new choices, states and events separately. `REVIEW` means you can still generate the converter. Look at the rule and its result, then follow the shortest setup the checker found. A saved state without a known path may be hypothetical.
+
+- **Explicit answer** means the selected path tested that choice by equality or inspected it in a policy match. When two fields share a type, check which field the rule inspected. Comparing a reply with the saved value checks that they agree. It does not choose an answer for that value.
+- **No explicit case** means a broader rule or fallback answered this example. Check that the default is intentional.
+- **Changed ranges and derived fields** are listed for review. The examples focus on added alternatives and constructors on checked routes. Up to 12 representative decisions are shown. The compiler cannot infer the requirement for a new value.
+
+If the same round can occur twice, matching the case and round may accept an old reply. Have the other party return a distinct filing identifier. Add an example that delivers the earlier reply after the second filing.
+
+A fixed field still appears in the saved record. Copy a retained fixed field directly into the new state. Removing the declaration prompts review.
 
 ## Upgrade cases already in progress
 
@@ -149,3 +163,5 @@ Try the expanded channel list with `./vow run examples/notices/v2.vow`. To check
 ./vow diff examples/notices/v1.vow examples/notices/v2.vow \
   --migration examples/notices/upgrade.vow
 ```
+
+Look for two different answers about `App`. The `Desk.Shorten` rule names `App` and allows a brief notice. The `Desk.Confirm` rule checks only that the requested and saved channels agree. It accepts a matching pair for any channel, including `App`. If a future channel needs a separate confirmation step, use an exhaustive [match](language.md#when-to-name-a-policy) so the next addition requires a decision.

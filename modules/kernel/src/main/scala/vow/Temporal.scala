@@ -2,11 +2,13 @@ package vow
 
 import cats.syntax.all.*
 import vow.Explore.Report
+import vow.isabelle.DecisionCore as Core
 
 import scala.collection.mutable
+import scala.util.boundary
 
 private[vow] object Temporal:
-  private enum Property derives CanEqual:
+  enum Property derives CanEqual:
     case True, Deadlock
     case Finished(index: Option[Int])
     case At(index: Int, actor: String, state: String)
@@ -53,8 +55,9 @@ private[vow] object Temporal:
       budget: Int,
       source: Source.Formula,
       digest: Option[String],
-      all: Boolean
-  ): Either[List[Problem], Report] =
+      all: Boolean,
+      withTlc: Boolean = false
+  ): Either[List[Problem], Report | Tla.Job] =
     def resolve(term: Source.Formula): Either[Problem, Property] =
       val label = term.name.text
       def problem(message: String): Problem =
@@ -98,19 +101,26 @@ private[vow] object Temporal:
             case _           => Left(problem("Use AU or EU with two arguments."))
         case _ => Left(problem("Unexpected argument count."))
     resolve(source).leftMap(List(_)).map: property =>
-      def analyze(closed: Flow): Report =
+      def evaluateGraph(graph: Reachable): Report = boundary:
+        new Checker(graph).check(property, budget, digest)
+      def analyze(closed: Flow): Report | Tla.Job =
         if closed.open.nonEmpty then
           Report(3, "V408 Temporal verification requires closed offers or --all-inputs.")
         else
-          Reachable.build(closed, cases, budget).fold(
-            identity,
-            graph => new Checker(graph).check(property, budget, digest)
-          )
+          lazy val single = Reachable.build(closed, 1, budget)
+          def local(): Report =
+            val product = if cases == 1 then single else Reachable.build(closed, cases, budget)
+            product.fold(identity, evaluateGraph)
+          if !withTlc || cases < 1 || cases > budget then local()
+          else
+            Tla.compile(property, cases, single.toOption) match
+              case None        => local()
+              case Some(model) => Tla.Job(model, closed, cases, digest.nonEmpty, budget, local)
       def shortcut(graph: Reachable, groups: Vector[Int]): Option[Report] =
-        lazy val result = new Checker(graph).check(property, budget, digest)
+        lazy val result = evaluateGraph(graph)
         property match
           case Until(true, True, Finished(None)) =>
-            if cases == 1 && result.status == 1 then Some(result)
+            if cases == 1 && result.status != 0 then Some(result)
             else Countdown.check(graph, groups, Some(cases), true, digest)
           case Not(Until(false, True, Not(Until(false, True, Finished(None))))) if cases == 1 =>
             recovery(graph, groups, result)
@@ -152,14 +162,14 @@ private[vow] object Temporal:
         )
     else Some(result)
 
-  private def observation(property: Property): Boolean =
+  def observation(property: Property): Boolean =
     property match
       case Not(p)                      => observation(p)
       case Both(a, b)                  => observation(a) && observation(b)
       case Next(_, _) | Until(_, _, _) => false
       case _                           => true
 
-  final private class Checker(graph: Reachable):
+  final private class Checker(graph: Reachable)(using boundary.Label[Report]):
     private val all     = graph.nodes.indices.toSet
     private val cache   = mutable.Map.empty[Property, Set[Int]]
     private val choices = mutable.Map.empty[(Property, Int), Reachable.Edge]
@@ -180,28 +190,33 @@ private[vow] object Temporal:
           case Next(every, child) =>
             val goal = evaluate(child)
             all.filter: i =>
-              val edges = graph.edges(i)
-              if edges.isEmpty then goal(i)
-              else if every then edges.forall(e => goal(e.dest))
-              else edges.exists(e => goal(e.dest))
+              val votes = graph.edges(i).iterator.map(edge => goal(edge.dest)).toList
+              Core.next_vote(every, goal(i), votes)
           case Until(every, before, goal) => until(term, every, evaluate(before), evaluate(goal))
       )
 
     private def until(term: Property, every: Boolean, guard: Set[Int], goal: Set[Int]): Set[Int] =
-      val reached = mutable.Set.from(goal)
-      val queue   = mutable.Queue.from(goal.toList.sorted)
-      val left    = graph.edges.map(_.size).toArray
+      val ranks = mutable.Map.from(goal.iterator.map(i => i -> BigInt(0)))
+      val queue = mutable.Queue.from(goal.toList.sorted)
+      val left  = graph.edges.map(_.size).toArray
       while queue.nonEmpty do
         val current = queue.dequeue()
         graph.parents(current).foreach: i =>
-          if guard(i) && !reached(i) then
+          if guard(i) && !ranks.contains(i) then
             left(i) -= 1
             if !every || left(i) == 0 then
-              val _ = reached.add(i)
+              ranks.update(i, ranks(current) + 1)
               queue.enqueue(i)
               if !every then
                 graph.edges(i).find(_.dest == current).foreach(e => choices.update((term, i), e))
-      reached.toSet
+      // Check both the proposed paths and the complement. This also rejects
+      // circular justifications where every state points to the next one.
+      val valid = graph.nodes.indices.forall: node =>
+        val children = graph.edges(node).iterator.map(edge => ranks.get(edge.dest)).toList
+        Core.rank_ok(every, guard(node), goal(node), ranks.get(node), children)
+      if !valid then
+        boundary.break(Report(3, "V403  Could not verify the paths for this temporal property."))
+      ranks.keySet.toSet
 
     private def certificate(root: Property, digest: String): String =
       def flag(value: Boolean): String =
@@ -220,7 +235,7 @@ private[vow] object Temporal:
       val rows = graph.nodes.indices.iterator.map: i =>
         val dest = graph.edges(i).map(_.dest).mkString("[", ", ", "]")
         val labels = graph.nodes(i).cases.zipWithIndex.flatMap: (state, n) =>
-          val active = state.toList.sortBy(_._1).map: (id, value) =>
+          val active = state.toList.sortBy((actor, _) => actor).map: (id, value) =>
             s"$id.${value.shape.name}[${n + 1}]"
           active ++ Option.when(graph.flow.finished(state))(s"finished[${n + 1}]")
         val terminal =
@@ -289,9 +304,10 @@ private[vow] object Temporal:
           def walk(i: Int): String =
             if seen.contains(i) then
               val display        = graph.display(i)
-              val (prefix, loop) = seen.toList.span(_._1 != i)
-              display.trace(prefix.reverse.map(_._2) ::: path) + "\n\nRepeat these events\n" +
-                display.steps(loop.map(_._2))
+              val start          = seen.keysIterator.indexOf(i)
+              val (prefix, loop) = seen.valuesIterator.toList.splitAt(start)
+              display.trace(prefix.reverse ::: path) + "\n\nRepeat these events\n" +
+                display.steps(loop)
             else
               val step = if !every then choices.get((term, i))
               else if !evaluate(before)(i) then None

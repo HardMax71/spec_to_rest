@@ -26,7 +26,7 @@ final private[vow] case class Deadline private (
     else Option.when(shape == late)(Deadline.Status.Late)
 
   private def read(record: Record, field: Field): Scalar =
-    record.values(record.shape.fields.indexOf(field))
+    record.values(record.shape.positions(field))
 
   private def onTime(state: Record, input: Record, field: Field): Boolean =
     val limit = if inclusive then Comparison.Le else Comparison.Lt
@@ -82,9 +82,9 @@ private[vow] object Deadline:
       origin: Option[Shape],
       pending: List[Shape],
       receipt: Shape,
-      terms: Shape
+      terms: Shape,
+      due: Field
   ): Checked[Deadline] =
-    val due     = terms.fields.last
     val stamp   = Field(source.stamp.text, due.kind)
     val reading = Field(source.reading.text, due.kind)
     val audit   = terms.fields :+ stamp
@@ -97,13 +97,13 @@ private[vow] object Deadline:
           name,
           "Choose a settled state outside the issue and pending states."
         )
-        val saved = audit.traverse: field =>
+        val saved = audit.traverse_ : field =>
           validate(
             state.fields.contains(field),
             name,
             s"${state.name} must retain '${field.name}: ${field.kind}'."
           )
-        (settled, saved).mapN((_, _) => state)
+        (settled *> saved).as(state)
     val clock = Commitment.find(source.clock, schema.inputs, "source event").andThen: event =>
       validate(
         event.fields.contains(reading),
@@ -116,23 +116,22 @@ private[vow] object Deadline:
         source.overdue,
         "List the overdue state and at least one other state as pending."
       ).as(state)
-    val fields = (
-      validate(
-        schema.domains(due.kind) == Domain.Instant,
-        source.due,
-        "The deadline must be an instant."
-      ),
-      validate(
-        receipt.fields.contains(stamp) && !terms.fields.exists(_.name == stamp.name),
-        source.stamp,
-        s"${receipt.name} needs a separate receipt timestamp '${stamp.name}: ${stamp.kind}'."
-      ),
-      validate(
-        source.timely.text != source.late.text,
-        source.late,
-        "Choose distinct timely and late states."
-      )
-    ).tupled
-    (fields, clock, overdue, outcome(source.timely), outcome(source.late)).mapN:
-      (_, tick, expired, timely, late) =>
+    val dueType = validate(
+      schema.domains(due.kind) == Domain.Instant,
+      source.due,
+      "The deadline must be an instant."
+    )
+    val receiptTime = validate(
+      receipt.fields.contains(stamp) && !terms.fields.exists(_.name == stamp.name),
+      source.stamp,
+      s"${receipt.name} needs a separate receipt timestamp '${stamp.name}: ${stamp.kind}'."
+    )
+    val outcomes = validate(
+      source.timely.text != source.late.text,
+      source.late,
+      "Choose distinct timely and late states."
+    )
+    val fields = dueType *> receiptTime *> outcomes
+    fields *> (clock, overdue, outcome(source.timely), outcome(source.late)).mapN:
+      (tick, expired, timely, late) =>
         Deadline(due, source.inclusive, tick, reading, expired, stamp, timely, late, audit)

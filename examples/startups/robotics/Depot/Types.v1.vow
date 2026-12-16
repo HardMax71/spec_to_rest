@@ -1,0 +1,5 @@
+edition 1
+module Depot.Types version 1
+
+key Tote
+type Disposition = Packed | Returned | Quarantined

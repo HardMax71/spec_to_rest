@@ -25,7 +25,7 @@ private[vow] object CommitmentChange:
           val evidence = translated(before.receipt, _.inputs)
           val origin   = before.trigger.state.map(states)
           val width    = before.trigger.state.fold(0)(_.fields.size)
-          val bindings = origin.toVector.flatMap(_.args) ++ trigger.args.map:
+          val bindings = origin.fold(Vector.empty[Atom])(_.args) ++ trigger.args.map:
             case Atom.Slot(index) => Atom.Slot(index + width)
             case other            => other
           if before.terms != after.terms then Some("The protected terms changed.")
@@ -74,7 +74,7 @@ private[vow] object CommitmentChange:
             a.pending.collectFirst:
               case state
                   if List(a.total, a.left).exists(field =>
-                    states(state).args.count(_ == Atom.Slot(state.fields.indexOf(field))) != 1
+                    states(state).args.count(_ == Atom.Slot(state.positions(field))) != 1
                   ) =>
                 s"Keep exactly one copy of each adjustable quantity in ${state.name}."
         change.toList.map(reason => Finding(a.duty, Some(reason)))
@@ -99,7 +99,7 @@ private[vow] object CommitmentChange:
           mapped.shape == b.shape && same(a.indices, b.indices, mapped.args) &&
           (!event || sourceEvent(a.shape) == sourceEvent(mapped.shape))
         case _ => false
-    if !retained(old.progress, next.progress, true) then
+    if !retained(old.progress.map(_.report), next.progress.map(_.report), true) then
       Some("The partial report source or remaining balance changed.")
     else if !retained(old.fulfilled, next.fulfilled, false) then
       Some("The fulfillment record changed.")
@@ -123,9 +123,9 @@ private[vow] object CommitmentChange:
       input: Shape => Construct
   ): Option[String] =
     def copies(from: Shape, target: Construct, field: Field): Boolean =
-      target.args.lift(target.shape.fields.indexOf(field)).contains(
-        Atom.Slot(from.fields.indexOf(field))
-      )
+      from.positions.get(field).exists: original =>
+        target.shape.positions.get(field).exists: destination =>
+          target.args(destination) == Atom.Slot(original)
     (before.deadline, after.deadline) match
       case (None, None) => None
       case (Some(old), Some(next)) =>

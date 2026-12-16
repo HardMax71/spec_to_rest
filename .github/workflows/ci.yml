@@ -28,32 +28,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: "21"
-          distribution: graalvm-community
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          native-image-job-reports: false
+          distribution: temurin
       - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e
       - uses: VirtusLab/scala-cli-setup@9d61091a7d9d19f69faa59b31cdbc6ef2537eccc
         with:
           jvm: ''
           scala-cli-version: '1.13.0'
-      - name: Verify the native compiler and generated test applications
-        run: sbt -Dvow.native=target/vow driver/nativeImage validate
+      - name: Verify the packaged compiler and native applications
+        run: PATH="$PWD/target/tools:$PATH" sbt -Dvow.package=target/vow driver/distribution validate
       - name: Check generated decisions and flow certificates
         shell: bash
         if: matrix.runner == 'ubuntu-24.04'
         run: |
           mkdir target/certificate
-          cp proofs/{Countdown,Cutoff,Decision,Flow,Frontend,Native,Population,Temporal}.thy target/certificate/
-          for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow; do
+          cp proofs/{Decision,Expectations,Frontend,Native}.thy target/certificate/
+          for source in examples/*.vow examples/packing/v2.vow examples/appointments/Visit.vow \
+              examples/freight/v2.vow examples/store/return.vow examples/startups/*.vow \
+              examples/startups/*/*.vow modules/driver/src/test/resources/classify.vow; do
             grep -qE '^[[:space:]]*process ' "$source" || continue
             output=$(./target/vow build "$source" --proof --out target/certificate)
             snapshot=$(printf '%s\n' "$output" | awk '/\.vowsrc$/ {print $2}')
             cmp "$source" "$snapshot"
           done
-          printf 'session Vow_Demo = HOL +\n  theories Vow_Certificate Vow_Population Vow_Temporal\n' > target/certificate/ROOT
+          printf 'session Vow_Demo = HOL +\n  theories\n' > target/certificate/ROOT
           (
             cd target/certificate
             for asm in *Decision.S; do
@@ -63,24 +63,32 @@ jobs:
               clang -target aarch64-linux-gnu -c "$asm" -o "$name.o"
               llvm-objcopy-18 -O binary --only-section=.text "$name.o" "$name.AArch64.bin"
               echo "  Vow_${name}_Native" >> ROOT
+              if [ -f "Vow_${name}_Expectations.thy" ]; then
+                echo "  Vow_${name}_Expectations" >> ROOT
+              fi
             done
           )
-          cp target/certificate/ROOT target/session
+          index=0
           for flow in examples/*/*.vow; do
             grep -qE '^[[:space:]]*flow ' "$flow" || continue
-            cp target/session target/certificate/ROOT
-            ./target/vow build "$flow" --proof --out target/certificate |
+            index=$((index + 1))
+            bundle="target/certificate/flow$index"
+            mkdir "$bundle"
+            cp proofs/{Countdown,Cutoff,Flow,Population,Temporal}.thy "$bundle/"
+            printf 'session Vow_Flow_%s in flow%s = HOL +\n  theories Vow_Certificate Vow_Population Vow_Temporal\n' \
+              "$index" "$index" >> target/certificate/ROOT
+            ./target/vow build "$flow" --proof --out "$bundle" |
               awk '/Vow_Check_[0-9]+[.]thy$/ {sub(/^.*\//, "", $2); sub(/[.]thy$/, "", $2); print "  " $2}' >> target/certificate/ROOT
-            ./target/vow explore "$flow" --all-inputs --proof > target/certificate/Vow_Certificate.thy
-            ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > target/certificate/Vow_Temporal.thy
-            docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
+            ./target/vow explore "$flow" --all-inputs --proof > "$bundle/Vow_Certificate.thy"
+            ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > "$bundle/Vow_Temporal.thy"
           done
-      - name: Check editor protocol with the native compiler
+          docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
+      - name: Check editor protocol with the packaged compiler
         run: |
           npm ci --prefix editor --ignore-scripts
           npm --prefix editor test
           node --test examples/workers/*.test.mjs
-      - name: Package native compiler, sources and guides
+      - name: Package compiler, sources and guides
         id: package
         shell: bash
         run: |
@@ -92,14 +100,19 @@ jobs:
           echo "name=$name" >> "$GITHUB_OUTPUT"
           tar -czf "target/$name.tar.gz" README.md LICENSE mkdocs.yml docs \
             examples proofs editor/{README.md,*.mjs,package*.json} \
-            modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt} \
-            .jvmopts .scalafmt.conf .scalafix.conf -C target vow
+            modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt,Distribution.scala} \
+            .jvmopts .scalafmt.conf .scalafix.conf -C target vow runtime
           cd target
           shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
           mkdir extracted
           tar -xzf "$name.tar.gz" -C extracted
           cd extracted
-          env -i PATH=/nonexistent ./vow --help
+          ln -s "$PWD/vow" ../vow-link
+          env -i PATH=/nonexistent ../vow-link --help
+          env -i PATH=/nonexistent ./vow check modules/driver/src/test/resources/wide.vow |
+            grep -F 'Z3 checked the typed inputs.'
+          env -i PATH=/nonexistent ./vow verify examples/checkout/shop.vow 'AF(finished)' |
+            grep -F 'TLC confirmed this result.'
           for flow in examples/*/*.vow; do
             grep -qE '^[[:space:]]*flow ' "$flow" || continue
             env -i PATH=/nonexistent ./vow explore "$flow" --all-inputs --any-cases
@@ -117,7 +130,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
+      - name: Check proofs and reproduce the Scala compiler
+        run: |
+          install -d -m 1777 target/isabelle-export
+          docker run --rm -v "$GITHUB_WORKSPACE/proofs:/proofs:ro" \
+            -v "$GITHUB_WORKSPACE/target/isabelle-export:/proofs/generated" \
+            makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc \
+            build -e -j 1 -o threads=2 -D /proofs
+          cmp proofs/generated/DecisionCore.scala target/isabelle-export/DecisionCore.scala
 
   coverage:
     runs-on: ubuntu-24.04
@@ -126,14 +146,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: graalvm/setup-graalvm@aa9f8f0403ea5923f3136e7d965d41f98c28ac37
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: "21"
-          distribution: graalvm-community
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          native-image-job-reports: false
+          distribution: temurin
       - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e
-      - run: sbt coverage test coverageAggregate
+      - run: PATH="$PWD/target/tools:$PATH" sbt driver/distribution coverage test coverageAggregate
 
   check-branch-name:
     if: github.event_name == 'pull_request'
@@ -245,7 +263,7 @@ jobs:
       contents: write
       actions: read
     steps:
-      - name: Verify the native bundles and publish the existing tag
+      - name: Verify the compiler bundles and publish the existing tag
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -258,5 +276,5 @@ jobs:
             files+=("assets/vow-$platform/vow-$platform.tar.gz"{,.sha256})
           done
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$GITHUB_REF_NAME" \
-            --notes "Native compiler for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
+            --notes "Self-contained compiler with bundled Z3 and TLC for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
             "${files[@]}"

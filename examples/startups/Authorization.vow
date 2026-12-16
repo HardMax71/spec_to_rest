@@ -1,0 +1,317 @@
+edition 1
+module Clinic.Authorization version 2
+
+key RequestId
+key Packet
+key DecisionRecord
+instant Time
+type Round = Initial | Supplement | Appeal
+type Missing = Referral | Report | Consent
+type Outcome = Approved | Denied
+type Disposition = Final | Consult
+
+source Clinic = Open(ref: RequestId) | Submit(packet: Packet)
+              | Supply(packet: Packet) | Appeal(packet: Packet) | AcceptDenial
+source Payer = Need(ref: RequestId, round: Round, missing: Missing)
+             | Decision(ref: RequestId, round: Round, outcome: Outcome, record: DecisionRecord)
+source Notices = Send(due: Time)
+source Clock = Tick(now: Time)
+source Delivery = Confirmed(ref: RequestId, record: DecisionRecord, outcome: Outcome, occurred: Time)
+
+sink Assistant = Prepare(ref: RequestId) | Collect(ref: RequestId, missing: Missing)
+sink Portal = File(ref: RequestId, round: Round, packet: Packet)
+sink Desk = Review(ref: RequestId, record: DecisionRecord) | Call(ref: RequestId, record: DecisionRecord)
+          | TakeOver(ref: RequestId, round: Round, missing: Missing)
+sink Mail = Notify(ref: RequestId, record: DecisionRecord, outcome: Outcome)
+
+policy disposition(outcome: Outcome, round: Round) -> Disposition {
+  match outcome {
+    Approved -> Final
+    Denied -> match round {
+      Initial | Supplement -> Consult
+      Appeal -> Final
+    }
+  }
+}
+
+process Authorization by RequestId {
+  fixed ref: RequestId
+
+  state Draft
+      | Filed(round: Round, packet: Packet)
+      | MissingInfo(packet: Packet, missing: Missing)
+      | Manual(round: Round, missing: Missing)
+      | Review(record: DecisionRecord)
+      | Decided(record: DecisionRecord, outcome: Outcome)
+      | Notifying(record: DecisionRecord, outcome: Outcome, due: Time)
+      | Escalated(record: DecisionRecord, outcome: Outcome, due: Time)
+      | Timely(record: DecisionRecord, outcome: Outcome, due: Time, occurred: Time)
+      | Late(record: DecisionRecord, outcome: Outcome, due: Time, occurred: Time)
+
+  start Clinic.Open(ref) -> Draft emit Assistant.Prepare(ref)
+  in Draft {
+    on Clinic.Submit(packet) -> Filed(round = Initial, packet)
+      emit Portal.File(ref, round = Initial, packet)
+  }
+  in Filed(round, packet) {
+    on Payer.Need(missing) {
+      matching ref, round
+
+      match round {
+        Initial -> MissingInfo(packet, missing)
+          emit Assistant.Collect(ref, missing)
+        Supplement | Appeal -> Manual(round, missing)
+          emit Desk.TakeOver(ref, round, missing)
+      }
+    }
+
+    on Payer.Decision(outcome, record) {
+      matching ref, round
+
+      match disposition(outcome, round) {
+        Final -> Decided(record, outcome)
+        Consult -> Review(record)
+          emit Desk.Review(ref, record)
+      }
+    }
+    expect Payer.Decision(ref as id, round as reply, outcome, record)
+      when reply != round -> reject UnexpectedEvidence
+    expect Payer.Decision(ref as id, round as reply, outcome, record)
+      when id != ref -> reject UnexpectedEvidence
+    expect Notices.Send(due) -> reject UnexpectedEvidence
+  }
+  in MissingInfo(packet, missing) {
+    on Clinic.Supply(packet as revised) when revised != packet
+      -> Filed(round = Supplement, packet = revised)
+        emit Portal.File(ref, round = Supplement, packet = revised)
+      else -> reject UnchangedPacket
+    expect Clinic.Supply(packet as revised) when revised == packet -> reject UnchangedPacket
+  }
+  in Review(record) {
+    on Clinic.Appeal(packet) -> Filed(round = Appeal, packet)
+      emit Portal.File(ref, round = Appeal, packet)
+    on Clinic.AcceptDenial -> Decided(record, outcome = Denied)
+  }
+
+  // This clock measures delivery of the final notice. The host supplies the agreed cutoff.
+  in Decided(record, outcome) {
+    on Notices.Send(due) -> Notifying(record, outcome, due)
+      emit Mail.Notify(ref, record, outcome)
+    expect Notices.Send(due) -> Notifying(record, outcome, due)
+      emit Mail.Notify(ref, record, outcome)
+    expect Clinic.Appeal(packet) -> reject UnexpectedEvidence
+  }
+  in Notifying(record, outcome, due) {
+    on Clock.Tick(now) when now > due -> Escalated(record, outcome, due)
+      emit Desk.Call(ref, record)
+    expect Clock.Tick(now) when now > due -> Escalated(record, outcome, due)
+      emit Desk.Call(ref, record)
+  }
+  in Escalated(record, outcome, due) {
+    expect Clock.Tick(now) -> reject UnexpectedEvidence
+  }
+  in Notifying(record, outcome, due)
+   | Escalated(record, outcome, due) {
+    on Delivery.Confirmed(occurred) {
+      matching ref, record, outcome
+
+      when occurred <= due
+        -> Timely(record, outcome, due, occurred)
+
+      when occurred > due
+        -> Late(record, outcome, due, occurred)
+    }
+  }
+  otherwise reject UnexpectedEvidence
+}
+
+commitment DeliverNotice {
+  issue in Decided on Notices.Send
+  keep ref, record, outcome
+  pending Notifying | Escalated
+  settle on Delivery.Confirmed
+  deadline due inclusive {
+    check on Clock.Tick at now overdue Escalated
+    receipt at occurred timely Timely late Late
+  }
+}
+
+expect ReplacementMustChange {
+  given ref: RequestId
+  given original, revised: Packet
+
+  Clinic.Open(ref)
+    -> Draft(ref)
+    emit Assistant.Prepare(ref)
+
+  Clinic.Submit(packet = original)
+    -> Filed(ref, round = Initial, packet = original)
+    emit Portal.File(ref, round = Initial, packet = original)
+
+  Payer.Need(ref, round = Initial, missing = Referral)
+    -> MissingInfo(ref, packet = original, missing = Referral)
+    emit Assistant.Collect(ref, missing = Referral)
+
+  Clinic.Supply(packet = original)
+    -> reject UnchangedPacket
+
+  Clinic.Supply(packet = revised)
+    -> Filed(ref, round = Supplement, packet = revised)
+    emit Portal.File(ref, round = Supplement, packet = revised)
+}
+
+expect ReviewOnlyTheCurrentRound {
+  given ref: RequestId
+  given revised: Packet
+  given oldApproval, denial: DecisionRecord
+
+  in Filed(ref, round = Supplement, packet = revised)
+
+  Payer.Decision(ref, round = Initial, outcome = Approved, record = oldApproval)
+    -> reject UnexpectedEvidence
+
+  Payer.Decision(ref, round = Supplement, outcome = Denied, record = denial)
+    -> Review(ref, record = denial)
+    emit Desk.Review(ref, record = denial)
+}
+
+expect AppealOverturnsDenial {
+  given ref: RequestId
+  given appeal: Packet
+  given denial, approval: DecisionRecord
+
+  in Review(ref, record = denial)
+
+  Clinic.Appeal(packet = appeal)
+    -> Filed(ref, round = Appeal, packet = appeal)
+    emit Portal.File(ref, round = Appeal, packet = appeal)
+
+  Payer.Decision(ref, round = Supplement, outcome = Denied, record = denial)
+    -> reject UnexpectedEvidence
+
+  Payer.Decision(ref, round = Appeal, outcome = Approved, record = approval)
+    -> Decided(ref, record = approval, outcome = Approved)
+}
+
+expect EscalateOnlyAfterCutoff {
+  given ref: RequestId
+  given approval: DecisionRecord
+  given due = 9000ms
+
+  in Decided(ref, record = approval, outcome = Approved)
+
+  Notices.Send(due)
+    -> Notifying(ref, record = approval, outcome = Approved, due)
+    emit Mail.Notify(ref, record = approval, outcome = Approved)
+
+  Clock.Tick(now = due)
+    -> reject UnexpectedEvidence
+
+  Clock.Tick(now = 9001ms)
+    -> Escalated(ref, record = approval, outcome = Approved, due)
+    emit Desk.Call(ref, record = approval)
+}
+
+expect TimelyReceiptAfterEscalation {
+  given ref: RequestId
+  given denial, approval: DecisionRecord
+  given due = 9000ms
+
+  in Escalated(ref, record = approval, outcome = Approved, due)
+
+  Delivery.Confirmed(ref, record = denial, outcome = Denied, occurred = 8999ms)
+    -> reject UnexpectedEvidence
+
+  Delivery.Confirmed(ref, record = approval, outcome = Approved, occurred = due)
+    -> Timely(ref, record = approval, outcome = Approved, due, occurred = due)
+}
+
+expect LateWithoutAlarm {
+  given ref: RequestId
+  given appeal, retry: Packet
+  given denial: DecisionRecord
+
+  in Filed(ref, round = Appeal, packet = appeal)
+  Payer.Decision(ref, round = Appeal, outcome = Denied, record = denial)
+    -> Decided(ref, record = denial, outcome = Denied)
+  Clinic.Appeal(packet = retry) -> reject UnexpectedEvidence
+  Notices.Send(due = 3000ms) -> Notifying(ref, record = denial, outcome = Denied, due = 3000ms)
+    emit Mail.Notify(ref, record = denial, outcome = Denied)
+  Delivery.Confirmed(ref, record = denial, outcome = Approved, occurred = 2999ms)
+    -> reject UnexpectedEvidence
+  Delivery.Confirmed(ref, record = denial, outcome = Denied, occurred = 3001ms)
+    -> Late(ref, record = denial, outcome = Denied, due = 3000ms, occurred = 3001ms)
+  Clock.Tick(now = 3002ms) -> reject UnexpectedEvidence
+}
+
+expect RepeatedDocumentRequest {
+  given ref: RequestId
+  given attached, extra: Packet
+
+  in Filed(ref, round = Supplement, packet = attached)
+  Payer.Need(ref, round = Initial, missing = Referral) -> reject UnexpectedEvidence
+  Payer.Need(ref, round = Supplement, missing = Consent)
+    -> Manual(ref, round = Supplement, missing = Consent)
+    emit Desk.TakeOver(ref, round = Supplement, missing = Consent)
+  Clinic.Supply(packet = extra) -> reject UnexpectedEvidence
+}
+
+expect OverturnedOnAppeal {
+  given ref: RequestId
+  given original, revised, appeal: Packet
+  given oldApproval, denial, approval: DecisionRecord
+  given due = 9000ms
+
+  Clinic.Open(ref)
+    -> Draft(ref)
+    emit Assistant.Prepare(ref)
+
+  Clinic.Submit(packet = original)
+    -> Filed(ref, round = Initial, packet = original)
+    emit Portal.File(ref, round = Initial, packet = original)
+
+  Payer.Need(ref, round = Initial, missing = Referral)
+    -> MissingInfo(ref, packet = original, missing = Referral)
+    emit Assistant.Collect(ref, missing = Referral)
+
+  Clinic.Supply(packet = original)
+    -> reject UnchangedPacket
+
+  Clinic.Supply(packet = revised)
+    -> Filed(ref, round = Supplement, packet = revised)
+    emit Portal.File(ref, round = Supplement, packet = revised)
+
+  Payer.Decision(ref, round = Initial, outcome = Approved, record = oldApproval)
+    -> reject UnexpectedEvidence
+
+  Payer.Decision(ref, round = Supplement, outcome = Denied, record = denial)
+    -> Review(ref, record = denial)
+    emit Desk.Review(ref, record = denial)
+
+  Clinic.Appeal(packet = appeal)
+    -> Filed(ref, round = Appeal, packet = appeal)
+    emit Portal.File(ref, round = Appeal, packet = appeal)
+
+  Payer.Decision(ref, round = Supplement, outcome = Denied, record = denial)
+    -> reject UnexpectedEvidence
+
+  Payer.Decision(ref, round = Appeal, outcome = Approved, record = approval)
+    -> Decided(ref, record = approval, outcome = Approved)
+
+  Notices.Send(due)
+    -> Notifying(ref, record = approval, outcome = Approved, due)
+    emit Mail.Notify(ref, record = approval, outcome = Approved)
+
+  Clock.Tick(now = due)
+    -> reject UnexpectedEvidence
+
+  Clock.Tick(now = 9001ms)
+    -> Escalated(ref, record = approval, outcome = Approved, due)
+    emit Desk.Call(ref, record = approval)
+
+  Delivery.Confirmed(ref, record = denial, outcome = Denied, occurred = 8999ms)
+    -> reject UnexpectedEvidence
+
+  Delivery.Confirmed(ref, record = approval, outcome = Approved, occurred = due)
+    -> Timely(ref, record = approval, outcome = Approved, due, occurred = due)
+}

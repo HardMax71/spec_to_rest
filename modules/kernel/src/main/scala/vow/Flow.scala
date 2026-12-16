@@ -1,6 +1,7 @@
 package vow
 
 import cats.syntax.all.*
+import vow.Resolve.orDiagnostics
 
 import scala.annotation.tailrec
 import scala.collection.immutable.Queue
@@ -8,199 +9,251 @@ import scala.collection.mutable
 
 private[vow] object Flow:
   type State = Map[String, Record]
-  final case class Message(actor: String, data: Record) derives CanEqual
-  final case class Capacity(name: String, size: Int, holders: Set[(String, String)]):
-    def usage(state: State): Int =
-      state.count((id, record) => holders(id -> record.shape.name))
+  final case class Port(actor: String, shape: Shape) derives CanEqual:
+    def label: String =
+      actor + "." + shape.name
 
+  final case class Message(actor: String, data: Record) derives CanEqual:
+    def port: Port =
+      Port(actor, data.shape)
+
+  final case class Input(message: Message, labels: Vector[String])
+
+  final case class Connection(target: Port, fieldOrder: Vector[Int]):
+    def arrange[A](values: Vector[A]): Vector[A] =
+      fieldOrder.map(values)
+
+    def deliver(request: Record): Message =
+      Message(target.actor, Record(target.shape, arrange(request.values)))
+
+  final case class StateRef(actor: String, state: String) derives CanEqual:
+    def active(saved: State): Boolean =
+      saved.get(actor).exists(_.shape.name == state)
+    def label: String =
+      actor + "." + state
+
+  final case class Capacity(name: String, size: Int, holders: Set[StateRef]):
+    def usage(state: State): Int =
+      holders.count(_.active(state))
+
+  final case class Module(checked: Verify.Checked, fingerprint: String)
   final case class Actor(plan: Plan, finish: Set[String], fingerprint: String)
   final case class Step(state: State, outgoing: List[Message], cost: Int)
   final case class Failure(code: String, detail: String, cost: Int)
 
-  def link(
-      spec: Source.Network,
-      modules: Map[String, Verify.Checked],
-      fingerprints: Map[String, String]
-  ): Either[List[Problem], Flow] =
-    def failure(at: Name, text: String): List[Problem] =
+  def link(spec: Source.Network, modules: Map[String, Module]): Either[List[Problem], Flow] =
+    new Linker(spec, modules).resolve()
+
+  final private class Linker(spec: Source.Network, modules: Map[String, Module]):
+    private type Result[A] = Either[List[Problem], A]
+
+    private def failure(at: Name, text: String): List[Problem] =
       List(at.error("V401", text))
-    def actor(n: Name): Either[List[Problem], Plan] =
-      modules.get(n.text).map(_.plan).toRight(failure(n, s"Unknown participant '${n.text}'."))
-    def channel(n: Name, port: Name, outputs: Boolean): Either[List[Problem], Shape] =
-      actor(n).flatMap: plan =>
-        val options = if outputs then plan.schema.requests
-        else if plan.journal.isDefined then Nil else plan.schema.inputs
-        options.find(_.name == port.text).toRight(failure(
-          port,
-          s"Unknown ${if outputs then "sink" else "source"} ${n.text}.${port.text}."
-        ))
-    def known(id: Name, state: Name): Either[List[Problem], Unit] =
-      actor(id).flatMap: plan =>
-        Either.cond(
-          plan.journal.isEmpty && plan.schema.states.exists(_.name == state.text),
-          (),
-          failure(state, s"Unknown state ${id.text}.${state.text}.")
-        )
-    def unique(names: List[Name]): Either[List[Problem], Unit] =
-      Resolve.unique(names).toEither.leftMap(_.toChain.toList)
-    def split(term: Name): (Name, Name) =
-      val parts = term.text.split('.')
-      term.copy(text = parts.head) -> term.copy(text = parts.last)
-    val ids = mutable.LinkedHashMap.empty[String, Int]
-    for
-      _ <- Either.cond(
-             spec.edition.text == "1",
-             (),
-             failure(spec.edition, "Use edition 1 for a flow.")
-           )
-      _ <- unique(spec.actors.map(_.actor))
-      actors <- spec.actors.traverse: p =>
-                  for
-                    plan <- actor(p.actor)
-                    _    <- unique(p.finish)
-                    _ <- Either.cond(
-                           modules(p.actor.text).proved,
-                           (),
-                           modules(p.actor.text).unresolved
-                         )
-                    _ <- Either.cond(
-                           plan.journal.isDefined == p.finish.isEmpty,
-                           (),
-                           failure(
-                             p.actor,
-                             if plan.journal.isDefined then
-                               "Use 'journal' instead of 'finish' for a journal source."
-                             else
-                               "Expected a receipt journal. Use 'finish' for an ordinary participant."
-                           )
-                         )
-                    _ <- p.finish.traverse_(known(p.actor, _))
-                    _ <- Either.cond(
-                           !plan.projections.exists(d =>
-                             d.pending.keys.exists(s => p.finish.exists(_.text == s.name))
-                           ),
-                           (),
-                           failure(p.actor, "A finish state still has a pending commitment.")
-                         )
-                  yield p.actor.text -> Actor(
-                    plan,
-                    p.finish.map(_.text).toSet,
-                    fingerprints(p.file.text)
-                  )
-      (sources, participants) = actors.partition(_._2.plan.journal.isDefined)
-      journalIds              = sources.map(_._1).toSet
-      _ <- Either.cond(
-             participants.nonEmpty,
-             (),
-             failure(spec.name, "A journal needs a downstream participant.")
-           )
-      _ <- unique(spec.links.map(l => l.output.copy(text = l.sender.text + "." + l.output.text)))
-      links <- spec.links.traverse: l =>
-                 for
-                   output <- channel(l.sender, l.output, true)
-                   input  <- channel(l.receiver, l.input, false)
-                   from   <- actor(l.sender)
-                   to     <- actor(l.receiver)
-                   _ <- Either.cond(
-                          output.fields.size == input.fields.size && output.fields.forall: f =>
-                            input.fields.contains(f) && from.schema.domains(f.kind) == to.schema
-                              .domains(f.kind) &&
-                              (l.sender.text == l.receiver.text ||
-                                from.pinFor(f.kind).exists(p => to.dependencies.contains(p))),
-                          (),
-                          failure(
-                            l.input,
-                            "Link fields must have matching names and types. Import shared types from the same pinned library."
-                          )
-                        )
-                 yield (l.sender.text, output) -> (l.receiver.text, input)
-      banned <- spec.forbidden.traverse: terms =>
-                  val pairs = terms.map(split)
-                  unique(pairs.map(_._1)) *> pairs.traverse((who, state) =>
-                    known(who, state).as(who.text -> state.text)
-                  )
-      _ <- unique(spec.capacities.map(_.name))
-      capacities <- spec.capacities.traverse: c =>
-                      for
-                        size <- c.size.text.toIntOption.filter(_ > 0).toRight(failure(
-                                  c.size,
-                                  "Capacity must be a positive 32-bit integer."
-                                ))
-                        _ <- unique(c.holders)
-                        holders <- c.holders.traverse: term =>
-                                     val (who, state) = split(term)
-                                     known(who, state) *> Either.cond(
-                                       !actors.exists((id, a) =>
-                                         id == who.text && a.finish(state.text)
-                                       ),
-                                       who.text -> state.text,
-                                       failure(term, "A final state cannot keep a shared resource.")
-                                     )
-                      yield Capacity(c.name.text, size, holders.toSet)
-      open <- spec.inlets.traverse: (who, port) =>
-                channel(who, port, false).map(who.text -> _)
-      _ <- spec.actors.filter(p => journalIds(p.actor.text)).traverse_ { p =>
-             val requests = modules(p.actor.text).plan.schema.requests
-             Either.cond(
-               requests.nonEmpty && requests.forall(r =>
-                 links.toMap.get(p.actor.text -> r).exists(open.contains)
+
+    private def unique(names: List[Name]): Result[Unit] =
+      Resolve.unique(names).orDiagnostics
+
+    private def participant(source: Source.Participant): Result[(String, Actor)] =
+      val id     = source.actor
+      val finish = source.finish.map(_.text).toSet
+      for
+        module <-
+          modules.get(source.file.text).toRight(failure(id, s"Unknown participant '${id.text}'."))
+        plan = module.checked.plan
+        _   <- unique(source.finish)
+        _   <- Either.cond(module.checked.proved, (), module.checked.unresolved)
+        _ <- Either.cond(
+               plan.journal.isDefined == finish.isEmpty,
+               (),
+               failure(
+                 id,
+                 if plan.journal.isDefined then
+                   "Use 'journal' instead of 'finish' for a journal source."
+                 else "Expected a receipt journal. Use 'finish' for an ordinary participant."
+               )
+             )
+        _ <- source.finish.traverse_(state => known(plan, id, state))
+        _ <- Either.cond(
+               !plan.projections.exists(duty =>
+                 duty.pending.keys.exists(shape => finish(shape.name))
                ),
                (),
-               failure(p.actor, "Link every journal request to an accepted downstream event.")
+               failure(id, "A finish state still has a pending commitment.")
              )
-           }
-      _ <- spec.offers.traverse_(item =>
-             Either.cond(
-               !journalIds(item.actor.text),
+      yield id.text -> Actor(plan, finish, module.fingerprint)
+
+    private def known(plan: Plan, id: Name, state: Name): Result[Unit] =
+      Either.cond(
+        plan.journal.isEmpty && plan.schema.states.exists(_.name == state.text),
+        (),
+        failure(state, s"Unknown state ${id.text}.${state.text}.")
+      )
+
+    def resolve(): Result[Flow] =
+      for
+        _ <- Either.cond(
+               spec.edition.text == "1",
                (),
-               failure(item.actor, "Post through the journal API.")
+               failure(spec.edition, "Use edition 1 for a flow.")
              )
-           )
-      offers <- spec.offers.traverse: item =>
-                  actor(item.actor).flatMap: plan =>
-                    val reader = new Scenario.Reader(plan.schema, ids)
-                    reader.record(item.event, plan.schema.inputs, "source event").toEither.leftMap(
-                      _.toChain.toList
+        _      <- unique(spec.actors.map(_.actor))
+        actors <- spec.actors.traverse(participant)
+        flow   <- new Network(actors.toMap).resolve()
+      yield flow
+
+    final private class Network(actors: Map[String, Actor]):
+      private val (journals, participants) =
+        actors.partition((_, actor) => actor.plan.journal.isDefined)
+      private val ids = mutable.LinkedHashMap.empty[String, Int]
+
+      private def lookup(id: Name): Result[Plan] =
+        actors.get(id.text).map(_.plan).toRight(failure(id, s"Unknown participant '${id.text}'."))
+
+      private def state(ref: Source.StateRef): Result[StateRef] =
+        lookup(ref.actor).flatMap: plan =>
+          known(plan, ref.actor, ref.state).as(StateRef(ref.actor.text, ref.state.text))
+
+      private def input(actor: Name, event: Name): Result[Port] =
+        lookup(actor).flatMap: plan =>
+          val inputs = if plan.journal.isDefined then Nil else plan.schema.inputs
+          inputs.find(_.name == event.text).map(Port(actor.text, _)).toRight(
+            failure(event, s"Unknown source ${actor.text}.${event.text}.")
+          )
+
+      private def connect(link: Source.Link): Result[(Port, Connection)] =
+        val sender = link.sender.text
+        for
+          from <- lookup(link.sender)
+          output <- from.schema.requests.find(_.name == link.output.text).toRight(
+                      failure(link.output, s"Unknown sink $sender.${link.output.text}.")
                     )
-                      .map(Message(item.actor.text, _))
-      _ <- Either.cond(
-             !links.filterNot(l => journalIds(l._1._1)).exists(l =>
-               open.contains(l._2) || offers.exists(x => (x.actor, x.data.shape) == l._2)
-             ),
-             (),
-             failure(spec.name, "An internally linked event cannot also arrive from outside.")
-           )
-    yield new Flow(
-      spec.name,
-      participants.toMap,
-      sources.toMap,
-      spec.assertions,
-      links.toMap,
-      banned,
-      capacities.sortBy(_.name),
-      open.toSet,
-      offers.distinct,
-      ids.keys.toVector
-    )
+          source  = Port(sender, output)
+          target <- input(link.receiver, link.input)
+          connection <-
+            wire(source, target).toRight(failure(
+              link.input,
+              "Link fields must have matching names and types. Import shared types from the same pinned library."
+            ))
+        yield source -> connection
+
+      private def wire(source: Port, target: Port): Option[Connection] =
+        val sender   = actors(source.actor).plan
+        val receiver = actors(target.actor).plan
+        def compatible(field: Field): Boolean =
+          val shared = source.actor == target.actor ||
+            sender.pinFor(field.kind).exists(receiver.dependencies.contains)
+          shared && sender.schema.domains(field.kind) == receiver.schema.domains(field.kind)
+        val fields = target.shape.fields
+        if fields.size != source.shape.fields.size then None
+        else
+          fields.traverse(source.shape.positions.get)
+            .filter(_ => fields.forall(compatible))
+            .map(order => Connection(target, order))
+
+      private def capacity(source: Source.Capacity): Result[Capacity] =
+        def holder(ref: Source.StateRef): Result[StateRef] =
+          state(ref).flatMap: resolved =>
+            Either.cond(
+              !participants(resolved.actor).finish(resolved.state),
+              resolved,
+              failure(ref.qualified, "A final state cannot keep a shared resource.")
+            )
+        for
+          size <- source.size.text.toIntOption.filter(_ > 0).toRight(
+                    failure(source.size, "Capacity must be a positive 32-bit integer.")
+                  )
+          _       <- unique(source.holders.map(_.qualified))
+          holders <- source.holders.traverse(holder)
+        yield Capacity(source.name.text, size, holders.toSet)
+
+      private def journalLinks(links: Map[Port, Connection], open: Set[Port]): Result[Unit] =
+        spec.actors.filter(p => journals.contains(p.actor.text)).traverse_ { source =>
+          val id       = source.actor.text
+          val requests = journals(id).plan.schema.requests
+          val connected = requests.forall(request =>
+            links.get(Port(id, request)).exists(link => open(link.target))
+          )
+          Either.cond(
+            requests.nonEmpty && connected,
+            (),
+            failure(source.actor, "Link every journal request to an accepted downstream event.")
+          )
+        }
+
+      private def offer(item: Source.Injection): Result[Message] =
+        lookup(item.actor).flatMap: plan =>
+          val reader = new Scenario.Reader(plan.schema, ids)
+          reader.record(item.event, plan.schema.inputs, "source event").orDiagnostics
+            .map(Message(item.actor.text, _))
+
+      def resolve(): Result[Flow] =
+        for
+          _ <- Either.cond(
+                 participants.nonEmpty,
+                 (),
+                 failure(spec.name, "A journal needs a downstream participant.")
+               )
+          _ <- unique(spec.links.map(link =>
+                 link.output.copy(text = link.sender.text + "." + link.output.text)
+               ))
+          links <- spec.links.traverse(connect).map(_.toMap)
+          banned <- spec.forbidden.traverse: terms =>
+                      unique(terms.map(_.actor)) *> terms.traverse(state)
+          _          <- unique(spec.capacities.map(_.name))
+          capacities <- spec.capacities.traverse(capacity)
+          open       <- spec.inlets.traverse(inlet => input(inlet.actor, inlet.event)).map(_.toSet)
+          _          <- journalLinks(links, open)
+          _ <- spec.offers.traverse_(item =>
+                 Either.cond(
+                   !journals.contains(item.actor.text),
+                   (),
+                   failure(item.actor, "Post through the journal API.")
+                 )
+               )
+          offers  <- spec.offers.traverse(offer)
+          external = open ++ offers.map(_.port)
+          _ <- Either.cond(
+                 !links.exists((port, link) =>
+                   participants.contains(port.actor) && external(link.target)
+                 ),
+                 (),
+                 failure(spec.name, "An internally linked event cannot also arrive from outside.")
+               )
+        yield new Flow(
+          name = spec.name,
+          actors = participants,
+          journals = journals,
+          assertions = spec.assertions,
+          links = links,
+          banned = banned,
+          capacities = capacities.sortBy(_.name),
+          open = open,
+          offers = offers.distinct,
+          keys = ids.keysIterator.toVector
+        )
 
 final private[vow] class Flow private (
     val name: Name,
     val actors: Map[String, Flow.Actor],
     val journals: Map[String, Flow.Actor],
     val assertions: List[Source.Assertion],
-    val links: Map[(String, Shape), (String, Shape)],
-    val banned: List[List[(String, String)]],
+    val links: Map[Flow.Port, Flow.Connection],
+    val banned: List[List[Flow.StateRef]],
     val capacities: List[Flow.Capacity],
-    val open: Set[(String, Shape)],
+    val open: Set[Flow.Port],
     val offers: List[Flow.Message],
     val keys: Vector[String],
     val expanded: Boolean = false,
     val clock: Option[Timeline] = None
 ):
+  import Flow.Port
   import Flow.State
   import Flow.Message
   import Flow.Step
   import Flow.Failure
+
+  val orderedActors = actors.toList.sortBy((id, _) => id)
+  val inlets        = open.toList.sortBy(port => (port.actor, port.shape.name))
 
   def closing(inputs: List[Message], labels: Vector[String], timeline: Option[Timeline]): Flow =
     new Flow(
@@ -235,18 +288,18 @@ final private[vow] class Flow private (
   def read(
       event: Source.Injection,
       labels: Vector[String]
-  ): Either[List[Problem], (Message, Vector[String])] =
+  ): Either[List[Problem], Flow.Input] =
     val who = event.actor.text
     actors.get(who).toRight(List(event.actor.error("V401", s"Unknown participant '$who'."))).flatMap:
       participant =>
         val schema = participant.plan.schema
         val reader = new Scenario.Reader(schema, mutable.LinkedHashMap.from(labels.zipWithIndex))
-        reader.record(event.event, schema.inputs, "source event").toEither.leftMap(_.toChain.toList)
+        reader.record(event.event, schema.inputs, "source event").orDiagnostics
           .flatMap: value =>
             val message = Message(who, value)
             Either.cond(
-              open(who -> value.shape) || offers.contains(message),
-              message -> reader.labels,
+              open(message.port) || offers.contains(message),
+              Flow.Input(message, reader.labels),
               List(event.actor.error(
                 "V402",
                 s"External input $who.${value.shape.name} is outside this flow's offers."
@@ -257,33 +310,35 @@ final private[vow] class Flow private (
     m.actor + "." + m.data.render(actors(m.actor).plan.schema, labels)
 
   def describe(state: State, labels: Vector[String]): String =
-    actors.keys.toList.sorted.map(id =>
+    orderedActors.map((id, _) =>
       state.get(id).fold(id + ".start")(s => render(Message(id, s), labels))
     ).mkString(", ")
 
-  private[vow] lazy val publicInputs: List[(String, Shape)] =
-    (open ++ offers.map(m => m.actor -> m.data.shape)).toList.sortBy((id, s) => (id, s.name))
+  private[vow] lazy val publicInputs: List[Port] =
+    (open ++ offers.map(_.port)).toList.sortBy(port => (port.actor, port.shape.name))
 
-  private[vow] lazy val publicRequests: List[(String, Shape)] =
-    actors.toList.sortBy(_._1).flatMap: (id, actor) =>
-      actor.plan.schema.requests.filterNot(s => links.contains(id -> s)).map(id -> _)
+  private[vow] lazy val publicRequests: List[Port] =
+    orderedActors.flatMap: (id, actor) =>
+      actor.plan.schema.requests.map(Port(id, _)).filterNot(links.contains)
 
   private[vow] def contracts: Set[String] =
-    def publicPort(id: String, shape: Shape, role: String): String =
-      val plan = actors(id).plan
+    def publicPort(port: Port, role: String): String =
+      val id    = port.actor
+      val shape = port.shape
+      val plan  = actors(id).plan
       val fields = shape.fields.map: f =>
         val owner = if f.kind.contains('.') then f.kind else plan.module.text + "." + f.kind
         f.name + ":" + owner + "=" + plan.schema.domains(f.kind).describe
       val source = shape.owner.getOrElse(plan.module.text)
       s"$role $id ${shape.name} $source " + fields.mkString(",")
-    val inputs  = publicInputs.map((id, shape) => publicPort(id, shape, "input")).toSet
-    val outputs = publicRequests.map((id, shape) => publicPort(id, shape, "request"))
+    val inputs  = publicInputs.map(publicPort(_, "input")).toSet
+    val outputs = publicRequests.map(publicPort(_, "request"))
     val protectedActors = actors.collect:
       case (id, actor) if actor.plan.commitments.nonEmpty =>
         "protected " + id + " " + actor.fingerprint
     val origins = links.collect:
-      case ((id, request), (target, event)) if journals.contains(id) =>
-        s"journal $id ${journals(id).fingerprint} ${request.name} -> $target ${event.name}"
+      case (Port(id, request), link) if journals.contains(id) =>
+        s"journal $id ${journals(id).fingerprint} ${request.name} -> ${link.target.actor} ${link.target.shape.name}"
     inputs ++ outputs ++ protectedActors ++ origins ++ assertions.map(_.text)
 
   def exceeded(states: Iterable[State]): Option[Flow.Capacity] =
@@ -295,9 +350,9 @@ final private[vow] class Flow private (
       resources: Boolean = true
   ): List[String] =
     val usage = capacities.filter(_ => resources).map(c => s"capacity ${c.name}=${c.usage(state)}")
-    usage ++ actors.keys.toList.sorted.flatMap: id =>
-      val plan = actors(id).plan
-      Option.when(plan.commitments.nonEmpty)(state.get(id).map(s => render(Message(id, s), labels))).flatten
+    usage ++ orderedActors.flatMap: (id, actor) =>
+      if actor.plan.commitments.isEmpty then None
+      else state.get(id).map(saved => render(Message(id, saved), labels))
 
   def finished(state: State): Boolean =
     actors.forall((id, actor) => state.get(id).exists(s => actor.finish(s.shape.name)))
@@ -313,11 +368,11 @@ final private[vow] class Flow private (
       todo.dequeueOption match
         case None =>
           val violation =
-            banned.find(_.forall((id, s) => current.get(id).exists(_.shape.name == s)))
+            banned.find(_.forall(_.active(current)))
           violation match
             case Some(terms) => Left(Failure(
                 "V404",
-                "Forbidden state " + terms.map((id, s) => id + "." + s).mkString(" and "),
+                "Forbidden state " + terms.map(_.label).mkString(" and "),
                 count
               ))
             case None =>
@@ -337,13 +392,9 @@ final private[vow] class Flow private (
         case Some((Message(id, event), rest)) =>
           val actor = actors(id)
           val saved = current.get(id)
-          val cell = new Cell(
-            Route(saved.map(_.shape), event.shape),
-            saved.toVector.flatMap(_.values) ++ event.values
-          )
           val result = if saved.exists(r => actor.finish(r.shape.name)) then
             Outcome.Reject("Finished")
-          else cell.decide(actor.plan)
+          else Cell(saved, event).decide(actor.plan)
           result match
             case Outcome.Reject(why) =>
               Left(Failure(
@@ -352,14 +403,14 @@ final private[vow] class Flow private (
                 count + 1
               ))
             case Outcome.Commit(next, requests) =>
-              val routed = requests.foldLeft(rest -> emitted): (acc, request) =>
-                links.get(id -> request.shape) match
-                  case None => acc._1 -> (Message(id, request) :: acc._2)
-                  case Some((target, shape)) =>
-                    val data = Record(
-                      shape,
-                      shape.fields.map(f => request.values(request.shape.fields.indexOf(f)))
-                    )
-                    acc._1.enqueue(Message(target, data)) -> acc._2
-              advance(current.updated(id, next), routed._1, routed._2, count + 1)
+              val (linked, external) = requests.partitionMap: request =>
+                links.get(Port(id, request.shape)) match
+                  case None       => Right(Message(id, request))
+                  case Some(link) => Left(link.deliver(request))
+              advance(
+                current.updated(id, next),
+                rest.enqueueAll(linked),
+                external.reverse ::: emitted,
+                count + 1
+              )
     advance(state, Queue(input), Nil, 0)

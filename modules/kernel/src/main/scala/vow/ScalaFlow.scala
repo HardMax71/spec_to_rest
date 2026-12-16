@@ -22,7 +22,9 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
   private def variants(group: Variants, visibility: String = ""): String =
     if group.ports.isEmpty then s"  sealed trait ${group.group} derives CanEqual"
     else
-      val cases = group.ports.map: (id, shape) =>
+      val cases = group.ports.map: port =>
+        val id     = port.actor
+        val shape  = port.shape
         val fields = shape.fields.map(f => s"${fieldName(f)}: ${api.names(id).typeName(f.kind)}")
         indent("case " + construct(group.tag(id, shape), fields), 4)
       s"  ${visibility}enum ${group.group} derives CanEqual:\n" + cases.mkString("\n")
@@ -96,14 +98,18 @@ final private[vow] class ScalaFlow(flow: Flow, digest: String):
 
   private def forbidden: String =
     val blocked = flow.banned.map: group =>
-      group.map((id, shape) => rules.matches(id, shape, "state")).mkString("(", " &&\n      ", ")")
+      group.map(ref => rules.matches(ref.actor, ref.state, "state")).mkString(
+        "(",
+        " &&\n      ",
+        ")"
+      )
     val cases = blocked.head :: blocked.tail.map(indent(_))
     "  private def forbidden(state: State): Boolean =\n    " + cases.mkString(" ||\n    ")
 
   private def usage: String =
     val counts = flow.capacities.map: c =>
-      val holders = c.holders.toList.sorted.map((id, shape) =>
-        s"(if ${rules.matches(id, shape, "state")} then 1 else 0)"
+      val holders = c.holders.toList.sortBy(ref => (ref.actor, ref.state)).map(ref =>
+        s"(if ${rules.matches(ref.actor, ref.state, "state")} then 1 else 0)"
       )
       s"    def count${c.name}(state: State): Int =\n      " + holders.mkString(" +\n      ")
     val resources = flow.capacities.map: c =>

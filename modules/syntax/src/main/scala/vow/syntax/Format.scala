@@ -35,20 +35,52 @@ object Format:
   private val types       = Set("decimal", "Int", "optional", "sequence")
   private val continued   = Set("|", "->", "and", "when", "else", "emit", "compensate")
 
+  private def guardBreaks(input: List[Token]): Set[Int] =
+    val breaks = Set.newBuilder[Int]
+    val empty  = (Option.empty[Token], false)
+    val _ = input.foldLeft(empty): (state, token) =>
+      val (start, multiple) = state
+      token.getText match
+        case "when"                     => Some(token) -> false
+        case "require" if start.isEmpty => Some(token) -> false
+        case "and" if start.nonEmpty =>
+          if !multiple then
+            start.filter(_.getText == "when").foreach(t => breaks += t.getStartIndex)
+          val _ = breaks += token.getStartIndex
+          start -> true
+        case "else" if multiple =>
+          val _ = breaks += token.getStartIndex
+          state
+        case "->" | "{" | "}" | "offer" | "check" | "accept" | "capacity" =>
+          if multiple && token.getText == "->" && start.exists(_.getText == "when") then
+            val _ = breaks += token.getStartIndex
+          empty
+        case _ => state
+    breaks.result()
+
   private def layout(input: List[Token]): String =
     val output = new StringBuilder
+    val breaks = guardBreaks(input)
+    val calls = input.sliding(3).collect {
+      case a :: _ :: c :: Nil
+          if (a.getText == "match" || a.getText == "policy") && c.getText == "(" =>
+        c.getStartIndex
+    }.toSet
     val _ = input.foldLeft(("", 0, 0)): (acc, t) =>
       val (prior, line, depth) = acc
       val item                 = t.getText
       val start                = if item == "}" then depth - 1 else depth
-      val newline = t.getLine > line || (item == "}" && prior != "{") ||
+      val newline = breaks(t.getStartIndex) || t.getLine > line || (item == "}" && prior != "{") ||
         (prior == "{" && item != "}" && t.getType != VowLexer.COMMENT)
       val index = prior == "finished" || prior == "deadlock" || prior.headOption.exists(_.isUpper)
       val compact =
-        tightBefore(item) || tightAfter(prior) || (item == "[" && (types(prior) || index)) ||
+        calls(t.getStartIndex) || tightBefore(item) || tightAfter(prior) || (item == "[" && (types(
+          prior
+        ) || index)) ||
           (item == "(" && prior.headOption.exists(_.isUpper)) || (prior == "{" && item == "}")
       if newline then
-        val extra = if continued(item) then 1 else 0
+        val extra = if start == 3 && (item == "when" || item == "and" || item == "else") then 0
+        else if continued(item) then 1 else 0
         if line > 0 then
           val _ = output.append(if t.getLine - line > 1 then "\n\n" else "\n")
         val _ = output.append("  " * (start + extra))

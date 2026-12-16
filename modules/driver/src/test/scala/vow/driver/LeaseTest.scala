@@ -16,8 +16,8 @@ class LeaseTest extends CatsEffectSuite:
           file     <- opened
           empty    <- CaseLog.restore(file, None, 1000)
           started  <- empty.perform(open, 80)
-          reserved <- started._1.perform(Command.Claim(id, 50), 100)
-          reloaded <- CaseLog.restore(file, Some(reserved._1.serialize), 1000)
+          reserved <- started.log.perform(Command.Claim(id, 50), 100)
+          reloaded <- CaseLog.restore(file, Some(reserved.log.serialize), 1000)
         yield reloaded
       body(log.fold(e => fail(e.text), identity))
 
@@ -38,9 +38,9 @@ class LeaseTest extends CatsEffectSuite:
   test("reissue at expiry, fence the prior worker and preserve a retry time"):
     claimed: log =>
       def current(book: CaseLog, cmd: Command, now: Long): CaseLog =
-        book.perform(cmd, now).fold(e => fail(e.text), _._1)
-      assert(log.perform(Command.Pending(true), 149).exists(!_._2.contains(id)))
-      assert(log.perform(Command.Pending(true), 150).exists(_._2.contains(id)))
+        book.perform(cmd, now).fold(e => fail(e.text), _.log)
+      assert(log.perform(Command.Pending(true), 149).exists(!_.result.contains(id)))
+      assert(log.perform(Command.Pending(true), 150).exists(_.result.contains(id)))
       val second = current(log, Command.Claim(id, 50), 150)
       assert(second.perform(Command.Ack(id, Some(2)), 151).isLeft)
       val retry = current(second, Command.Defer(id, 300, Some(3)), 160)

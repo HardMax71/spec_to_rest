@@ -12,9 +12,9 @@ private[vow] object ScalaJournal:
     val engine =
       JournalSource.code.linesIterator.map(line => if line.isEmpty then "" else "  " + line).toList
     val read = policy.pending.map: state =>
-      s"        case saved: State.${state.name} => Some(saved.$total -> saved.$left)"
+      s"        case saved: State.${state.name} =>\n          Some(JournalRules.Balance(saved.$total, saved.$left))"
     val write = policy.pending.map: state =>
-      s"          case saved: State.${state.name} => Some(saved.copy($total = quantity, $left = balance))"
+      s"          case saved: State.${state.name} =>\n            Some(saved.copy($total = quantity, $left = remaining))"
     List("", "  enum Authority derives CanEqual:", s"    case $ports", "") ++ engine ++ List(
       "",
       s"  object Journal extends JournalRules[State, Event, Request, $key, $amount, Authority](",
@@ -23,20 +23,21 @@ private[vow] object ScalaJournal:
       "    protected def receive(",
       "        previous: Option[State],",
       "        event: Event",
-      "    ): Either[String, (State, List[Request])] =",
+      "    ): Either[String, JournalRules.Delivery[State, Request]] =",
       "      decide(previous, event) match",
-      "        case Decision.Commit(next, requests) => Right(next -> requests)",
+      "        case Decision.Commit(next, requests) =>",
+      "          Right(JournalRules.Delivery(next, requests))",
       "        case Decision.Reject(reason) => Left(reason)",
       "",
-      "    protected def balance(state: State): Option[(Int, Int)] =",
+      "    protected def balance(state: State): Option[JournalRules.Balance] =",
       "      state match"
     ) ++ read ++ List(
       "        case _ => None",
       "",
-      "    protected def revise(state: State, total: Int, left: Int): Option[State] =",
+      "    protected def revise(state: State, updated: JournalRules.Balance): Option[State] =",
       "      for",
-      s"        quantity <- $amount(total)",
-      s"        balance <- $amount(left)",
+      s"        quantity <- $amount(updated.total)",
+      s"        remaining <- $amount(updated.remaining)",
       "        revised <- state match"
     ) ++ write ++ List(
       "          case _ => None",

@@ -4,6 +4,7 @@ import vow.FlowNames.call
 import vow.FlowNames.construct
 import vow.FlowNames.indent
 import vow.FlowNames.list
+import vow.isabelle.DecisionCore.Branch
 
 final private[vow] class FlowRules(api: FlowNames):
   private val flow         = api.flow
@@ -23,10 +24,13 @@ final private[vow] class FlowRules(api: FlowNames):
 
   def predicates(id: String, actor: Flow.Actor): String =
     val referenced = flow.banned.flatten ++ flow.capacities.flatMap(_.holders)
-    val used       = actor.finish ++ referenced.collect { case (owner, state) if owner == id => state }
-    val group      = api.states(id)
+    val used = actor.finish ++ referenced.collect {
+      case Flow.StateRef(owner, state) if owner == id => state
+    }
+    val group = api.states(id)
     group.ports.collect {
-      case (_, shape) if group.ports.size > 1 && used(shape.name) && shape.fields.nonEmpty =>
+      case Flow.Port(_, shape)
+          if group.ports.size > 1 && used(shape.name) && shape.fields.nonEmpty =>
         val tag   = group.tag(id, shape)
         val cases = FlowNames.cases(List(s"_: $tag" -> "true", "_" -> "false"))
         s"    def ${group.predicate(id, shape)}: Boolean =\n      this match\n" + indent(cases, 8)
@@ -49,10 +53,12 @@ final private[vow] class FlowRules(api: FlowNames):
     api.events(id, record.shape, args)
 
   def allows: String =
-    val cases = api.events.ports.map: (id, shape) =>
-      val name = api.events.variant(id, shape)
+    val cases = api.events.ports.map: port =>
+      val id    = port.actor
+      val shape = port.shape
+      val name  = api.events.variant(id, shape)
       if shape.fields.isEmpty then s"      case $name => true"
-      else if flow.open(id -> shape) then s"      case _: $name => true"
+      else if flow.open(port) then s"      case _: $name => true"
       else
         val allowed = flow.offers.collect {
           case Flow.Message(owner, record) if owner == id && record.shape == shape =>
@@ -65,7 +71,7 @@ final private[vow] class FlowRules(api: FlowNames):
     action match
       case Action.Reject(code) => s"""Left("$id: $code")"""
       case Action.Move(next, effects) =>
-        val (inside, outside) = effects.partition(c => flow.links.contains(id -> c.shape))
+        val (inside, outside) = effects.partition(c => flow.links.contains(Flow.Port(id, c.shape)))
         val messages          = inside.map(c => api.linked(id, c.shape, make(c)))
         val work              = outside.map(c => api.requests(id, c.shape, make(c)))
         val state             = api.states(id)(id, next.shape, make(next))
@@ -92,22 +98,32 @@ final private[vow] class FlowRules(api: FlowNames):
          s"  private type $inputType =\n    " + types.mkString(" |\n    ")
       ) + "\n\n"
     val states = api.states(id)
-    val handlers = actor.plan.rules.filter: rule =>
-      !rule.expectation && ports.contains(rule.route.input) &&
-        !rule.route.state.exists(s => actor.finish(s.name))
-    val branches = handlers.flatMap: rule =>
-      def pattern(bindings: Vector[String]): String =
-        val count = rule.route.state.fold(0)(_.fields.size)
-        val before = rule.route.state.fold("None"): shape =>
-          "Some(" + states(id, shape, bindings.take(count)) + ")"
-        val event = construct(ports(rule.route.input), bindings.drop(count))
-        s"$before, $event"
-      ScalaTarget.lower(rule, api.names(id), rule.bindings.map(ScalaTarget.binding), pattern)(
-        answer(id, _, _)
-      )
-    val canMove = handlers.flatMap(r => r.result :: r.alternative.toList).exists:
-      case Action.Move(_, _) => true
-      case Action.Reject(_)  => false
+    val rows = actor.plan.compiled.filter:
+      case Branch(route, _, _) =>
+        ports.contains(route.input) && !route.state.exists(s => actor.finish(s.name))
+    val branches = rows.map:
+      case Branch(_, conditions, selection) =>
+        val rule = selection.rule
+        def pattern(bindings: Vector[String]): String =
+          val count = rule.route.state.fold(0)(_.fields.size)
+          val before = rule.route.state.fold("None"): shape =>
+            "Some(" + states(id, shape, bindings.take(count)) + ")"
+          val event = construct(ports(rule.route.input), bindings.drop(count))
+          val pair  = s"$before, $event"
+          if pair.length <= 81 then pair else s"$before,\n          $event"
+        ScalaTarget.branch(
+          conditions,
+          selection.action,
+          api.names(id),
+          rule.bindings.map(ScalaTarget.binding),
+          pattern
+        )(
+          answer(id, _, _)
+        )
+    val canMove = rows.exists:
+      case Branch(_, _, selection) => selection.action match
+          case Action.Move(_, _) => true
+          case Action.Reject(_)  => false
     val move = if !canMove then ""
     else
       s"""    def move(next: ${states.group}): State =
@@ -117,11 +133,12 @@ final private[vow] class FlowRules(api: FlowNames):
     val fallback = s"""Left("$id: ${actor.plan.fallback}")"""
     val body = if branches.isEmpty then "    else " + fallback
     else
-      val clauses = branches.map(_.direct)
-      val cases   = clauses.mkString("\n") + s"\n      case _ => $fallback"
+      val cases = branches.mkString("\n") + s"\n      case _ => $fallback"
       s"    else\n      (state.${api.fields(id)}, input) match\n" + indent(cases)
-    val method = if single then "handle" else "handle" + id
-    s"""$union  private def $method(state: State, input: $inputType): Either[String, Step] =
+    val method   = if single then "handle" else "handle" + id
+    val handlers = rows.map { case Branch(_, _, selection) => selection.rule }
+    val policies = api.names(id).policies(handlers).map(_ + "\n").mkString
+    s"""$policies$union  private def $method(state: State, input: $inputType): Either[String, Step] =
        |${move}    if ${finished(id, actor)} then Left("$id is finished")
        |$body""".stripMargin
 

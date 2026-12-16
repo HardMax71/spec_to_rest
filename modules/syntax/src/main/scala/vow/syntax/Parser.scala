@@ -23,6 +23,9 @@ object Parser:
   enum Kind derives CanEqual:
     case Process, Library, Flow, Migration, Events
 
+  private def readAll[A, B](nodes: java.util.List[A])(readNode: A => B): List[B] =
+    nodes.asScala.iterator.map(readNode).toList
+
   private def words(text: String): Vector[String] =
     val lexer = new VowLexer(CharStreams.fromString(text))
     lexer.removeErrorListeners()
@@ -52,7 +55,19 @@ object Parser:
     HexFormat.of().formatHex(bytes)
 
   def parse(text: String): Either[List[Problem], Source.File] =
-    decode(text)(_.unit())(read(_, digest(text)))
+    val limit = 96
+    val deeplyNested = text.count(_ == '{') > limit && words(text).iterator.scanLeft(0) {
+      case (depth, "{") => depth + 1
+      case (depth, "}") => depth - 1
+      case (depth, _)   => depth
+    }.exists(_ > limit)
+    if deeplyNested then
+      Left(List(Problem(
+        "V154",
+        Position(1, 1),
+        s"Use at most $limit nested blocks. Split this policy into simpler decisions."
+      )))
+    else decode(text)(_.unit())(read(_, digest(text)))
 
   def library(text: String): Either[List[Problem], Source.Library] =
     decode(text)(_.library()): tree =>
@@ -68,7 +83,7 @@ object Parser:
       posts: List[VowParser.PostingContext]
   ): Source.Trace =
     if posts.isEmpty then
-      val entries = tree.entry().asScala.toList.map: step =>
+      val entries = readAll(tree.entry()): step =>
         Source.Entry(effect(step.effect()), Option(step.result()).map(result))
       Source.Trace(Option(tree.value()).map(value), entries)
     else
@@ -102,14 +117,15 @@ object Parser:
       Left(List(Problem("V412", Position(1, 1), "Split this query into shorter properties.")))
     else
       decode(text)(_.network()): tree =>
-        val actors = tree.participant().asScala.toList.flatMap: p =>
+        val actors = tree.participant().asScala.iterator.flatMap: p =>
           val file    = name(p.file)
-          val aliases = p.aliases.asScala.toList.map(name)
-          val finish  = p.states.asScala.toList.map(name)
+          val aliases = readAll(p.aliases)(name)
+          val finish  = readAll(p.states)(name)
           (if aliases.isEmpty then List(file) else aliases).map(id =>
             Source.Participant(file, id, finish)
           )
-        val assertions = tree.assertion().asScala.toList.map: a =>
+        .toList
+        val assertions = readAll(tree.assertion()): a =>
           val count = Option(a.count).map(name)
           val query = a.proposition()
           val raw = query.getStart.getInputStream.getText(new org.antlr.v4.runtime.misc.Interval(
@@ -125,14 +141,21 @@ object Parser:
               ","
             )
           Source.Assertion(count, proposition(query), label)
-        val links = tree.connection().asScala.toList.map: c =>
+        val links = readAll(tree.connection()): c =>
           Source.Link(name(c.sender), event(c.output), name(c.receiver), event(c.input))
-        val forbidden = tree.constraint().asScala.toList.map: c =>
-          c.eventName().asScala.toList.map(event)
-        val capacities = tree.capacity().asScala.toList.map: c =>
-          Source.Capacity(name(c.name), name(c.size), c.eventName().asScala.toList.map(event))
-        val inlets = tree.inlet().asScala.toList.map(i => name(i.actor) -> event(i.eventName()))
-        val offers = tree.sample().asScala.toList.map(s => injection(s.injection()))
+        def stateRef(ref: VowParser.EventNameContext): Source.StateRef =
+          Source.StateRef(name(ref.getStart), name(ref.getStop))
+        val forbidden = readAll(tree.constraint()): c =>
+          readAll(c.eventName())(stateRef)
+        val capacities = readAll(tree.capacity()): c =>
+          Source.Capacity(
+            name(c.name),
+            name(c.size),
+            readAll(c.eventName())(stateRef)
+          )
+        val inlets =
+          readAll(tree.inlet())(i => Source.Inlet(name(i.actor), event(i.eventName())))
+        val offers = readAll(tree.sample())(s => injection(s.injection()))
         Source.Network(
           name(tree.edition),
           name(tree.name),
@@ -166,15 +189,15 @@ object Parser:
       terms.tail.zip(ops).foldLeft(terms.head):
         case (acc, (term, op)) => Source.Formula(name(op), List(acc, term))
     def either(d: VowParser.DisjunctionContext): Source.Formula =
-      val terms = d.conjunction().asScala.toList.map: c =>
-        combine(c.primary().asScala.toList.map(primary), c.ops.asScala.toList)
+      val terms = readAll(d.conjunction()): c =>
+        combine(readAll(c.primary())(primary), c.ops.asScala.toList)
       combine(terms, d.ops.asScala.toList)
     val left = either(p.left)
     Option(p.op).fold(left)(op => Source.Formula(name(op), List(left, either(p.right))))
 
   def migration(text: String): Either[List[Problem], Source.Migration] =
     decode(text)(_.migration()): tree =>
-      val mappings = tree.mapping().asScala.toList.map: rule =>
+      val mappings = readAll(tree.mapping()): rule =>
         Option(rule.direction) match
           case None =>
             Source.Mapping(Source.Group.State, pattern(rule.pattern()), value(rule.value()))
@@ -195,15 +218,15 @@ object Parser:
   private def expected(parser: VowParser): String =
     def readable(token: Int): String =
       token match
-        case Token.EOF        => "the end of the file"
-        case VowParser.NAME   => "a name starting with an uppercase letter"
-        case VowParser.LOCAL  => "a lowercase name"
-        case VowParser.NAT    => "a whole number"
-        case VowParser.FIXED  => "a decimal number"
-        case VowParser.MILLIS => "a time such as 500ms"
-        case VowParser.SYMBOL => "an identifier such as @Blue"
-        case VowParser.OP     => "a comparison such as == or <"
-        case _                => parser.getVocabulary.getDisplayName(token)
+        case Token.EOF                          => "the end of the file"
+        case VowParser.NAME                     => "a name starting with an uppercase letter"
+        case VowParser.LOCAL                    => "a lowercase name"
+        case VowParser.NAT                      => "a whole number"
+        case VowParser.FIXED                    => "a decimal number"
+        case VowParser.MILLIS                   => "a time such as 500ms"
+        case VowParser.SYMBOL | VowParser.EXACT => "an identifier such as \"blue-12\""
+        case VowParser.OP                       => "a comparison such as == or <"
+        case _                                  => parser.getVocabulary.getDisplayName(token)
     val tokens = parser.getExpectedTokens.toArray
     if tokens.length > 5 then
       if tokens.contains(VowParser.LOCAL) && tokens.contains(VowParser.NAT) then
@@ -266,15 +289,15 @@ object Parser:
       entries: List[VowParser.DeclarationContext],
       hash: String
   ): Source.Library =
-    val imports = header.inclusion().asScala.toList.map: ref =>
-      val items = ref.selection().asScala.toList.map: item =>
+    val imports = readAll(header.inclusion()): ref =>
+      val items = readAll(ref.selection()): item =>
         Source.Selection(name(item.member), name(Option(item.alias).getOrElse(item.member)))
       Source.Import(path(ref.path()), name(ref.revision), items)
     val (ports, domains) = entries.partition(d => Option(d.direction).isDefined)
     val types = domains.map: d =>
       val definition = Option(d.choice()) match
         case Some(options) =>
-          val members = options.NAME().asScala.toList.map(t => name(t.getSymbol))
+          val members = readAll(options.NAME())(t => name(t.getSymbol))
           if Option(d.size).nonEmpty || Option(d.maybe).isDefined then
             Source.Definition.Series(members, Option(d.size).map(name))
           else Source.Definition.Choice(members)
@@ -290,7 +313,7 @@ object Parser:
       Source.Port(
         name(d.NAME().getSymbol),
         d.direction.getText == "source",
-        d.variant().asScala.toList.map(variant)
+        readAll(d.variant())(variant)
       )
     Source.Library(
       name(header.edition),
@@ -305,8 +328,15 @@ object Parser:
   private def read(tree: VowParser.UnitContext, hash: String): Source.File =
     val p       = tree.process()
     val content = declarations(tree.header(), tree.declaration().asScala.toList, hash)
-    val blocks = p.block().asScala.toList.map: b =>
-      Source.Block(pattern(b.pattern()), b.handler().asScala.toList.map(handler))
+    val blocks = readAll(p.block()): b =>
+      val single  = readAll(b.handler())(handler)
+      val grouped = readAll(b.decision())(group(_, name(p.fallback)))
+      Source.Block(
+        pattern(b.pattern(0)),
+        single,
+        b.pattern().asScala.iterator.drop(1).map(pattern).toList,
+        grouped
+      )
     Source.File(
       content.edition,
       content.module,
@@ -315,16 +345,23 @@ object Parser:
       content.ports,
       name(p.name),
       name(p.key),
-      p.variant().asScala.toList.map(variant),
+      readAll(p.variant())(variant),
       Source.Handler(incoming(p.incoming()), Nil, move(p.move()), None, false),
       blocks,
       name(p.fallback),
-      tree.example().asScala.toList.map(e =>
-        name(e.NAME().getSymbol) -> trace(e.trace(), e.posting().asScala.toList)
-      ),
+      readAll(tree.example()) { e =>
+        val fixtures = e.fixture().asScala.iterator.flatMap: declaration =>
+          val term = name(Option(declaration.typeName).getOrElse(declaration.time))
+          declaration.local().asScala.iterator.map(n => Source.Fixture(name(n.getStart), term))
+        .toList
+        Source.Example(
+          name(e.NAME().getSymbol),
+          trace(e.trace(), e.posting().asScala.toList).copy(fixtures = fixtures)
+        )
+      },
       hash,
       content.imports,
-      tree.commitment().asScala.toList.map(commitment),
+      readAll(tree.commitment())(commitment),
       Option(tree.journal()).map(j =>
         Source.Journal(
           name(j.duty),
@@ -333,7 +370,15 @@ object Parser:
           name(j.corrector),
           name(j.reverser)
         )
-      )
+      ),
+      readAll(p.field())(field),
+      readAll(tree.policy()): rule =>
+        Source.Policy(
+          name(rule.local().getStart),
+          readAll(rule.field())(field),
+          name(rule.output),
+          selection(rule.selectionTree())
+        )
     )
 
   private def event(ref: VowParser.EventNameContext): Name =
@@ -344,8 +389,8 @@ object Parser:
       name(c.name),
       Option(c.origin).map(name),
       event(c.trigger),
-      c.local().asScala.toList.map(t => name(t.getStart)),
-      c.states.asScala.toList.map(name),
+      readAll(c.local())(t => name(t.getStart)),
+      readAll(c.states)(name),
       event(c.receipt),
       Option(c.deadline()).map(d =>
         Source.Deadline(
@@ -375,24 +420,38 @@ object Parser:
       )
     )
 
+  private def selection(tree: VowParser.SelectionTreeContext): Source.ChoiceTree =
+    val arms = readAll(tree.choiceArm()): arm =>
+      val target: Name | Source.ChoiceTree = Option(arm.selectionTree()) match
+        case Some(child) => selection(child)
+        case None        => name(arm.answer)
+      Source.Arm(readAll(arm.members)(name), target)
+    Source.ChoiceTree(name(tree.local().getStart), arms)
+
+  private def field(f: VowParser.FieldContext): Source.Field =
+    Source.Field(name(f.local().getStart), name(f.NAME().getSymbol))
+
   private def variant(v: VowParser.VariantContext): Source.Variant =
     val fields =
-      v.field().asScala.toList.map(f => name(f.local().getStart) -> name(f.NAME().getSymbol))
+      readAll(v.field())(field)
     Source.Variant(name(v.NAME().getSymbol), fields)
 
-  private def pattern(p: VowParser.PatternContext): Source.Pattern =
-    val entries = p.binding().asScala.toList.map: b =>
-      name(b.fieldName.getStart) -> name(Option(b.alias).getOrElse(b.fieldName).getStart)
+  private def pattern(p: VowParser.PatternContext): Source.Input =
+    val entries = readAll(p.binding()): b =>
+      Source.Binding(
+        name(b.fieldName.getStart),
+        name(Option(b.alias).getOrElse(b.fieldName).getStart)
+      )
     Source.Pattern(name(p.getStart), entries)
 
-  private def qualified(port: Token, item: Source.Pattern): Source.Pattern =
+  private def qualified[A](port: Token, item: Source.Pattern[A]): Source.Pattern[A] =
     item.copy(name = name(port).copy(text = port.getText + "." + item.name.text))
 
-  private def incoming(i: VowParser.IncomingContext): Source.Pattern =
+  private def incoming(i: VowParser.IncomingContext): Source.Input =
     qualified(i.getStart, pattern(i.pattern()))
 
   private def handler(h: VowParser.HandlerContext): Source.Handler =
-    val tests = h.condition().asScala.toList.map(test)
+    val tests = readAll(h.condition())(test)
     Source.Handler(
       incoming(h.incoming()),
       tests,
@@ -401,14 +460,50 @@ object Parser:
       h.kind.getText == "expect"
     )
 
+  private def group(d: VowParser.DecisionContext, fallback: Name): Source.Decision =
+    val correlation = Option(d.correlation())
+    val eligibility = Option(d.eligibility()).map: requirement =>
+      Source.Requirement(
+        readAll(requirement.condition())(test),
+        name(requirement.reason)
+      )
+    def answer(value: VowParser.ResultContext): Source.Answer =
+      Source.Answer(name(value.getStart), result(value))
+    val answers = Option(d.dispatch()) match
+      case Some(selection) =>
+        val arms = readAll(selection.answerArm()): arm =>
+          Source.Arm(readAll(arm.members)(name), result(arm.result()))
+        Source.Answers.Dispatch(
+          name(selection.subject.getStart),
+          readAll(selection.args)(n => name(n.getStart)),
+          arms
+        )
+      case None => Option(d.direct) match
+          case Some(value) => Source.Answers.Direct(answer(value))
+          case None =>
+            val branches = readAll(d.arm()): arm =>
+              Source.Branch(
+                name(arm.getStart),
+                readAll(arm.condition())(test),
+                result(arm.result())
+              )
+            Source.Answers.Guarded(branches, Option(d.other).map(answer))
+    Source.Decision(
+      incoming(d.incoming()),
+      correlation.fold(List.empty[Name])(clause => readAll(clause.local())(x => name(x.getStart))),
+      correlation.flatMap(c => Option(c.reason).map(name)).getOrElse(fallback),
+      eligibility,
+      answers
+    )
+
   private def result(r: VowParser.ResultContext): Source.Action =
     Option(r.move()).fold[Source.Action](Source.Action.Reject(name(r.NAME().getSymbol)))(move)
 
-  private def effect(e: VowParser.EffectContext): Source.Pattern =
+  private def effect(e: VowParser.EffectContext): Source.Value =
     qualified(e.NAME().getSymbol, value(e.value()))
 
   private def move(m: VowParser.MoveContext): Source.Action =
-    Source.Action.Move(value(m.value()), m.effect().asScala.toList.map(effect))
+    Source.Action.Move(value(m.value()), readAll(m.effect())(effect))
 
   private def literal(a: VowParser.AtomContext): Name =
     name(a.getStart).copy(text = a.getText)
@@ -416,19 +511,17 @@ object Parser:
   private def test(c: VowParser.ConditionContext): Source.Test =
     Source.Test(literal(c.left), name(c.OP().getSymbol), literal(c.right))
 
-  private def value(v: VowParser.ValueContext): Source.Pattern =
-    val args = v.argument().asScala.toList
-    val entries = args.map: a =>
-      val key = name(a.getStart)
-      val item =
-        Option(a.SYMBOL()).map(t => name(t.getSymbol)).orElse(Option(a.atom(0)).map(literal))
-      key -> item.getOrElse(key)
-    val formulas = args.flatMap: a =>
-      val expr = Option(a.operator).map(op =>
-        Source.Expression.Calculate(literal(a.atom(0)), name(op), literal(a.rhs))
-      )
-        .orElse(Option(a.condition()).map(c =>
-          Source.Expression.Select(test(c), literal(a.yes), literal(a.no))
-        ))
-      expr.map(a.getStart.getText -> _)
-    Source.Pattern(name(v.getStart), entries, formulas.toMap)
+  private def value(v: VowParser.ValueContext): Source.Value =
+    val entries = readAll(v.argument()): arg =>
+      val field = name(arg.getStart)
+      val expression = (Option(arg.operator), Option(arg.condition())) match
+        case (Some(op), _) =>
+          Source.Expression.Calculate(literal(arg.atom(0)), name(op), literal(arg.rhs))
+        case (_, Some(condition)) =>
+          Source.Expression.Select(test(condition), literal(arg.yes), literal(arg.no))
+        case _ =>
+          val exact = Option(arg.SYMBOL()).orElse(Option(arg.EXACT())).map(t => name(t.getSymbol))
+          val value = exact.orElse(Option(arg.atom(0)).map(literal)).getOrElse(field)
+          Source.Expression.Value(value)
+      Source.Binding(field, expression)
+    Source.Pattern(name(v.getStart), entries)

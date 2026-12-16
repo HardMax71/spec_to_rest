@@ -1,0 +1,81 @@
+edition 1
+module Agent.Evaluation version 1
+import Agent.Types version 1 { Build, Verdict }
+
+type Finding = Clean | Uncertain | Violation
+
+source Pipeline = Test(build: Build)
+source Runner = Report(build: Build, finding: Finding)
+source Reviewer = Decide(build: Build, verdict: Verdict)
+source Clock = Expired(build: Build)
+sink Lab = Evaluate(build: Build)
+sink Desk = Inspect(build: Build)
+sink Result = Judged(build: Build, verdict: Verdict)
+
+process Gate by Build {
+  fixed build: Build
+
+  state Testing | Disputed | Passed | Blocked
+
+  start Pipeline.Test(build) -> Testing
+    emit Lab.Evaluate(build)
+
+  in Testing {
+    on Runner.Report(finding) {
+      matching build
+
+      match finding {
+        Clean -> Passed
+          emit Result.Judged(build, verdict = Pass)
+        Uncertain -> Disputed
+          emit Desk.Inspect(build)
+        Violation -> Blocked
+          emit Result.Judged(build, verdict = Block)
+      }
+    }
+
+    expect Runner.Report(build as ref, finding) when ref != build -> reject StaleResult
+    expect Runner.Report(build as ref, finding)
+      when ref == build
+      and finding == Violation
+      -> Blocked
+      emit Result.Judged(build, verdict = Block)
+  }
+
+  in Disputed {
+    on Reviewer.Decide(verdict) {
+      matching build
+
+      match verdict {
+        Pass -> Passed
+          emit Result.Judged(build, verdict)
+        Block -> Blocked
+          emit Result.Judged(build, verdict)
+      }
+    }
+
+    expect Runner.Report(build as ref, finding) -> reject StaleResult
+  }
+
+  in Testing | Disputed {
+    on Clock.Expired {
+      matching build
+      -> Blocked
+      emit Result.Judged(build, verdict = Block)
+    }
+  }
+
+  otherwise reject StaleResult
+}
+
+expect NoAutomaticOverride {
+  given build, prior: Build
+
+  Pipeline.Test(build) -> Testing(build) emit Lab.Evaluate(build)
+  Runner.Report(build = prior, finding = Clean) -> reject StaleResult
+  Runner.Report(build, finding = Uncertain)
+    -> Disputed(build) emit Desk.Inspect(build)
+  Runner.Report(build, finding = Clean) -> reject StaleResult
+  Clock.Expired(build) -> Blocked(build) emit Result.Judged(build, verdict = Block)
+  Reviewer.Decide(build, verdict = Pass) -> reject StaleResult
+}

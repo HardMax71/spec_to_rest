@@ -1,0 +1,32 @@
+edition 1
+flow RobotWarehouse {
+  use Pick finish Packed | Returned | Quarantined
+  use Custody finish Recorded
+
+  link Pick.Stock.Close -> Custody.Stock.Close
+  capacity Cell 2 when Pick.Running | Pick.Stopping | Pick.Jammed | Pick.Assisted
+  capacity Operator 1 when Pick.Assisted
+
+  accept Pick.Orders.Queue
+  accept Pick.Orders.Cancel
+  accept Pick.Floor.Admit
+  accept Pick.Floor.AssignOperator
+  accept Pick.Cell.Picked
+  accept Pick.Cell.Jammed
+  accept Pick.Cell.StoppedEmpty
+  accept Pick.Operator.Recovered
+  accept Pick.Operator.Isolated
+  accept Pick.Dock.Packed
+  accept Pick.Dock.Restocked
+  accept Pick.Dock.DivertedToCage
+  accept Custody.Warehouse.Recorded
+  accept Custody.Warehouse.Conflict
+  accept Custody.Clock.Unconfirmed
+
+  check EF(Pick.Quarantined and Custody.Reconciling)
+  check EF(Pick.Packed and Custody.Recorded)
+  check AG(Pick.Stopping implies AG(not Pick.Packed))
+  check AG(Pick.Jammed implies AF(Pick.Returned or Pick.Quarantined))
+  check AG(Custody.Reconciling implies AF(Custody.Recorded))
+  check AF(finished)
+}

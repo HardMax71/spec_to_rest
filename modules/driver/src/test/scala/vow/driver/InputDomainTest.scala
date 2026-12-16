@@ -70,7 +70,7 @@ class InputDomainTest extends CatsEffectSuite:
        |offer One.Desk.Start(value=$value) offer One.Desk.End(input=$value)""".stripMargin
 
   List(
-    ("key Item", "==", "@Fresh0", 1, "input=@Fresh1"),
+    ("key Item", "==", "\"sample-1\"", 1, "input=\"sample-2\""),
     ("instant Item", "==", "999ms", 1, "input=0ms"),
     ("instant Item", "<=", "1ms", 1, "input=2ms"),
     ("type Item = Int[1..2147483647]", "==", "1", 1, "input=2"),

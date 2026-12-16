@@ -2,8 +2,9 @@
 
 ## Runtime policy
 
-- Use the JVM only for development, compilation and verification. Distributed executables and
-  production deployments must run without a JVM. Never ship a JRE, a JDK or a JVM fallback.
+- Ship the compiler and TLC with one private, trimmed runtime and bundle Z3. Users must be
+  able to run all compiler checks offline without installing Java or separate solvers.
+- Keep generated applications and production deployments free of JVM dependencies.
 - Generate portable Scala 3 using the standard library. Keep Java-specific APIs out of generated
   code. Check the generated modules and test applications with Scala Native.
 - Treat example processes as test fixtures. Keep the compiler, build, CI and release independent

@@ -1,0 +1,140 @@
+edition 1
+module Depot.Fulfilment version 1
+import Depot.Types version 1 { Tote, Disposition }
+
+source Orders = Queue(tote: Tote) | Cancel
+source Floor = Admit | AssignOperator
+source Cell = Picked(tote: Tote) | Jammed(tote: Tote) | StoppedEmpty(tote: Tote)
+source Operator = Recovered(tote: Tote) | Isolated(tote: Tote)
+source Dock = Packed(tote: Tote) | Restocked(tote: Tote) | DivertedToCage(tote: Tote)
+sink Robot = Pick(tote: Tote) | Stop(tote: Tote)
+sink Help = Request(tote: Tote) | Inspect(tote: Tote)
+sink Belt = Pack(tote: Tote) | Return(tote: Tote)
+sink Stock = Close(tote: Tote, result: Disposition)
+
+process Pick by Tote {
+  fixed tote: Tote
+
+  state Queued | Running | Stopping
+      | Jammed | Assisted
+      | Packing | Returning
+      | Packed | Returned | Quarantined
+
+  start Orders.Queue(tote) -> Queued
+
+  in Queued {
+    on Floor.Admit -> Running emit Robot.Pick(tote)
+    on Orders.Cancel -> Returned emit Stock.Close(tote, result = Returned)
+  }
+  in Running {
+    on Cell.Picked {
+      matching tote
+      -> Packing
+      emit Belt.Pack(tote)
+    }
+    on Cell.Jammed {
+      matching tote
+      -> Jammed
+      emit Help.Request(tote)
+    }
+    on Orders.Cancel -> Stopping emit Robot.Stop(tote)
+    expect Cell.StoppedEmpty(tote as ref) -> reject UnexpectedReport
+  }
+
+  // A stop request can cross a successful pick. The tote must then come back through the dock.
+  in Stopping {
+    on Cell.StoppedEmpty {
+      matching tote
+      -> Returned
+      emit Stock.Close(tote, result = Returned)
+    }
+    on Cell.Picked {
+      matching tote
+      -> Returning
+      emit Belt.Return(tote)
+    }
+    on Cell.Jammed {
+      matching tote
+      -> Jammed
+      emit Help.Request(tote)
+    }
+    expect Cell.Picked(tote as ref) when ref == tote -> Returning emit Belt.Return(tote)
+    expect Cell.Picked(tote as ref) when ref != tote -> reject UnexpectedReport
+  }
+
+  // After a jam the only permitted destinations are inspection quarantine or the return dock.
+  in Jammed {
+    on Floor.AssignOperator -> Assisted emit Help.Inspect(tote)
+    on Dock.DivertedToCage {
+      matching tote
+      -> Quarantined
+      emit Stock.Close(tote, result = Quarantined)
+    }
+    expect Cell.Picked(tote as ref) -> reject UnexpectedReport
+  }
+  in Assisted {
+    on Operator.Recovered {
+      matching tote
+      -> Returning
+      emit Belt.Return(tote)
+    }
+    on Operator.Isolated {
+      matching tote
+      -> Quarantined
+      emit Stock.Close(tote, result = Quarantined)
+    }
+  }
+
+  in Packing {
+    on Dock.Packed {
+      matching tote
+      -> Packed
+      emit Stock.Close(tote, result = Packed)
+    }
+    on Orders.Cancel -> reject PackingAlreadyStarted
+  }
+  in Returning {
+    on Dock.Restocked {
+      matching tote
+      -> Returned
+      emit Stock.Close(tote, result = Returned)
+    }
+    expect Dock.Packed(tote as ref) -> reject UnexpectedReport
+  }
+  otherwise reject UnexpectedReport
+}
+
+expect PickCrossesStop {
+  given tote, other: Tote
+
+  Orders.Queue(tote) -> Queued(tote)
+  Floor.Admit -> Running(tote) emit Robot.Pick(tote)
+  Orders.Cancel -> Stopping(tote) emit Robot.Stop(tote)
+  Cell.Picked(tote) -> Returning(tote) emit Belt.Return(tote)
+  Cell.StoppedEmpty(tote) -> reject UnexpectedReport
+  Dock.Packed(tote) -> reject UnexpectedReport
+  Dock.Restocked(tote = other) -> reject UnexpectedReport
+  Dock.Restocked(tote) -> Returned(tote) emit Stock.Close(tote, result = Returned)
+}
+
+expect IsolateDamagedGoods {
+  given tote: Tote
+
+  in Running(tote)
+  Cell.Jammed(tote) -> Jammed(tote) emit Help.Request(tote)
+  Operator.Recovered(tote) -> reject UnexpectedReport
+  Floor.AssignOperator -> Assisted(tote) emit Help.Inspect(tote)
+  Operator.Isolated(tote)
+    -> Quarantined(tote) emit Stock.Close(tote, result = Quarantined)
+  Dock.Restocked(tote) -> reject UnexpectedReport
+}
+
+expect DiversionWinsOperatorRace {
+  given tote, other: Tote
+
+  in Jammed(tote)
+  Dock.DivertedToCage(tote = other) -> reject UnexpectedReport
+  Dock.DivertedToCage(tote)
+    -> Quarantined(tote) emit Stock.Close(tote, result = Quarantined)
+  Floor.AssignOperator -> reject UnexpectedReport
+}

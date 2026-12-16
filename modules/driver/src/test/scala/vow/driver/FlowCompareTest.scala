@@ -109,7 +109,7 @@ class FlowCompareTest extends CatsEffectSuite:
       assertEquals(same.status, 0, same)
       assert(same.text.contains("7 inputs"), same)
       assertEquals(changed.status, 1, changed)
-      assert(changed.text.contains("Release(job=@Fresh1)"), changed)
+      assert(changed.text.contains("Release(job=\"sample-2\")"), changed)
       assertEquals(narrowed.status, 1, narrowed)
       assert(narrowed.text.contains("Open inputs changed"), narrowed)
 

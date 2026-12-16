@@ -44,24 +44,27 @@ private[driver] object Pool:
         Left(invalid("Shared capacity requires a pool and --case ID."))
       case None =>
         for
-          prior          <- CaseLog.restore(file, saved, budget)
-          applied        <- prior.perform(command, now)
-          (after, result) = applied
+          prior   <- CaseLog.restore(file, saved, budget)
+          applied <- prior.perform(command, now)
+          after    = applied.log
         yield Update(
-          after.show(result),
+          after.show(applied.result),
           Option.when(prior.entries.size != after.entries.size)(after.serialize)
         )
       case Some(key) if !valid(key) => Left(invalid("Use a 1-80 character alphanumeric case ID."))
       case Some(key) =>
         for
-          pool           <- saved.fold[Result[Pool]](Right(Pool(file, Map.empty)))(parse(file, budget, _))
-          prior          <- pool.books.get(key).fold(CaseLog.restore(file, None, budget))(Right(_))
-          applied        <- prior.perform(command, now)
-          (after, result) = applied
-          changed         = prior.entries.size != after.entries.size
+          pool    <- saved.fold[Result[Pool]](Right(Pool(file, Map.empty)))(parse(file, budget, _))
+          prior   <- pool.books.get(key).fold(CaseLog.restore(file, None, budget))(Right(_))
+          applied <- prior.perform(command, now)
+          after    = applied.log
+          changed  = prior.entries.size != after.entries.size
           next <- if changed then pool.copy(books = pool.books.updated(key, after)).checked(budget)
                   else Right(pool)
-        yield Update(after.show(s"CASE $key\n$result"), Option.when(changed)(next.serialize))
+        yield Update(
+          after.show(s"CASE $key\n${applied.result}"),
+          Option.when(changed)(next.serialize)
+        )
 
   def upgrade(
       original: FlowFile,
@@ -75,7 +78,7 @@ private[driver] object Pool:
       case None if saved.startsWith("vow-pool ") =>
         for
           prior <- parse(original, budget, saved)
-          pairs <- prior.books.toList.sortBy(_._1).traverse: (key, book) =>
+          pairs <- prior.books.toList.sortBy((id, _) => id).traverse: (key, book) =>
                      CaseLog.upgrade(book, target).leftMap(e =>
                        e.copy(text = s"Case $key | ${e.text}")
                      ).map(key -> _)
@@ -89,7 +92,8 @@ private[driver] object Pool:
 
 final private[driver] case class Pool(file: FlowFile, books: Map[String, CaseLog]):
   private def serialize: String =
-    val body = books.toList.sortBy(_._1).map((id, log) => id + "\n" + log.serialize).mkString("\n")
+    val body =
+      books.toList.sortBy((id, _) => id).map((id, log) => id + "\n" + log.serialize).mkString("\n")
     s"vow-pool 1 ${file.digest} ${Parser.digest(body)}\n$body"
 
   private def checked(budget: Int): CaseLog.Result[Pool] =
