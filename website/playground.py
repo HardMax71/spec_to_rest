@@ -14,6 +14,8 @@ from werkzeug.wrappers import Response
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPILER = Path(os.getenv("VOW_BIN", ROOT / "target/vow")).resolve()
+PAGES_ORIGIN = "https://hardmax71.github.io"
+FLY_ORIGIN = "https://vowfox-site.fly.dev"
 SLOTS = BoundedSemaphore(2)
 MAX_OUTPUT = 1024 * 1024
 TIMEOUT = 15
@@ -110,11 +112,30 @@ def handle(request):
         SLOTS.release()
 
 
+def api_response(request):
+    origin = request.headers.get("Origin")
+    if request.path == "/api/health" or origin in (None, FLY_ORIGIN, request.host_url.rstrip("/")):
+        return handle(request)
+    if origin != PAGES_ORIGIN:
+        return reply(403, "Use the Vowfox playground to check this file.")
+
+    if request.method == "OPTIONS":
+        response = Response(status=204)
+        response.headers["Access-Control-Allow-Methods"] = "POST"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        response.headers["Access-Control-Max-Age"] = "600"
+    else:
+        response = handle(request)
+    response.headers["Access-Control-Allow-Origin"] = PAGES_ORIGIN
+    response.vary.add("Origin")
+    return response
+
+
 def with_api(fallback):
     def application(environ, start_response):
         request = Request(environ)
         if request.path in ("/api/compile", "/api/health"):
-            return handle(request)(environ, start_response)
+            return api_response(request)(environ, start_response)
         return fallback(environ, start_response)
 
     return application

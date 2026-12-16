@@ -103,7 +103,7 @@ uv run --no-project --with-requirements website/runtime.txt python -m unittest w
 uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
 ```
 
-CI publishes the static build to [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) after checks pass on `main`. There you can edit and download examples to check locally. A live compiler requires a server.
+CI publishes the static build to [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages) after checks pass on `main`. The [public playground](https://hardmax71.github.io/vowfox/playground/) sends checks and builds to `https://vowfox-site.fly.dev/api/compile`. The [Fly playground](https://vowfox-site.fly.dev/playground/) and the local preview use their own `/api/compile`. If the Pages domain changes, update the browser and server origins together.
 
 ### Test the Fly image locally
 
@@ -115,7 +115,7 @@ docker build -f website/Dockerfile -t vowfox-site:preview .
 docker run --rm -p 127.0.0.1:8080:8080 --memory 1g --cpus 2 vowfox-site:preview
 ```
 
-`fly.toml` configures the service and its health check. Deploying the website and publishing a compiler release are separate operations.
+`fly.toml` configures the service and its health check. The machine stops when idle, so the first request can take a few seconds. After a compiler or API change, rebuild the bundle and site above and deploy the image separately with `fly deploy --local-only --ha=false`. Check the example and generate Scala from both playgrounds. Publishing a compiler release does not update the running service.
 
 ### Check for documentation drift
 

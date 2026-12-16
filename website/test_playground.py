@@ -13,9 +13,42 @@ class PlaygroundTest(TestCase):
     def setUp(self):
         self.client = Client(application)
 
+    def test_pages_preflight_allows_only_json_posts(self):
+        response = self.client.options("/api/compile", headers={
+            "Origin": "https://hardmax71.github.io",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        })
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "https://hardmax71.github.io")
+        self.assertEqual(response.headers["Access-Control-Allow-Methods"], "POST")
+        self.assertEqual(response.headers["Access-Control-Allow-Headers"], "Content-Type")
+        self.assertNotIn("Access-Control-Allow-Credentials", response.headers)
+
+    def test_foreign_origins_cannot_start_a_browser_check(self):
+        for method in ("OPTIONS", "POST"):
+            with self.subTest(method=method):
+                response = self.client.open(
+                    "/api/compile", method=method, headers={"Origin": "https://example.github.io"},
+                    json={"action": "check", "source": SOURCE},
+                )
+                self.assertEqual(response.status_code, 403)
+                self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
+    def test_same_origin_and_fly_behind_https_proxy(self):
+        for origin in ("http://localhost", "https://vowfox-site.fly.dev"):
+            with self.subTest(origin=origin):
+                response = self.client.post("/api/compile", headers={"Origin": origin}, json={})
+                self.assertEqual(response.status_code, 400)
+                self.assertNotIn("Access-Control-Allow-Origin", response.headers)
+
     def test_build_uses_the_packaged_compiler(self):
         self.assertEqual(self.client.get("/api/health").status_code, 200)
-        response = self.client.post("/api/compile", json={"action": "build", "source": SOURCE})
+        response = self.client.post(
+            "/api/compile", headers={"Origin": "https://hardmax71.github.io"},
+            json={"action": "build", "source": SOURCE},
+        )
+        self.assertEqual(response.headers["Access-Control-Allow-Origin"], "https://hardmax71.github.io")
         self.assertEqual(response.status_code, 200, response.json)
         for name in ("RefundDecision", "RefundDecisionChecks"):
             self.assertIn("object " + name, response.json["files"][name + ".scala"])
@@ -40,8 +73,10 @@ class PlaygroundTest(TestCase):
         ]:
             with self.subTest(name=name):
                 response = self.client.post(
-                    "/api/compile", json={"action": "check", "source": source, "name": name}
+                    "/api/compile", headers={"Origin": "https://hardmax71.github.io"},
+                    json={"action": "check", "source": source, "name": name},
                 )
+                self.assertEqual(response.headers["Access-Control-Allow-Origin"], "https://hardmax71.github.io")
                 self.assertEqual(response.status_code, status, response.json)
                 self.assertEqual(response.json["files"], {})
                 self.assertIn(message, response.json["output"])
