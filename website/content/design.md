@@ -8,7 +8,7 @@ search:
 
 # Design system
 
-Switch themes to check the same controls used on the [homepage](index.md), in the [guides](README.md) and in the [playground](playground.md).
+Switch themes to check the same controls used on the [homepage](index.md), in the [guides](get-started.md) and in the [playground](playground.md).
 
 ## Typography
 

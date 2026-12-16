@@ -6,7 +6,6 @@ docs_dir: website/content
 hooks:
   - website/pages.py
 watch:
-  - README.md
   - docs
   - editor/README.md
   - examples
@@ -69,7 +68,7 @@ plugins:
         VERIFICATION.md: docs/verification.md
         CONTRIBUTING.md: docs/CONTRIBUTING.md
 nav:
-  - Getting started: README.md
+  - Getting started: get-started.md
   - Review business rules:
       - Describe a rule: docs/review.md
       - Read a check result: docs/results.md

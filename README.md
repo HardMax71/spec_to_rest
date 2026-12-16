@@ -1,32 +1,15 @@
-# Vowfox
+<h1 align="center">
+  <img src="website/theme/assets/fox.svg" width="88" height="88" alt=""><br>
+  Vowfox
+</h1>
 
-Vowfox checks business rules against the outcomes you expect. If the two disagree, it can show you a case where someone would get the wrong answer.
+<p align="center">
+  <a href="https://github.com/HardMax71/vowfox/releases/latest"><img src="https://img.shields.io/github/v/release/HardMax71/vowfox?color=e55011" alt="Latest release"></a>
+  <a href="https://github.com/HardMax71/vowfox/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/HardMax71/vowfox/ci.yml?branch=main&amp;label=build" alt="Build status"></a>
+</p>
 
-## Does a refund at the limit need approval?
+Vowfox is a language and compiler for business processes. Write your rules and the outcomes you expect in a `.vow` file. If they disagree, the compiler shows you a case where the rules give the wrong answer.
 
-A shop tells staff, "You can refund up to $50 after inspection." One person reads that as including $50. Another sends every refund of $50 or more to a manager. Both agree on almost every sale.
+Compare versions to see how a change affects work already in progress, then generate Scala 3 code and tests.
 
-Here is the policy the shop owner wants. Assume the item passed inspection.
-
-| Refund | What should happen |
-| --- | --- |
-| $49.99 | Request payment automatically. |
-| $50.00 | Ask a manager to review it. |
-| $50.01 | Ask a manager to review it. |
-
-The middle row settles the disagreement. If the rule allows automatic payment at $50, the check fails. The report shows the refund amount, the expected review and the payment request the rule would make instead. **Checking a rule sends no money.**
-
-[Try changing the refund rule](https://vowfox-site.fly.dev/#does-a-refund-at-the-limit-need-approval) or [read the result step by step](docs/results.md). You can do both without installing anything.
-
-## Where to go next
-
-Pick a case two people might handle differently. [Describe the rule](docs/review.md) in your own words and agree on a few outcomes. Someone on your team then writes the rules and expectations in a `.vow` file. The compiler is the tool that checks that file.
-
-- If a coding agent helps with a change, [ask it to check the draft](docs/agents.md) against cases you trust.
-- If several teams share the work, [follow an order from payment to dispatch](docs/handoffs.md).
-- If a policy is changing, [decide what happens to open cases](docs/changes.md).
-- To find a situation like yours, [browse examples from other teams](docs/examples.md).
-
-## Install the compiler
-
-Edition 1 is a preview. [Install and run the compiler](docs/install.md) to check files on your computer. Developers can [write a process](docs/language.md) and [generate Scala code and tests](docs/scala.md). Your application saves the decision and carries out the work.
+[Read the docs](https://vowfox-site.fly.dev/get-started/) or [try the playground](https://vowfox-site.fly.dev/playground/).
