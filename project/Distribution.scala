@@ -60,7 +60,18 @@ object Distribution {
 
   private def link(target: File, command: File): Unit = {
     Files.deleteIfExists(target.toPath)
-    Files.createSymbolicLink(target.toPath, target.getParentFile.toPath.relativize(command.toPath))
+    val relative = target.getParentFile.toPath.relativize(command.toPath)
+    if (mac) {
+      // The macOS jpackage launcher resolves relative links against the caller's directory.
+      // Let the system shell resolve the bundle path before starting the launcher.
+      IO.write(
+        target,
+        s"""#!/bin/zsh -f
+                         |exec "$${0:A:h}/$relative" "$$@"
+                         |""".stripMargin
+      )
+      if (!target.setExecutable(true, false)) sys.error("Cannot mark " + target + " executable")
+    } else Files.createSymbolicLink(target.toPath, relative)
   }
 
   def build(target: File, jars: Seq[File], mainJar: File, mainClass: String): File = {
@@ -72,9 +83,11 @@ object Distribution {
     IO.createDirectory(input)
     jars.foreach(jar => IO.copyFile(jar, input / jar.getName))
     solvers(cache, input)
+    // TLC extracts standard modules by name. Use each model's private working directory
+    // so concurrent checks cannot delete each other's modules while parsing.
     IO.write(
       tlc,
-      "main-jar=tla2tools.jar\nmain-class=tlc2.TLC\njava-options=-Xmx1g -XX:+UseParallelGC\n"
+      "main-jar=tla2tools.jar\nmain-class=tlc2.TLC\njava-options=-Xmx1g -XX:+UseParallelGC -Djava.io.tmpdir=.\n"
     )
     IO.delete(dest)
     val jpackage = file(sys.props("java.home")) / "bin" / "jpackage"

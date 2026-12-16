@@ -107,7 +107,8 @@ jobs:
           mkdir extracted
           tar -xzf "$name.tar.gz" -C extracted
           cd extracted
-          env -i PATH=/nonexistent ./vow --help
+          ln -s "$PWD/vow" ../vow-link
+          env -i PATH=/nonexistent ../vow-link --help
           env -i PATH=/nonexistent ./vow check modules/driver/src/test/resources/wide.vow |
             grep -F 'Z3 checked the typed inputs.'
           env -i PATH=/nonexistent ./vow verify examples/checkout/shop.vow 'AF(finished)' |

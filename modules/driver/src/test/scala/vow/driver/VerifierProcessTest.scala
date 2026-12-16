@@ -38,12 +38,12 @@ class VerifierProcessTest extends CatsEffectSuite:
       assert(!solver.isAlive)
       assertEquals(completed.size(), 1)
 
-  test("execute the real temporal verifier and detect an invalid initial state"):
+  test("concurrent TLC checks validate completion and detect an invalid initial state"):
     val path = "examples/checkout/shop.vow"
-    for
-      pass <- FlowFile.verify(path, "AF(finished)", Verify.DefaultBudget, 1, false, false)
-      fail <- FlowFile.verify(path, "AG(finished)", Verify.DefaultBudget, 1, false, false)
-    yield
+    IO.both(
+      FlowFile.verify(path, "AF(finished)", Verify.DefaultBudget, 1, false, false),
+      FlowFile.verify(path, "AG(finished)", Verify.DefaultBudget, 1, false, false)
+    ).map: (pass, fail) =>
       assertEquals(pass.status, 0, pass.text)
       assertEquals(fail.status, 1, fail.text)
       List(pass, fail).foreach(result =>
