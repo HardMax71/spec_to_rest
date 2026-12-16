@@ -17,6 +17,7 @@ concurrency:
 jobs:
   compiler:
     env:
+      COURSIER_MIRRORS: ${{ github.workspace }}/.github/coursier.properties
       COURSIER_REPOSITORIES: 'central|https://repo.maven.apache.org/maven2'
     strategy:
       fail-fast: false
