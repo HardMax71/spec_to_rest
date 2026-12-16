@@ -12,4 +12,4 @@ Vowfox is a language and compiler for business processes. Write your rules and t
 
 Compare versions to see how a change affects work already in progress, then generate Scala 3 code and tests.
 
-[Read the docs](https://hardmax71.github.io/vowfox/get-started/) or [try the playground](https://hardmax71.github.io/vowfox/playground/).
+[Read the docs](https://vowfox-site.fly.dev/get-started/) or [try the playground](https://vowfox-site.fly.dev/playground/).

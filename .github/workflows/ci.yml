@@ -14,10 +14,12 @@ concurrency:
   group: vow-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+env:
+  COURSIER_MIRRORS: ${{ github.workspace }}/.github/coursier.properties
+  COURSIER_REPOSITORIES: 'central|https://repo.maven.apache.org/maven2'
+
 jobs:
   compiler:
-    env:
-      COURSIER_REPOSITORIES: 'central|https://repo.maven.apache.org/maven2'
     strategy:
       fail-fast: false
       matrix:
@@ -32,6 +34,21 @@ jobs:
         with:
           java-version: "21"
           distribution: temurin
+      - &scala-cache
+        name: Cache Scala dependencies and solver archives
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: ${{ startsWith(github.ref, 'refs/tags/') }}
+          path: |
+            ~/.sbt/boot
+            ~/.ivy2/cache
+            ~/.cache/coursier/v1
+            ~/Library/Caches/Coursier/v1
+            target/verifiers/*.zip
+            target/verifiers/*.jar
+          key: scala-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('build.sbt', 'project/*.*', '.scalafmt.conf', '.github/coursier.properties', '.github/workflows/ci.yml') }}
+          restore-keys: scala-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
       - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e
       - uses: VirtusLab/scala-cli-setup@9d61091a7d9d19f69faa59b31cdbc6ef2537eccc
         with:
@@ -83,19 +100,28 @@ jobs:
             ./target/vow verify "$flow" 'AF(finished)' --all-inputs --proof > "$bundle/Vow_Temporal.thy"
           done
           docker run --rm -v "$PWD/target/certificate:/proofs:ro" makarius/isabelle:Isabelle2025-2@sha256:9bd33b183c399327c5d554fc8cde27c29b5d2b20cdc6fe7a604caa3f951018fc build -j 1 -o threads=2 -D /proofs
+      - name: Cache editor packages
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: ${{ startsWith(github.ref, 'refs/tags/') }}
+          path: ~/.npm/_cacache
+          key: npm-editor-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('editor/package-lock.json') }}
       - name: Check editor protocol with the packaged compiler
         run: |
-          npm ci --prefix editor --ignore-scripts
+          npm ci --prefix editor --ignore-scripts --prefer-offline
           npm --prefix editor test
           node --test examples/workers/*.test.mjs
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: matrix.runner == 'ubuntu-24.04'
         with:
           version: '0.13.15'
-          enable-cache: false
+          enable-cache: auto
+          cache-dependency-glob: website/uv.lock
+          cache-suffix: playground
       - name: Check the playground with the packaged compiler
         if: matrix.runner == 'ubuntu-24.04'
-        run: uv run --no-project --with-requirements website/runtime.txt python -m unittest website.test_playground
+        run: uv run --project website --locked --no-dev -m unittest website.test_playground
       - name: Package compiler, sources and guides
         id: package
         shell: bash
@@ -107,7 +133,7 @@ jobs:
           name="vow-$platform-$arch"
           echo "name=$name" >> "$GITHUB_OUTPUT"
           tar -czf "target/$name.tar.gz" README.md LICENSE mkdocs.yml docs fly.toml \
-            website/{content,src,theme,*.py,*.txt,package*.json,Dockerfile*} \
+            website/{content,src,theme,*.py,pyproject.toml,uv.lock,package*.json,Dockerfile*} \
             skills/verify-business-rules/SKILL.md benchmarks/agents/*.vow \
             examples proofs editor/{README.md,*.mjs,package*.json} \
             modules/{arch,driver,kernel,syntax}/src build.sbt project/{build.properties,plugins.sbt,Distribution.scala} \
@@ -160,6 +186,7 @@ jobs:
         with:
           java-version: "21"
           distribution: temurin
+      - *scala-cache
       - uses: sbt/setup-sbt@20cf087132cf939c160f0e53f87ba33634003e3e
       - run: PATH="$PWD/target/tools:$PATH" sbt driver/distribution coverage test coverageAggregate
 
@@ -234,33 +261,67 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Cache website packages
+        if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          lookup-only: ${{ startsWith(github.ref, 'refs/tags/') }}
+          path: ~/.npm/_cacache
+          key: npm-website-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('website/package-lock.json') }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: '0.13.15'
-          enable-cache: false
+          enable-cache: auto
+          cache-dependency-glob: website/uv.lock
+          cache-suffix: docs
       - name: Build searchable documentation from the release sources
         run: |
-          npm ci --prefix website --ignore-scripts
+          npm ci --prefix website --ignore-scripts --prefer-offline
           npm --prefix website run build
-          uv run --no-project --with-requirements website/requirements.txt python -m mkdocs build --strict
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+          uv run --project website --locked -m mkdocs build --strict
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: github.ref == 'refs/heads/main'
         with:
+          name: docs
           path: target/site
+          if-no-files-found: error
 
   publish-docs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [documentation, compiler, proofs, coverage, actionlint, zizmor]
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      name: fly-docs
+      url: https://vowfox-site.fly.dev/
     permissions:
-      pages: write
-      id-token: write
+      contents: read
+      actions: read
     steps:
-      - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Assemble the checked site and Linux compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name docs --dir target/site
+          gh run download "$GITHUB_RUN_ID" --name vow-linux-x86_64 --dir target
+          cd target
+          sha256sum --check vow-linux-x86_64.tar.gz.sha256
+          tar -xzf vow-linux-x86_64.tar.gz runtime
+      - uses: superfly/flyctl-actions/setup-flyctl@bbcd1a56a152a17ba6a0f72011ea586b7364cbaa
+        with:
+          version: '0.5.33'
+      - name: Deploy the docs and playground to Fly
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --local-only --ha=false --wait-timeout 4m
+      - name: Check the published playground
+        run: |
+          curl --fail --retry 4 https://vowfox-site.fly.dev/api/health
+          curl --fail --retry 4 --output /dev/null https://vowfox-site.fly.dev/playground/
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -283,5 +344,5 @@ jobs:
             files+=("assets/vow-$platform/vow-$platform.tar.gz"{,.sha256})
           done
           gh release create "$GITHUB_REF_NAME" --verify-tag --latest --title "$GITHUB_REF_NAME" \
-            --notes "Self-contained compiler with bundled Z3 and TLC for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://hardmax71.github.io/vowfox/)." \
+            --notes "Self-contained compiler with bundled Z3 and TLC for Linux (x86-64 and ARM64) and macOS (Apple Silicon only). Download the archive and checksum for your processor. [Read the guide](https://vowfox-site.fly.dev/)." \
             "${files[@]}"

@@ -1,6 +1,6 @@
 site_name: Vowfox
 site_description: Check how a business rule handles real cases and see what would change under a new policy.
-site_url: !ENV [VOW_SITE_URL, "https://hardmax71.github.io/vowfox/"]
+site_url: https://vowfox-site.fly.dev/
 repo_url: https://github.com/HardMax71/vowfox
 docs_dir: website/content
 hooks:

@@ -9,6 +9,6 @@ Start with **Refund approval**. After inspection passes, a refund at the limit n
 
 Choose **Check** to see [why the refund fails](docs/results.md#why-did-the-refund-fail). **Reset** restores the selected example. Check again to see it pass. Switching examples keeps your edits until you leave the page.
 
-If **Check** is unavailable, you can still edit and download the file. [Run it on your computer](docs/install.md) or [try the illustrated example](index.md#does-a-refund-at-the-limit-need-approval).
+The first check can take a few seconds while the compiler starts. If the connection fails, choose **Check** again. Your edits stay in the editor.
 
-Use sample data only. With a live compiler, **Check** and **Generate Scala** send one file to the server. Generating code also creates tests. Neither action runs the generated application.
+Use sample data only. The public playground sends the initial example to the compiler on Fly.io. After you edit it, **Check** and **Generate Scala** send the current file. Generating code also creates tests. Neither action runs the generated application. [Check private rules on your computer](docs/install.md).
