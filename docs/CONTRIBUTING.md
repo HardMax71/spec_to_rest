@@ -60,6 +60,8 @@ For grammar changes, add a passing example and an error with a useful source loc
 
 ## Coverage and proofs
 
+Pull requests and builds on `main` reuse downloaded Scala dependencies, Z3 and TLC archives, npm packages and uv packages. The build rechecks the solver checksums and runs the tests and proofs each time. Release tags skip these dependency caches.
+
 For coverage, run `sbt coverage test coverageAggregate` in a fresh checkout. CI requires at least 85% statement and 75% branch coverage. Build a release binary separately without instrumentation. For the proofs, use Isabelle2025-2.
 
 ```sh

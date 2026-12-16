@@ -4,7 +4,8 @@ FROM python:3.13.18-slim-trixie
 WORKDIR /app
 COPY website/runtime.txt website/
 RUN --mount=from=uv,source=/uv,target=/bin/uv \
-    uv pip install --system --no-cache -r website/runtime.txt
+    --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system --link-mode=copy -r website/runtime.txt
 COPY website/playground.py website/server.py website/
 COPY target/site/ target/site/
 COPY target/runtime/ target/runtime/
